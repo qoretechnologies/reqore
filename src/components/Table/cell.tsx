@@ -41,7 +41,7 @@ export interface IReqoreTableBodyCellProps
 export const StyledTableCell = styled.div.withConfig({
   // `wrap` drives the cell's white-space rule and `width` its CSS width; neither is a DOM
   // attribute of a `div`.
-  shouldForwardProp: omitStyleProps('wrap', 'width'),
+  shouldForwardProp: omitStyleProps('wrap', 'width', 'last'),
 })<IReqoreTableCellStyle>`
   ${({ width, minWidth, maxWidth, grow }) =>
     css`
@@ -60,6 +60,7 @@ export const StyledTableCell = styled.div.withConfig({
     intent,
     size,
     flat,
+    last,
     striped,
     pinnedSurface,
     even,
@@ -151,7 +152,7 @@ export const StyledTableCell = styled.div.withConfig({
       justify-content: ${align ? alignToFlexAlign(align) : 'flex-start'};
       flex-shrink: 0;
       align-self: stretch;
-      border-bottom: ${!flat ? '1px solid ' : undefined};
+      border-bottom: ${!flat && !last ? '1px solid ' : undefined};
 
       ${maxHeight &&
       css`

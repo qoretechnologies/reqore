@@ -277,6 +277,8 @@ export interface IReqoreTableCellStyle {
   pinOffset?: number;
   pinEdge?: boolean;
   maxHeight?: number;
+  /** The table's last row, drawn without a line under it: the table's edge is the line there. */
+  last?: boolean;
 }
 
 interface IReqoreTableCellContentProps extends IReqoreTableRowData {
@@ -639,6 +641,9 @@ const ReqoreTableRow = memo(
                   selected: !!isSelected,
                   selectedIntent: selectedRowIntent,
                   flat,
+                  // a divider separates two rows; under the last one it doubled the edge of a
+                  // bordered table. An expanded row keeps it: it divides the row from its detail.
+                  last: index === data.length - 1 && !isExpanded,
                   wrap: cellWrap,
                   maxHeight: cellMaxHeight,
                   expandHeightButtonProps,
@@ -706,6 +711,7 @@ const ReqoreTableRow = memo(
         isStatic,
         tableWidth,
         rowActionsMenuLabel,
+        isExpanded,
       ]
     );
 
