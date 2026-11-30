@@ -135,6 +135,13 @@ export interface IReqoreEntityRowProps
    * width, in every mode.
    */
   narrowActions?: TReqoreNarrowRowActions;
+  /**
+   * Where the leading mark (icon, tile or avatar) and the trailing actions sit against the label and the
+   * description: `'center'` (default) on the row's middle, or `'start'` on the label's line. A row whose
+   * description runs to several lines takes `'start'`: centred, the mark and the actions drift to the
+   * middle of the text, and the eye has to hunt for them beside the line they belong to.
+   */
+  verticalAlign?: 'center' | 'start';
   /** What the menu button of `narrowActions='menu'` is called (its accessible name and tooltip). */
   actionsMenuLabel?: string;
   /** Hide the intent-tinted background. Mirrors `transparent` on other components. */
@@ -201,6 +208,7 @@ interface IStyledRowProps {
   $raised?: boolean;
   $padded: TReqorePadded;
   $paddingSize: TSizes;
+  $verticalAlign: 'center' | 'start';
 }
 
 export const ICON_TILE_SIZE_FROM_SIZE: Record<TSizes, number> = {
@@ -259,7 +267,7 @@ const StyledRow = styled(StyledEffect).withConfig({
           $intent ? theme.intents[$intent] : getMainBackgroundColor(theme),
           0.08
         )}`};
-  align-items: center;
+  align-items: ${({ $verticalAlign }) => $verticalAlign};
   width: ${({ $fluid }) => ($fluid ? '100%' : 'auto')};
   color: ${({ theme }) => getReadableColor(theme, undefined, undefined, true)};
   transition: background-color 0.15s ease-out;
@@ -410,6 +418,7 @@ const ReqoreEntityRow = memo(
         iconProps,
         actions,
         narrowActions = 'row',
+        verticalAlign = 'center',
         actionsMenuLabel,
         intent,
         transparent = false,
@@ -520,6 +529,7 @@ const ReqoreEntityRow = memo(
             $iconHasBackground={hasAvatar ? false : resolvedIconHasBackground}
             $padded={padded}
             $paddingSize={paddingSize ?? size}
+            $verticalAlign={verticalAlign}
             effect={effect}
             className={`${className || ''} reqore-entity-row`}
           >

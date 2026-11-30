@@ -1483,3 +1483,34 @@ export const AMembersListWithAvatars: Story = {
     await expect(rows[2].querySelector('.reqore-entity-row-avatar')).toHaveAttribute('aria-label', 'Alan Turing');
   },
 };
+
+/** The mark and the actions on the label's line, however long the description runs. */
+export const AlignedToTheFirstLine: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story: `A row whose description runs to several lines, with \`verticalAlign='start'\`: the icon tile and the actions sit level with the label, not halfway down the text.`,
+      },
+    },
+  },
+  args: {
+    verticalAlign: 'start',
+    label: 'Process Incoming Order',
+    description:
+      'Routes incoming Shopify orders into the warehouse pipeline. It checks each order against the stock levels, reserves the items, and hands the shipment to the carrier with the address and the parcel sizes it worked out, so the warehouse only has to pack it.',
+    icon: 'PlayCircleLine',
+    actions: [
+      { icon: 'MailCheckLine', tooltip: 'Mark read' },
+      { icon: 'DeleteBin7Line', tooltip: 'Remove' },
+    ],
+    style: { maxWidth: 520 },
+  },
+  play: async ({ canvasElement }) => {
+    const row = canvasElement.querySelector('.reqore-entity-row') as HTMLElement;
+    const top = (selector: string) =>
+      (row.querySelector(selector) as HTMLElement).getBoundingClientRect().top;
+    const label = top('.reqore-entity-row-label');
+    await waitFor(() => expect(Math.abs(top('.reqore-entity-row-icon-tile') - label)).toBeLessThan(8));
+    await expect(Math.abs(top('.reqore-entity-row-actions') - label)).toBeLessThan(8);
+  },
+};

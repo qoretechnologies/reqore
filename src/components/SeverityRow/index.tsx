@@ -100,6 +100,12 @@ export interface IReqoreSeverityRowProps
    * label. Where the container is a phone's width or narrower it is a button under the label, the row's width.
    */
   narrowActions?: TReqoreNarrowRowActions;
+  /**
+   * Where the leading tag and the trailing actions sit against the label and the description: `'center'`
+   * (default) on the row's middle, or `'start'` on the label's line, for a row whose description runs to
+   * several lines (as `ReqoreEntityRow`'s). The severity strip spans the row either way.
+   */
+  verticalAlign?: 'center' | 'start';
   /** What the menu button of `narrowActions='menu'` is called (its accessible name and tooltip). */
   actionsMenuLabel?: string;
   /** Hide the intent-tinted background. Mirrors `transparent` on other components. */
@@ -160,6 +166,7 @@ interface IStyledRowProps {
   $raised?: boolean;
   $padded: TReqorePadded;
   $paddingSize: TSizes;
+  $verticalAlign: 'center' | 'start';
 }
 
 const stripColorFor = (theme: IReqoreTheme, intent?: TReqoreIntent) =>
@@ -228,7 +235,7 @@ const StyledRow = styled(StyledEffect).withConfig({
           $intent ? theme.intents[$intent] : getMainBackgroundColor(theme),
           0.08
         )}`};
-  align-items: center;
+  align-items: ${({ $verticalAlign }) => $verticalAlign};
   width: ${({ $fluid }) => ($fluid ? '100%' : 'auto')};
   color: ${({ theme }) => getReadableColor(theme, undefined, undefined, true)};
   transition: background-color 0.15s ease-out;
@@ -409,6 +416,7 @@ const ReqoreSeverityRow = memo(
         badge,
         actions,
         narrowActions = 'stack',
+        verticalAlign = 'center',
         actionsMenuLabel,
         intent,
         transparent = false,
@@ -532,6 +540,7 @@ const ReqoreSeverityRow = memo(
             $clickable={interactive}
             $padded={padded}
             $paddingSize={paddingSize ?? size}
+            $verticalAlign={verticalAlign}
             disabled={disabled}
             effect={effect}
             className={`${className || ''} reqore-severity-row`}
