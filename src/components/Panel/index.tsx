@@ -174,6 +174,12 @@ export interface IReqorePanelProps
   iconVerticalAlign?: 'top' | 'center' | 'bottom';
   label?: string | ReactElement<any>;
   badge?: TReqoreBadge | TReqoreBadge[];
+  /**
+   * Actions drawn directly after the title and its badges, on the title's line - a help `?` that
+   * explains the panel, an edit pencil for the title - rather than with the panel's actions at the
+   * far end of the bar. Each is a button (`IReqorePanelAction`); `show: false` hides one.
+   */
+  labelActions?: IReqorePanelAction[];
   description?: string;
 
   collapsible?: boolean;
@@ -1025,6 +1031,12 @@ export const StyledPanelTitleHeaderLabelAndBadge = styled.div`
   align-items: center;
   max-width: 100%;
 
+  /* An action on the title's line (\`labelActions\`): just after the title, never shrunk away. */
+  & > .reqore-panel-label-action {
+    flex: 0 0 auto;
+    margin-left: 4px;
+  }
+
   /* The title, with its count, centres on the icon beside it, as the header's two-row grid centres it. Its
      count sits on the title's baseline inside that block (\`ReqoreTitleAndBadges\`). The block was once set on the
      baseline here too, and alone in the row that put it at the row's top: beside an icon taller than the
@@ -1120,6 +1132,7 @@ export const REQORE_PANEL_STYLE_PROPS = listReqoreStyleProps<
   accentPosition: true,
   actions: true,
   badge: true,
+  labelActions: true,
   blur: true,
   bottomActions: true,
   breadcrumbs: true,
@@ -1887,6 +1900,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
       contentSize,
       minimal,
       badge,
+      labelActions,
       iconColor,
       iconProps = {},
       fluid,
@@ -3757,6 +3771,18 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
                               label
                             )}
                           </ReqoreTitleAndBadges>
+                          {labelActions?.length
+                            ? labelActions
+                                .filter(isActionShown)
+                                .map(({ show: _show, ...action }, index) => (
+                                  <ReqoreButton
+                                    key={index}
+                                    size={action.size ?? panelSize}
+                                    {...(action as IReqoreButtonProps)}
+                                    className={`reqore-panel-label-action ${action.className ?? ''}`}
+                                  />
+                                ))
+                            : null}
                         </StyledPanelTitleHeaderLabelAndBadge>
                       );
 

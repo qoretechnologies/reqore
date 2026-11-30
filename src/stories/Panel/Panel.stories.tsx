@@ -4639,3 +4639,47 @@ export const KeptActionBesideFoldingActionsStaysOnTheLine: Story = {
     }
   },
 };
+
+export const LabelActions: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a panel titled "Business impact" with a help `?` as a label action (`labelActions`), drawn right after the title on its line, and a Refresh action at the far end of the bar. Clicking the `?` runs its own handler.',
+      },
+    },
+  },
+  args: {
+    label: 'Business impact',
+    labelActions: [
+      {
+        icon: 'QuestionLine',
+        minimal: true,
+        flat: true,
+        transparent: true,
+        'aria-label': 'About this panel',
+        tooltip: 'About this panel',
+        onClick: fn(),
+      } as IReqorePanelAction,
+    ],
+    actions: [{ icon: 'RefreshLine', label: 'Refresh' }],
+    children: <ReqoreP>What the open issues put at risk.</ReqoreP>,
+  },
+  play: async ({ canvasElement, args }) => {
+    const help = await waitFor(() => {
+      const found = canvasElement.querySelector<HTMLElement>(
+        '.reqore-panel-title-label-row .reqore-panel-label-action'
+      );
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    const title = canvasElement.querySelector<HTMLElement>('.reqore-panel-title-label-box')!;
+    // on the title's line, just after it
+    await expect(
+      Math.abs(help.getBoundingClientRect().top - title.getBoundingClientRect().top)
+    ).toBeLessThan(16);
+    await expect(help.getBoundingClientRect().left - title.getBoundingClientRect().right).toBeLessThan(24);
+    await userEvent.click(help);
+    await expect((args.labelActions![0] as { onClick: () => void }).onClick).toHaveBeenCalled();
+  },
+};
