@@ -1707,6 +1707,23 @@ export const StyledPanelBottomActions = styled(StyledPanelTitle)`
       : undefined}
 `;
 
+/** The close button of a panel with no title bar: floated to the content's top right, so the
+ *  content's first row sits beside it (see `closeOnly`). The first row is held to the room left
+ *  beside the button (`--reqore-panel-close-room`, measured): a row that would take the whole
+ *  width (a full-width control on a phone) cannot sit beside a float, and dropped below it,
+ *  leaving the button alone on a row again. */
+export const StyledPanelFloatingClose = styled.div<{ size?: TSizes }>`
+  float: right;
+  position: relative;
+  z-index: 1;
+  margin: 0 0 ${({ size = 'normal' }) => GAP_FROM_SIZE[size]}px
+    ${({ size = 'normal' }) => GAP_FROM_SIZE[size]}px;
+
+  & + * {
+    max-width: calc(100% - var(--reqore-panel-close-room, 0px));
+  }
+`;
+
 export const StyledPanelContent = styled.div<IStyledPanel>`
   display: ${({ isCollapsed }) => (isCollapsed ? 'none !important' : undefined)};
   /* The sides take the same corner clearance as the title bar and the bottom actions, so the
@@ -2302,17 +2319,59 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
       return isResizableElement && resizable ? resizable : {};
     }, [resizable, isResizableElement]);
 
+    /**
+     * A panel whose title bar would hold nothing but its close button: no label, icon, badge,
+     * breadcrumbs, collapse or shown action. A whole row for one `×` pushed the content down by a
+     * row's height, so the `×` sits at the start of the content instead, floated to the right: the
+     * content's first row lays out beside it and every row after it takes the full width. A panel
+     * that lays its content out as a flex or grid box keeps the title bar, because a float has no
+     * effect there and the `×` would cover the first row's end.
+     */
+    const closeOnly: boolean = useMemo(() => {
+      if (!onClose || !!label || !!breadcrumbs || collapsible || !!icon) return false;
+      if (size(nonFloatingActions.filter(isActionShown))) return false;
+      if (isArray(badge) ? size(badge) : badge) return false;
+      const display = contentStyle?.display;
+      return !(typeof display === 'string' && /flex|grid/.test(display));
+    }, [onClose, label, breadcrumbs, collapsible, icon, nonFloatingActions, badge, contentStyle]);
+
+    // the room the floating close button takes beside the first row: its width and its gap
+    const [closeRoom, setCloseRoom] = useState<number>(0);
+    const floatingCloseRef = useRef<HTMLDivElement | null>(null);
+    useLayoutEffect(() => {
+      const element = floatingCloseRef.current;
+      if (!closeOnly || !element) return undefined;
+      const measure = () => {
+        const style = getComputedStyle(element);
+        setCloseRoom(element.offsetWidth + (parseFloat(style.marginLeft) || 0));
+      };
+      measure();
+      if (typeof ResizeObserver === 'undefined') return undefined;
+      const observer = new ResizeObserver(measure);
+      observer.observe(element);
+      return () => observer.disconnect();
+    }, [closeOnly]);
+
+    const handleFloatingClose = useCallback(
+      (event: React.MouseEvent<HTMLButtonElement>) => {
+        event.stopPropagation();
+        onClose?.();
+      },
+      [onClose]
+    );
+
     // Return true if the card has a title bar, otherwise return false.
     const hasTitleBar: boolean = useMemo(
       () =>
-        !!label ||
-        !!breadcrumbs ||
-        collapsible ||
-        !!onClose ||
-        !!size(nonFloatingActions.filter(isActionShown)) ||
-        !!(isArray(badge) ? size(badge) : badge) ||
-        !!icon,
-      [label, collapsible, onClose, nonFloatingActions, badge, icon]
+        !closeOnly &&
+        (!!label ||
+          !!breadcrumbs ||
+          collapsible ||
+          !!onClose ||
+          !!size(nonFloatingActions.filter(isActionShown)) ||
+          !!(isArray(badge) ? size(badge) : badge) ||
+          !!icon),
+      [closeOnly, label, breadcrumbs, collapsible, onClose, nonFloatingActions, badge, icon]
     );
 
     // Return true if the card has a title bar, otherwise return false.
@@ -4009,7 +4068,14 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
               hasLabel={!!hasTitleBar}
               hasBottomActions={hasBottomActions}
               isCollapsed={_isCollapsed}
-              style={contentStyle}
+              style={
+                closeOnly
+                  ? ({
+                      ...contentStyle,
+                      '--reqore-panel-close-room': `${closeRoom}px`,
+                    } as React.CSSProperties)
+                  : contentStyle
+              }
               padded={padded}
               minimal={minimal || opacity === 0}
               size={contentSize || panelSize}
@@ -4018,6 +4084,24 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
               $cornerInset={cornerInset}
               stickyHeader={rest.stickyHeader}
             >
+              {closeOnly ? (
+                <StyledPanelFloatingClose
+                  ref={floatingCloseRef}
+                  size={contentSize || panelSize}
+                  className='reqore-panel-close'
+                >
+                  <ReqoreButton
+                    fixed
+                    customTheme={theme}
+                    size={panelSize}
+                    icon='CloseLine'
+                    onClick={handleFloatingClose}
+                    tooltip={closeTooltip}
+                    aria-label={closeTooltip}
+                    {...closeButtonProps}
+                  />
+                </StyledPanelFloatingClose>
+              ) : null}
               {children}
             </StyledPanelContent>
           ) : null}

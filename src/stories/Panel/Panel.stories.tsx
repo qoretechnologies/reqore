@@ -4683,3 +4683,66 @@ export const LabelActions: Story = {
     await expect((args.labelActions![0] as { onClick: () => void }).onClick).toHaveBeenCalled();
   },
 };
+
+const CloseOnlyTemplate: StoryFn<IReqorePanelProps> = (args) => (
+  <ReqorePanel {...args} onClose={args.onClose ?? noop} closeTooltip='Hide the query form'>
+    <ReqoreSegmentedControl
+      aria-label='Query mode'
+      foldToFit
+      defaultValue='simple'
+      items={[
+        { value: 'simple', label: 'Simple' },
+        { value: 'advanced', label: 'Advanced' },
+        { value: 'natural', label: 'Natural language' },
+      ]}
+    />
+    <ReqoreVerticalSpacer height={12} />
+    <ReqoreP>
+      Every row after the first takes the panel's whole width. Only the first row sits beside the
+      close button.
+    </ReqoreP>
+  </ReqorePanel>
+);
+
+export const CloseButtonOnly: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story: `Renders a panel with no title, only a close button: it draws no title bar, and the close button sits at the right end of the content's first row, beside the segmented control, instead of on a row of its own above it.`,
+      },
+    },
+  },
+  render: CloseOnlyTemplate,
+  args: { label: undefined, icon: undefined, badge: undefined, actions: [], collapsible: false },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.reqore-panel-close')).toBeTruthy());
+    await expect(canvasElement.querySelector('.reqore-panel-title')).toBeNull();
+    const close = requiredElement(
+      '.reqore-panel-close',
+      'the close button',
+      canvasElement
+    ).getBoundingClientRect();
+    const row = requiredElement(
+      '[aria-label="Query mode"]',
+      'the first row',
+      canvasElement
+    ).getBoundingClientRect();
+    // on the first row's line (each starts above the other's bottom), and to its right
+    await expect(close.top).toBeLessThan(row.bottom);
+    await expect(row.top).toBeLessThan(close.bottom);
+    await expect(close.left).toBeGreaterThanOrEqual(row.right);
+  },
+};
+
+export const CloseButtonOnlyOnAPhone: Story = {
+  ...CloseButtonOnly,
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story: `Renders the panel with no title at phone width: the close button still shares the first row with the segmented control, which folds the segments that do not fit beside it into a menu, and nothing runs past the panel's edge.`,
+      },
+    },
+  },
+};
