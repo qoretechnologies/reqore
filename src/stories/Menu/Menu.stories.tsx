@@ -4,8 +4,10 @@ import { IReqoreMenuProps } from '../../components/Menu';
 import { IReqoreMenuItemProps } from '../../components/Menu/item';
 import { ReqoreMenuSection } from '../../components/Menu/section';
 import {
+  ReqoreContent,
   ReqoreControlGroup,
   ReqoreInput,
+  ReqoreLayoutContent,
   ReqoreMenu,
   ReqoreMenuDivider,
   ReqoreMenuItem,
@@ -16,6 +18,8 @@ import { IntentArg, argManager } from '../utils/args';
 
 import { ThemedSurfaceComparison } from '../utils/themedSurface';
 import { withMouse } from '../utils/mouse';
+import { IReqoreTheme } from '../../constants/theme';
+import ReqoreUIProvider from '../../containers/UIProvider';
 const { createArg } = argManager<IReqoreMenuProps>();
 
 const meta = {
@@ -691,33 +695,47 @@ const answerOf = (element: Element) => {
   return { fill: style.backgroundColor, ring: style.outlineStyle };
 };
 const NO_FILL = ['transparent', 'rgba(0, 0, 0, 0)'];
+/** A theme that draws danger as its words and icon (`intentLook` outline), as a calm app does. */
+const DANGER_AS_OUTLINE: Partial<IReqoreTheme> = {
+  main: '#121212',
+  buttons: { intentLook: { danger: 'outline' } },
+};
 
 export const DangerEntriesAnswerThePointerAndTheKeyboard: Story = {
   parameters: {
     docs: {
       description: {
         story:
-          'Renders a row menu of Clone, Delete and Delete with runtime data, the two deletes in danger. Pointing at Delete lights it up as pointing at Clone does: the same ring and a faint red fill, its words staying red. Reaching it from the keyboard fills it too, with the focus ring.',
+          'Renders a row menu of Clone, Delete and Delete with runtime data under a theme that draws danger as red words and icon (`intentLook: { danger: "outline" }`), with no box at rest. Pointing at Delete lights it up as pointing at Clone does: the same ring and a faint red fill, its words staying red. Reaching it from the keyboard fills it too, with the focus ring.',
       },
     },
   },
   render: () => (
-    <ReqoreMenu width='320px' rounded>
-      <ReqoreMenuItem icon='FileCopyLine' label='Clone' />
-      <ReqoreMenuItem icon='DeleteBinFill' label='Delete' intent='danger' />
-      <ReqoreMenuItem
-        icon='DeleteBin6Line'
-        label='Delete with runtime data'
-        intent='danger'
-        description='Also deletes what was recorded while running. This cannot be undone.'
-      />
-    </ReqoreMenu>
+    <ReqoreUIProvider theme={DANGER_AS_OUTLINE}>
+      <ReqoreLayoutContent>
+        <ReqoreContent>
+          <ReqoreMenu width='320px' rounded>
+            <ReqoreMenuItem icon='FileCopyLine' label='Clone' />
+            <ReqoreMenuItem icon='DeleteBinFill' label='Delete' intent='danger' />
+            <ReqoreMenuItem
+              icon='DeleteBin6Line'
+              label='Delete with runtime data'
+              intent='danger'
+              description='Also deletes what was recorded while running. This cannot be undone.'
+            />
+          </ReqoreMenu>
+        </ReqoreContent>
+      </ReqoreLayoutContent>
+    </ReqoreUIProvider>
   ),
   play: async ({ canvasElement }) => {
     const entry = (label: string) =>
-      within(canvasElement).getByText(label).closest<HTMLElement>('.reqore-menu-item')!;
+      // a button draws its label twice (the copies swap under the pointer): either names its entry
+      within(canvasElement).getAllByText(label)[0].closest<HTMLElement>('.reqore-menu-item')!;
     const clone = entry('Clone');
     const del = entry('Delete');
+    // drawn in the outline look: red words and icon, no box at rest
+    expect(del.getAttribute('data-intent-text')).toMatch(/^outline/);
     const rest = answerOf(del);
     expect(NO_FILL).toContain(rest.fill);
 
@@ -735,9 +753,9 @@ export const DangerEntriesAnswerThePointerAndTheKeyboard: Story = {
           expect(NO_FILL).not.toContain(pointed.fill);
           // the same ring as Clone's under the pointer
           expect(pointed.ring).toBe(cloneRing);
+          // its words stay in the danger colour (once the button's colour transition settles)
+          expect(getComputedStyle(danger).color).toBe(restColor);
         });
-        // its words stay in the danger colour
-        expect(getComputedStyle(danger).color).toBe(restColor);
       }
     });
 

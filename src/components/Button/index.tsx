@@ -719,6 +719,7 @@ export const StyledButton = styled(StyledEffect).withConfig({
   &&.reqore-menu-item[data-intent-text='outline']:not(:disabled):hover,
   &&.reqore-menu-item[data-intent-text='outline']:not(:disabled):focus-visible,
   &&.reqore-menu-item[data-intent-text='outline']:not(:disabled):active {
+    color: var(--reqore-button-intent-text);
     background-color: color-mix(in srgb, var(--reqore-button-intent-text) 14%, transparent);
   }
 `;
