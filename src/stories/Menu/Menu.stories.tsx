@@ -15,6 +15,7 @@ import { StoryMeta } from '../utils';
 import { IntentArg, argManager } from '../utils/args';
 
 import { ThemedSurfaceComparison } from '../utils/themedSurface';
+import { withMouse } from '../utils/mouse';
 const { createArg } = argManager<IReqoreMenuProps>();
 
 const meta = {
@@ -681,5 +682,80 @@ export const ARowsCountAndActionSitOnOneLine: Story = {
         `${name}: the count comes before the action`
       ).toBeGreaterThanOrEqual(badge.getBoundingClientRect().right);
     }
+  },
+};
+
+/** An entry's look under the pointer or the keyboard: its fill and its ring. */
+const answerOf = (element: Element) => {
+  const style = getComputedStyle(element);
+  return { fill: style.backgroundColor, ring: style.outlineStyle };
+};
+const NO_FILL = ['transparent', 'rgba(0, 0, 0, 0)'];
+
+export const DangerEntriesAnswerThePointerAndTheKeyboard: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a row menu of Clone, Delete and Delete with runtime data, the two deletes in danger. Pointing at Delete lights it up as pointing at Clone does: the same ring and a faint red fill, its words staying red. Reaching it from the keyboard fills it too, with the focus ring.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreMenu width='320px' rounded>
+      <ReqoreMenuItem icon='FileCopyLine' label='Clone' />
+      <ReqoreMenuItem icon='DeleteBinFill' label='Delete' intent='danger' />
+      <ReqoreMenuItem
+        icon='DeleteBin6Line'
+        label='Delete with runtime data'
+        intent='danger'
+        description='Also deletes what was recorded while running. This cannot be undone.'
+      />
+    </ReqoreMenu>
+  ),
+  play: async ({ canvasElement }) => {
+    const entry = (label: string) =>
+      within(canvasElement).getByText(label).closest<HTMLElement>('.reqore-menu-item')!;
+    const clone = entry('Clone');
+    const del = entry('Delete');
+    const rest = answerOf(del);
+    expect(NO_FILL).toContain(rest.fill);
+
+    await withMouse(async (mouse) => {
+      // only the browser's own mouse draws :hover
+      if (!mouse.real) return;
+      await mouse.restOn(clone);
+      await waitFor(() => expect(answerOf(clone).ring).not.toBe('none'));
+      const cloneRing = answerOf(clone).ring;
+      for (const danger of [del, entry('Delete with runtime data')]) {
+        const restColor = getComputedStyle(danger).color;
+        await mouse.restOn(danger);
+        await waitFor(() => {
+          const pointed = answerOf(danger);
+          expect(NO_FILL).not.toContain(pointed.fill);
+          // the same ring as Clone's under the pointer
+          expect(pointed.ring).toBe(cloneRing);
+        });
+        // its words stay in the danger colour
+        expect(getComputedStyle(danger).color).toBe(restColor);
+      }
+    });
+
+    // the keyboard: Tab from Clone reaches Delete, which is filled and ringed
+    let browser: { userEvent: { tab(): Promise<void> } } | undefined;
+    try {
+      browser = (await import('vitest/browser')) as never;
+    } catch {
+      browser = undefined;
+    }
+    if (!browser) return;
+    clone.focus();
+    await browser.userEvent.tab();
+    expect(document.activeElement).toBe(del);
+    await waitFor(() => {
+      const focused = answerOf(del);
+      expect(NO_FILL).not.toContain(focused.fill);
+      expect(focused.ring).not.toBe('none');
+    });
   },
 };

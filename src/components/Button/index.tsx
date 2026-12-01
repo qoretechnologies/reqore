@@ -706,12 +706,20 @@ export const StyledButton = styled(StyledEffect).withConfig({
     box-shadow: none;
   }
   &&[data-intent-text='outline-icon']:not(:disabled):not(:focus-visible):hover,
-  &&[data-intent-text='outline-icon']:not(:disabled):not(:focus-visible):active,
-  &&[data-intent-text='outline-text']:not(:disabled):not(:focus-visible):hover,
-  &&[data-intent-text='outline-text']:not(:disabled):not(:focus-visible):active,
-  &&.reqore-menu-item[data-intent-text='outline']:not(:disabled):not(:focus-visible):hover,
-  &&.reqore-menu-item[data-intent-text='outline']:not(:disabled):not(:focus-visible):active {
+  &&[data-intent-text='outline-icon']:not(:disabled):not(:focus-visible):active {
     outline: none;
+  }
+  /* ...but a labelled one answers the pointer and the keyboard as its neighbours do: the same ring
+     under the pointer, and a faint fill in its intent under the pointer, on keyboard focus and while
+     pressed. With both switched off, a menu's Delete beside Clone was the one entry that did not
+     light up when pointed at or arrowed to. */
+  &&[data-intent-text='outline-text']:not(:disabled):hover,
+  &&[data-intent-text='outline-text']:not(:disabled):focus-visible,
+  &&[data-intent-text='outline-text']:not(:disabled):active,
+  &&.reqore-menu-item[data-intent-text='outline']:not(:disabled):hover,
+  &&.reqore-menu-item[data-intent-text='outline']:not(:disabled):focus-visible,
+  &&.reqore-menu-item[data-intent-text='outline']:not(:disabled):active {
+    background-color: color-mix(in srgb, var(--reqore-button-intent-text) 14%, transparent);
   }
 `;
 
