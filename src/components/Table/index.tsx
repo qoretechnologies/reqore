@@ -27,7 +27,7 @@ import { IReqoreTableControls } from './controls';
 import { getTableColumnsPickerItems } from './helpers';
 import { IReqoreIntent, IReqoreTooltip, IWithReqoreDestructive } from '../../types/global';
 import { IReqoreIconName } from '../../types/icons';
-import { IReqoreButtonProps, TReqoreBadge } from '../Button';
+import ReqoreButton, { IReqoreButtonProps, TReqoreBadge } from '../Button';
 import { IReqoreDropdownItem } from '../Dropdown/list';
 import { IReqoreExportModalProps, ReqoreExportModal } from '../ExportModal';
 import ReqoreInput, { IReqoreInputProps } from '../Input';
@@ -80,6 +80,18 @@ export type TReqoreTableColumnContent =
   | `icon:${IReqoreIconName}`
   | string
   | number;
+
+/**
+ * Back to the top, once the table is scrolled: a button floating at the bottom right of the
+ * table, over its rows, rather than an action that adds a toolbar row of its own. It is gone
+ * again at the top.
+ */
+const StyledTableScrollTop = styled.div`
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 2;
+`;
 
 export interface IReqoreTableColumn extends IReqoreIntent {
   dataId: string;
@@ -1491,15 +1503,9 @@ const ReqoreTable = ({
       }
     }
 
-    if (isScrolled) {
-      finalActions.push({
-        icon: 'ArrowUpSFill',
-        tooltip: scrollToTopTooltip,
-        className: 'reqore-table-columns-scroll-top',
-        responsive: true,
-        onClick: handleScrollToTop,
-      });
-    }
+    /* Back to the top is not a toolbar action: it floats over the table once it is scrolled
+       (`StyledTableScrollTop`). In the toolbar it made a row of its own appear, and the rows jump,
+       the moment a table was scrolled, on a table with nothing else in its toolbar. */
 
     // With `controls` the export and the column reset are the page's: they do not open a "⋯" here.
     const ownExport = exportable && !controls;
@@ -1824,6 +1830,18 @@ const ReqoreTable = ({
               </>
             )}
           </ReqorePaginationContainer>
+          {isScrolled ? (
+            <StyledTableScrollTop className='reqore-table-scroll-top'>
+              <ReqoreButton
+                icon='ArrowUpSFill'
+                tooltip={scrollToTopTooltip}
+                aria-label={scrollToTopTooltip}
+                className='reqore-table-columns-scroll-top'
+                fixed
+                onClick={handleScrollToTop}
+              />
+            </StyledTableScrollTop>
+          ) : null}
         </ReqoreThemeProvider>
       </ReqorePanel>
     </>

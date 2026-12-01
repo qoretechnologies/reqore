@@ -522,6 +522,55 @@ export const ScrollChange: Story = {
   },
 };
 
+export const ScrollToTopFloats: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'A table with no title and nothing in its toolbar draws no toolbar row: its headers come first. Scrolled down, a back-to-top button floats at the bottom right of the table, over its rows, and the rows do not move; pressing it scrolls to the top, and the button goes.',
+      },
+    },
+  },
+  args: {
+    height: 300,
+    label: undefined,
+  },
+  play: async ({ canvasElement }) => {
+    const table = await waitFor(() => {
+      const el = canvasElement.querySelector<HTMLElement>('.reqore-table');
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    const body = table.querySelector<HTMLElement>('.reqore-table-body')!;
+    const floating = () => table.querySelector<HTMLElement>('.reqore-table-scroll-top');
+    const titleBar = () => table.querySelector('.reqore-panel-title');
+    // at the top: no toolbar row and no button
+    expect(titleBar()).toBeNull();
+    expect(floating()).toBeNull();
+    const bodyTop = body.getBoundingClientRect().top;
+
+    // scrolled: the button floats at the table's bottom right, and still no row is added
+    body.scrollTo({ top: 400, behavior: 'instant' });
+    const button = await waitFor(() => {
+      expect(floating()).toBeTruthy();
+      return floating()!;
+    });
+    expect(titleBar()).toBeNull();
+    expect(body.getBoundingClientRect().top).toBe(bodyTop);
+    const box = table.getBoundingClientRect();
+    const at = button.getBoundingClientRect();
+    expect(box.right - at.right).toBeGreaterThan(4);
+    expect(box.right - at.right).toBeLessThan(24);
+    expect(box.bottom - at.bottom).toBeGreaterThan(4);
+    expect(box.bottom - at.bottom).toBeLessThan(24);
+
+    // pressed: back at the top, and the button is gone
+    await userEvent.click(within(button).getByRole('button'));
+    await waitFor(() => expect(body.scrollTop).toBe(0));
+    await waitFor(() => expect(floating()).toBeNull());
+  },
+};
+
 /** A press-and-pull on the table, by the browser's own pointer events (the story runner's mouse moves
  *  the real pointer, so the table sees them as a person's drag). */
 const pullSideways = (element: Element, from: number, to: number, pointerType = 'mouse') => {
