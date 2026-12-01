@@ -642,3 +642,31 @@ test('The nav carries class hooks for the labelled and expanded states', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Show all items' }));
   expect(nav()).toHaveClass('reqore-nav-rail-expanded');
 });
+
+test('The active group takes its own surface and hairline, apart from its active marks', () => {
+  const groupStyle = (props: Partial<React.ComponentProps<typeof ReqoreNavRail>>) => {
+    const { unmount } = renderRail(
+      <ReqoreNavRail
+        items={ITEMS}
+        defaultActiveId='dashboard'
+        activeEffect={{ gradient: { colors: { 0: '#ffffff', 100: '#ffffff' }, direction: 'to bottom' } }}
+        {...props}
+      />
+    );
+    const group = screen.getByRole('group', { name: 'Dashboard sections' });
+    const style = getComputedStyle(group);
+    const read = { background: style.background + style.backgroundImage, shadow: style.boxShadow };
+    unmount();
+    return read;
+  };
+
+  const shared = groupStyle({});
+  const own = groupStyle({
+    activeGroupEffect: { gradient: { colors: { 0: '#1f1f24', 100: '#1f1f24' }, direction: 'to bottom' } },
+    activeGroupRing: '#5a5a66',
+  });
+  // the group's own surface, not the marks' white
+  expect(own.background).not.toBe(shared.background);
+  // its own hairline, not the intent's tint
+  expect(own.shadow).not.toBe(shared.shadow);
+});

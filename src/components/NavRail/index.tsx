@@ -47,7 +47,7 @@ import {
 import { IReqoreIconName } from '../../types/icons';
 import ReqoreButton, { IReqoreButtonProps } from '../Button';
 import ReqoreControlGroup from '../ControlGroup';
-import { IReqoreEffect, StyledEffect, TReqoreHexColor, withGlow } from '../Effect';
+import { IReqoreEffect, StyledEffect, TReqoreEffectColor, TReqoreHexColor, withGlow } from '../Effect';
 import ReqoreMenu from '../Menu';
 import ReqoreMenuItem, { TReqoreMenuItemEventHandler } from '../Menu/item';
 import { ReqorePopover } from '../Popover';
@@ -237,6 +237,11 @@ export interface IReqoreNavRailProps
    *  (e.g. a coordinated gradient to pair with the rail's own `effect`). Falls
    *  back to the intent tint when omitted. */
   activeEffect?: IReqoreEffect;
+  /** The active page's group container's own surface, when it should differ from its active marks (a quiet
+   *  wash around a solid selected mark). Falls back to `activeEffect`. */
+  activeGroupEffect?: IReqoreEffect;
+  /** The hairline around the active page's group container. Falls back to the active intent's tint. */
+  activeGroupRing?: TReqoreEffectColor;
   /** Rendered above the items (e.g. an open-sidebar control or a logo). A
    *  function receives the rail's slot state — `labelled`, `expanded`, `size` —
    *  so the control can match the marks (their size; a labelled pill while the
@@ -888,6 +893,8 @@ export const ReqoreNavRail = memo(
     intent,
     effect,
     activeEffect,
+    activeGroupEffect,
+    activeGroupRing,
     flat = false,
     minimal,
     transparent,
@@ -1289,7 +1296,7 @@ export const ReqoreNavRail = memo(
       return (
         <ActiveGroupSurface
           as='div'
-          effect={activeEffect as IReqoreEffect}
+          effect={(activeGroupEffect ?? activeEffect) as IReqoreEffect}
           key={item.id}
           role='group'
           aria-label={`${item.label} ${activeGroupAriaLabelSuffix}`}
@@ -1299,8 +1306,10 @@ export const ReqoreNavRail = memo(
           $padBottom={2}
           $radiusTop={pill ? Math.round(SIZE_TO_PX[size] / 2) : radius}
           $radiusBottom={pill ? Math.round(SIZE_TO_PX[subSize] / 2) : radius}
-          $ring={rgba(groupColor, 0.42)}
-          $tint={activeEffect?.gradient ? undefined : rgba(groupColor, 0.16)}
+          $ring={
+            activeGroupRing ? getColorFromMaybeString(theme, activeGroupRing) : rgba(groupColor, 0.42)
+          }
+          $tint={(activeGroupEffect ?? activeEffect)?.gradient ? undefined : rgba(groupColor, 0.16)}
           $labelled={labelled}
         >
           {renderItem(item)}

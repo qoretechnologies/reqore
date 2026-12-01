@@ -371,6 +371,55 @@ export const Effects: Story = {
   },
 };
 
+/** ACTIVE GROUP — the active page's group has its own quiet surface and hairline, apart from its solid marks. */
+export const ActiveGroupApartFromItsMarks: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders two rails on a dark surface. In the first, `activeEffect` paints the active group and its marks alike. In the second, `activeGroupEffect` gives the group a faint white wash and `activeGroupRing` a light hairline, so the active page and its current section stand out as solid near-white marks with dark icons.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreUIProvider theme={{ main: '#121212' }}>
+      <div style={{ padding: 24, background: '#0e0e10', minHeight: 380, display: 'flex', gap: 48 }}>
+        {[false, true].map((apart) => (
+          <ReqoreNavRail
+            key={String(apart)}
+            items={THEMED_ITEMS}
+            defaultActiveId='autohub'
+            defaultActiveSubId='sec-health'
+            position='static'
+            intent='muted'
+            activeEffect={{
+              gradient: { colors: { 0: '#f2f2f5', 100: '#f2f2f5' }, direction: 'to bottom' },
+              color: '#141418',
+            }}
+            {...(apart
+              ? {
+                  activeGroupEffect: {
+                    gradient: {
+                      colors: { 0: '#ffffff0f', 100: '#ffffff0f' },
+                      direction: 'to bottom',
+                    },
+                  },
+                  activeGroupRing: '#ffffff29',
+                }
+              : {})}
+            data-apart={apart}
+          />
+        ))}
+      </div>
+    </ReqoreUIProvider>
+  ),
+  play: async ({ canvasElement }) => {
+    await waitFor(() =>
+      expect(canvasElement.querySelectorAll('[aria-current="page"]')).toHaveLength(2)
+    );
+  },
+};
+
 /** FLAT & RAISED — `flat` drops the border, `raised` adds the 3D inset. */
 export const FlatAndRaised: Story = {
   parameters: {
