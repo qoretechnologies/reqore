@@ -926,6 +926,9 @@ export const ReqoreNavRail = memo(
     const subSize = getOneLessSize(size);
     const tipSide: 'left' | 'right' = position === 'right' ? 'left' : 'right';
     const activeIntent: TReqoreIntent = intent ?? 'info';
+    // An active mark painted by `activeEffect`'s own gradient takes no fill intent: a fill intent drops the effect's
+    // gradient, so the mark drew the intent's colour instead of the paint it was given. Its own `intent` still wins.
+    const activeMarkIntent: TReqoreIntent | undefined = activeEffect?.gradient ? undefined : activeIntent;
     const isTransparent = !!(transparent || minimal);
     const isFlat = !!(flat || minimal);
 
@@ -1227,7 +1230,7 @@ export const ReqoreNavRail = memo(
           // A per-item effect (a "special" mark) wins and always paints; else the
           // active mark takes the shared activeEffect, inactive marks none.
           effect={item.effect ?? (active ? activeEffect : undefined)}
-          intent={active ? item.intent ?? activeIntent : item.intent}
+          intent={active ? item.intent ?? activeMarkIntent : item.intent}
           className='reqore-nav-rail-item'
           ariaCurrent={active ? 'page' : undefined}
           tipSide={tipSide}
@@ -1273,7 +1276,7 @@ export const ReqoreNavRail = memo(
           active={active}
           labelled={labelled}
           effect={active ? activeEffect : undefined}
-          intent={active ? sub.intent ?? activeIntent : sub.intent}
+          intent={active ? sub.intent ?? activeMarkIntent : sub.intent}
           className='reqore-nav-rail-subitem'
           ariaCurrent={active ? 'location' : undefined}
           tipSide={tipSide}

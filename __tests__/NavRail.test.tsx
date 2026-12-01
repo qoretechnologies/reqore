@@ -670,3 +670,22 @@ test('The active group takes its own surface and hairline, apart from its active
   // its own hairline, not the intent's tint
   expect(own.shadow).not.toBe(shared.shadow);
 });
+
+test('An active mark painted by activeEffect takes that paint, not the intent fill', () => {
+  const markStyle = (props: Partial<React.ComponentProps<typeof ReqoreNavRail>>) => {
+    const { unmount } = renderRail(
+      <ReqoreNavRail items={ITEMS} defaultActiveId='dashboard' intent='muted' {...props} />
+    );
+    const mark = document.querySelector('[aria-current="page"]') as HTMLElement;
+    const style = getComputedStyle(mark);
+    const read = style.background + style.backgroundImage + style.backgroundColor;
+    unmount();
+    return read;
+  };
+
+  const intentOnly = markStyle({});
+  const painted = markStyle({
+    activeEffect: { gradient: { colors: { 0: '#ececf0', 100: '#ececf0' }, direction: 'to bottom' } },
+  });
+  expect(painted).not.toBe(intentOnly);
+});
