@@ -638,8 +638,13 @@ const ReqoreTableRow = memo(
                   tooltip,
                   padded: cell?.padded ?? (cell?.actions ? 'none' : undefined),
                   disabled: data[index]._disabled,
-                  selected: !!isSelected,
-                  selectedIntent: selectedRowIntent,
+                  /* A selected row is marked as a whole, in the selection colour (the wrapper's
+                     \`data-reqore-table-row-selected\` rules), not by tinting each cell in an intent:
+                     a cell's words took the colour readable on \`selectedRowIntent\`, so a theme whose
+                     \`muted\` is light drew dark words on a grey wash, and one whose \`muted\` is dark
+                     drew nothing anyone could see. */
+                  selected: false,
+                  selectedIntent: undefined,
                   flat,
                   // a divider separates two rows; under the last one it doubled the edge of a
                   // bordered table. An expanded row keeps it: it divides the row from its detail.
@@ -751,6 +756,7 @@ const ReqoreTableRow = memo(
         tabIndex={rowActivates ? 0 : undefined}
         onKeyDown={rowActivates ? handleRowKeyDown : undefined}
         {...consumerAttrs}
+        data-reqore-table-row-selected={isSelected ? '' : undefined}
         style={renderExpandedRow ? undefined : mergedStyle}
         className={mergedClassName}
         interactive={(!!onRowClick || canExpand) && !data[index]._disabled && !isStatic}

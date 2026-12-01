@@ -571,6 +571,63 @@ export const ScrollToTopFloats: Story = {
   },
 };
 
+const SELECTION_ROWS = [
+  { _selectId: 'a', name: 'Order intake', team: 'Sales' },
+  { _selectId: 'b', name: 'Customer welcome', team: 'Marketing' },
+  { _selectId: 'c', name: 'Stock check', team: 'Warehouse' },
+];
+
+export const SelectedRows: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders three rows, the first and last selected, with the row actions resting at half strength until hovered. A selected row is marked in the selection colour: its checkbox filled, with a soft glow and at full strength, a wash of the colour from the row\'s left edge, and a 3px bar at the edge. The middle row is unmarked.',
+      },
+    },
+  },
+  args: {
+    columns: [
+      { dataId: 'name', header: { label: 'Name' }, grow: 2 },
+      { dataId: 'team', header: { label: 'Team' } },
+    ],
+    data: SELECTION_ROWS,
+    selectable: true,
+    selectionStyle: 'checkbox',
+    selected: ['a', 'c'],
+    actionsRevealOn: 'hover',
+    selectionColor: '#4d8dff',
+    height: undefined,
+    label: undefined,
+  },
+  play: async ({ canvasElement }) => {
+    const rows = await waitFor(() => {
+      const found = Array.from(
+        canvasElement.querySelectorAll<HTMLElement>('.reqore-table-body .reqore-table-row')
+      );
+      expect(found).toHaveLength(3);
+      return found;
+    });
+    const marked = rows.map((row) => row.hasAttribute('data-reqore-table-row-selected'));
+    expect(marked).toEqual([true, false, true]);
+    const checkCell = (row: HTMLElement) =>
+      row.querySelector<HTMLElement>("[data-reqore-table-column-id='selectbox']")!;
+    for (const row of [rows[0], rows[2]]) {
+      // the wash from the left, under the cells
+      expect(getComputedStyle(row, '::before').backgroundImage).toContain('linear-gradient');
+      // the bar and the wash's start in the pinned checkbox cell
+      expect(getComputedStyle(checkCell(row)).backgroundImage).toMatch(/linear-gradient.*linear-gradient/);
+      // the checkbox filled in the colour, with a glow, and never dimmed with the actions
+      const icon = checkCell(row).querySelector<HTMLElement>('.reqore-icon')!;
+      expect(getComputedStyle(icon).backgroundColor).toBe('rgb(77, 141, 255)');
+      expect(getComputedStyle(icon).boxShadow).not.toBe('none');
+      expect(getComputedStyle(checkCell(row).querySelector('.reqore-table-cell-actions')!).opacity).toBe('1');
+    }
+    // the unselected row carries none of it
+    expect(getComputedStyle(checkCell(rows[1])).backgroundImage).not.toMatch(/linear-gradient.*linear-gradient/);
+  },
+};
+
 /** A press-and-pull on the table, by the browser's own pointer events (the story runner's mouse moves
  *  the real pointer, so the table sees them as a person's drag). */
 const pullSideways = (element: Element, from: number, to: number, pointerType = 'mouse') => {

@@ -20,6 +20,7 @@ import { TReqorePaginationType, getPagingObjectFromType } from '../../constants/
 import { NO_ITEMS_MESSAGE, SEARCH_EMPTY_MESSAGE } from '../../constants/emptyState';
 import { RADIUS_FROM_SIZE, TABLE_SIZE_TO_PX, TOUCH_TARGET_PX, TSizes } from '../../constants/sizes';
 import { IReqoreTheme, TReqoreIntent } from '../../constants/theme';
+import { getReadableColorFrom } from '../../helpers/colors';
 import ReqoreThemeProvider from '../../containers/ThemeProvider';
 import { useDragToScroll } from '../../hooks/useDragToScroll';
 import { useQueryWithDelay } from '../../hooks/useQueryWithDelay';
@@ -261,6 +262,12 @@ export interface IReqoreTableProps extends IReqorePanelProps {
   selectable?: boolean;
   selected?: (string | number)[];
   selectedRowIntent?: TReqoreIntent;
+  /**
+   * The colour a selected row is marked in: its checkbox filled in it with a soft glow, a wash of
+   * it from the row's left edge (gone by 40% of the row) and a 3px bar of it at the edge. Defaults
+   * to the theme's `info` intent; a theme that draws `info` without a hue names its own.
+   */
+  selectionColor?: TReqoreHexColor;
   onSelectedChange?: (selected?: any[]) => void;
   onSelectClick?: (dataId: string | number) => void;
   selectToggleTooltip?: string;
@@ -597,9 +604,58 @@ const StyledTableWrapper = styled.div`
   /* actionsRevealOn='hover': a row's action buttons rest at half strength and
      come up with the row. Not on a device that cannot hover — there they would
      never come up at all. */
-  &.reqore-table-actions-reveal-hover .reqore-table-cell-actions {
+  &.reqore-table-actions-reveal-hover
+    .reqore-table-cell:not([data-reqore-table-column-id='selectbox'])
+    .reqore-table-cell-actions {
     opacity: 0.5;
     transition: opacity 0.12s ease;
+  }
+
+  /* A selected row, in the selection colour (\`selectionColor\`): a wash from its left edge, gone by
+     40% of the row, under its cells; in the pinned checkbox cell, which paints a surface of its own,
+     the wash's start and a 3px bar at the edge; and the checkbox filled, with a soft glow. The
+     checkbox is never dimmed with the row's actions: it says what is selected, it is not an action
+     waiting for the pointer. A tick in grey on a grey wash was the look nobody could see. */
+  .reqore-table-row[data-reqore-table-row-selected] {
+    isolation: isolate;
+  }
+  .reqore-table-row[data-reqore-table-row-selected]::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--reqore-table-selection) 26%, transparent),
+      transparent 40%
+    );
+  }
+  .reqore-table-row[data-reqore-table-row-selected]
+    .reqore-table-cell[data-reqore-table-column-id='selectbox'] {
+    background-image: linear-gradient(
+        90deg,
+        var(--reqore-table-selection) 0 3px,
+        transparent 3px
+      ),
+      linear-gradient(
+        color-mix(in srgb, var(--reqore-table-selection) 26%, transparent),
+        color-mix(in srgb, var(--reqore-table-selection) 26%, transparent)
+      );
+  }
+  .reqore-table-row[data-reqore-table-row-selected]
+    .reqore-table-cell[data-reqore-table-column-id='selectbox']
+    .reqore-icon {
+    background: var(--reqore-table-selection);
+    border-radius: 4px;
+    box-shadow: 0 0 12px 2px color-mix(in srgb, var(--reqore-table-selection) 55%, transparent);
+  }
+  .reqore-table-row[data-reqore-table-row-selected]
+    .reqore-table-cell[data-reqore-table-column-id='selectbox']
+    .reqore-icon
+    svg {
+    color: var(--reqore-table-selection-tick);
+    fill: var(--reqore-table-selection-tick);
   }
   &.reqore-table-actions-reveal-hover .reqore-table-row:hover .reqore-table-cell-actions,
   &.reqore-table-actions-reveal-hover .reqore-table-row:focus-within .reqore-table-cell-actions {
@@ -675,6 +731,7 @@ const ReqoreTable = ({
   rowDividers,
   pinnedSurface,
   selectedRowIntent = 'info',
+  selectionColor,
   size = 'normal',
   wrapperSize = 'normal',
   intent,
@@ -814,6 +871,14 @@ const ReqoreTable = ({
   const zoomSize = getZoomSize(zoom);
   const [showExportModal, setShowExportModal] = useState<'full' | 'current' | undefined>(undefined);
   const theme = useReqoreTheme('main', rest.customTheme, intent);
+  // The selection colour and the tick drawn on it, for the wrapper's selected-row rules.
+  const selectionStyleVars = useMemo(() => {
+    const color = selectionColor ?? theme.intents.info;
+    return {
+      '--reqore-table-selection': color,
+      '--reqore-table-selection-tick': getReadableColorFrom(color),
+    } as React.CSSProperties;
+  }, [selectionColor, theme.intents.info]);
 
   const addModal = useReqoreProperty('addModal');
   // Measure only the table wrapper, not the full panel content. Pagination
@@ -1676,6 +1741,7 @@ const ReqoreTable = ({
         }${dragToScroll ? ' reqore-table-wrapper-draggable' : ''}`}
         rounded={rest.rounded !== false && rest.flat !== false}
         size={rest.flat === false ? wrapperSize : zoomSize}
+        style={selectionStyleVars}
       >
         <ReqoreTableHeader
           size={zoomSize}

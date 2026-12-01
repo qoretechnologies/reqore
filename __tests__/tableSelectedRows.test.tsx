@@ -1,0 +1,58 @@
+import { render } from '@testing-library/react';
+import { ReqoreLayoutContent, ReqoreTable, ReqoreUIProvider } from '../src';
+
+const ROWS = [
+  { _selectId: 'a', name: 'Order intake' },
+  { _selectId: 'b', name: 'Customer welcome' },
+  { _selectId: 'c', name: 'Stock check' },
+];
+
+const renderTable = (props: Partial<React.ComponentProps<typeof ReqoreTable>> = {}) =>
+  render(
+    <ReqoreUIProvider>
+      <ReqoreLayoutContent>
+        <ReqoreTable
+          columns={[{ dataId: 'name', header: { label: 'Name' } }]}
+          data={ROWS}
+          selectable
+          selected={['a', 'c']}
+          height={300}
+          {...props}
+        />
+      </ReqoreLayoutContent>
+    </ReqoreUIProvider>
+  );
+
+/* A selected row is marked as a whole in the selection colour, which the table hands its rows
+   as CSS variables; the look itself is drawn by the wrapper's rules (the Collections/Table ›
+   Selected Rows story checks the pixels). */
+test('a selected row is marked, and the table carries the selection colour and its tick', () => {
+  const { container } = renderTable({ selectionColor: '#4d8dff' });
+  const rows = Array.from(container.querySelectorAll('.reqore-table-body .reqore-table-row'));
+  expect(rows.map((row) => row.hasAttribute('data-reqore-table-row-selected'))).toEqual([
+    true,
+    false,
+    true,
+  ]);
+  const wrapper = container.querySelector<HTMLElement>('.reqore-table-wrapper')!;
+  expect(wrapper.style.getPropertyValue('--reqore-table-selection')).toBe('#4d8dff');
+  expect(wrapper.style.getPropertyValue('--reqore-table-selection-tick')).not.toBe('');
+});
+
+test('without a selection colour the table marks selection in its theme’s info intent', () => {
+  const { container } = renderTable();
+  const wrapper = container.querySelector<HTMLElement>('.reqore-table-wrapper')!;
+  expect(wrapper.style.getPropertyValue('--reqore-table-selection')).toMatch(/^#/);
+});
+
+test('a selected row’s cells are not tinted in an intent', () => {
+  const { container } = renderTable({ selectedRowIntent: 'muted', selectionColor: '#4d8dff' });
+  const [selected, unselected] = Array.from(
+    container.querySelectorAll<HTMLElement>('.reqore-table-body .reqore-table-row')
+  );
+  const nameCell = (row: HTMLElement) =>
+    row.querySelector<HTMLElement>("[data-reqore-table-column-id='name']")!;
+  expect(getComputedStyle(nameCell(selected)).color).toBe(
+    getComputedStyle(nameCell(unselected)).color
+  );
+});
