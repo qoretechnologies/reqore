@@ -509,3 +509,67 @@ test('an overflow label worded from the folded tabs says how many it holds', () 
   expect(menu.textContent).toContain(`${folded} more`);
   expect(menu.textContent).not.toContain('More');
 });
+
+test('a shared row holds only the active panel’s child list and preserves mounted child state', () => {
+  const subsection = (label: string) => (
+    <ReqoreTabs
+      tabRow='parent'
+      _testWidth={600}
+      tabs={[
+        { id: 'list', label },
+        { id: 'map', label: label + ' map' },
+      ]}
+    >
+      <ReqoreTabsContent tabId='list'>{label} list content</ReqoreTabsContent>
+      <ReqoreTabsContent tabId='map'>{label} map content</ReqoreTabsContent>
+    </ReqoreTabs>
+  );
+  const { container } = render(
+    <ReqoreUIProvider>
+      <ReqoreTabs
+        tabRow='host'
+        _testWidth={600}
+        unMountOnTabChange={false}
+        tabs={[
+          { id: 'a', label: 'First' },
+          { id: 'b', label: 'Second' },
+        ]}
+      >
+        <ReqoreTabsContent tabId='a'>{subsection('Places')}</ReqoreTabsContent>
+        <ReqoreTabsContent tabId='b'>{subsection('People')}</ReqoreTabsContent>
+      </ReqoreTabs>
+    </ReqoreUIProvider>
+  );
+  const slot = container.querySelector('.reqore-tabs-secondary')!;
+  expect(slot).toContainElement(
+    screen.getByText('Places map', { selector: ':not([aria-hidden=\"true\"])' })
+  );
+  expect(slot).not.toContainElement(
+    screen.getByText('People map', { selector: ':not([aria-hidden=\"true\"])' })
+  );
+  fireEvent.click(screen.getByText('Places map', { selector: ':not([aria-hidden=\"true\"])' }));
+  expect(screen.getByText('Places map content')).toBeVisible();
+  expect(slot).not.toContainElement(screen.getByText('Places map content'));
+  fireEvent.click(screen.getByText('Second', { selector: ':not([aria-hidden=\"true\"])' }));
+  expect(slot).toContainElement(
+    screen.getByText('People map', { selector: ':not([aria-hidden=\"true\"])' })
+  );
+  expect(slot).not.toContainElement(
+    screen.getByText('Places map', { selector: ':not([aria-hidden=\"true\"])' })
+  );
+  fireEvent.click(screen.getByText('First', { selector: ':not([aria-hidden=\"true\"])' }));
+  expect(screen.getByText('Places map content')).toBeVisible();
+});
+
+test('a child without a shared row keeps its own tab list', () => {
+  const { container } = render(
+    <ReqoreUIProvider>
+      <ReqoreTabs tabRow='parent' tabs={[{ id: 'local', label: 'Local' }]}>
+        <ReqoreTabsContent tabId='local'>Local content</ReqoreTabsContent>
+      </ReqoreTabs>
+    </ReqoreUIProvider>
+  );
+  expect(container.querySelector('.reqore-tabs > .reqore-tabs-list')).toContainElement(
+    screen.getByText('Local', { selector: ':not([aria-hidden=\"true\"])' })
+  );
+});

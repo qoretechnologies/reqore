@@ -1,4 +1,5 @@
-import React, { ReactElement, useCallback, useState } from 'react';
+import { createPortal } from 'react-dom';
+import React, { createContext, ReactElement, useCallback, useContext, useState } from 'react';
 import { useUpdateEffect } from 'react-use';
 import { css } from 'styled-components';
 import { ReqoreErrorBoundary } from '../..';
@@ -106,6 +107,12 @@ export interface IReqoreTabsProps extends IReqoreComponent, React.HTMLAttributes
    * Reqore's "never hide built-in chrome via CSS" contract.
    */
   hideTabsList?: boolean;
+  /**
+   * Share a horizontal tab row. A `host` makes room at its trailing edge for a
+   * `parent` list in the active panel. Only the list moves. The child retains
+   * its panels, selection and overflow menu. Without a host it renders locally.
+   */
+  tabRow?: 'host' | 'parent';
   // Internal prop, ignore!
   _testWidth?: number;
 }
@@ -119,6 +126,33 @@ const StyledTabs = styled.div.withConfig({
     height: ${fillParent ? '100%' : undefined};
     flex-flow: ${vertical ? 'row' : 'column'};
   `}
+`;
+
+const ParentTabRow = createContext<HTMLDivElement | null>(null);
+
+const StyledTabRow = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  min-width: 0;
+
+  > .reqore-tabs-list {
+    flex: 3 1 18rem;
+    min-width: 0;
+  }
+`;
+
+const StyledSecondarySlot = styled.div`
+  flex: 2 1 12rem;
+  min-width: 0;
+
+  &:empty {
+    display: none;
+  }
+
+  > .reqore-tabs-list {
+    justify-content: flex-end;
+  }
 `;
 
 const ReqoreTabs = ({
@@ -148,6 +182,7 @@ const ReqoreTabs = ({
   overflowPopoverProps,
   overflowLabel,
   hideTabsList,
+  tabRow,
   errorBoundaryOptions,
   ...rest
 }: IReqoreTabsProps) => {
@@ -174,6 +209,35 @@ const ReqoreTabs = ({
     [onTabChange]
   );
 
+  const parentRow = useContext(ParentTabRow);
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const host = tabRow === 'host' && !vertical && !hideTabsList;
+  const list = hideTabsList ? null : (
+    <ReqoreTabsList
+      tabs={tabs}
+      padded={padded}
+      flat={flat}
+      fill={fill}
+      size={size}
+      width={width}
+      vertical={vertical}
+      _testWidth={_testWidth}
+      activeTab={_activeTab}
+      wrapTabNames={wrapTabNames}
+      activeTabIntent={activeTabIntent}
+      activeTabMarker={activeTabMarker}
+      activeTabMarkerColor={activeTabMarkerColor}
+      customTheme={customTheme}
+      intent={intent}
+      onTabChange={handleTabChange}
+      loadingIconType={loadingIconType}
+      useReactTransition={useReactTransition}
+      overflowMenuProps={overflowMenuProps}
+      overflowPopoverProps={overflowPopoverProps}
+      overflowLabel={overflowLabel}
+    />
+  );
+
   return (
     <ReqoreErrorBoundary {...errorBoundaryOptions}>
       <StyledTabs
@@ -182,44 +246,33 @@ const ReqoreTabs = ({
         vertical={vertical}
         className={`${className || ''} reqore-tabs`}
       >
-        {hideTabsList ? null : (
-          <ReqoreTabsList
-            tabs={tabs}
-            padded={padded}
-            flat={flat}
-            fill={fill}
-            size={size}
-            width={width}
-            vertical={vertical}
-            _testWidth={_testWidth}
-            activeTab={_activeTab}
-            wrapTabNames={wrapTabNames}
-            activeTabIntent={activeTabIntent}
-            activeTabMarker={activeTabMarker}
-            activeTabMarkerColor={activeTabMarkerColor}
-            customTheme={customTheme}
-            intent={intent}
-            onTabChange={handleTabChange}
-            loadingIconType={loadingIconType}
-            useReactTransition={useReactTransition}
-            overflowMenuProps={overflowMenuProps}
-            overflowPopoverProps={overflowPopoverProps}
-            overflowLabel={overflowLabel}
-          />
+        {host ? (
+          <StyledTabRow className='reqore-tabs-row'>
+            {list}
+            <StyledSecondarySlot className='reqore-tabs-secondary' ref={setSlot} />
+          </StyledTabRow>
+        ) : tabRow === 'parent' && !vertical && parentRow && list ? (
+          createPortal(list, parentRow)
+        ) : (
+          list
         )}
         {React.Children.map(children, (child) =>
           child &&
           tabs.find((tab) => tab.id === child.props?.tabId)?.show !== false &&
-          (child.props?.tabId === _activeTab || !unMountOnTabChange)
-            ? React.cloneElement(child, {
+          (child.props?.tabId === _activeTab || !unMountOnTabChange) ? (
+            <ParentTabRow.Provider
+              key={child.props.tabId}
+              value={host && child.props.tabId === _activeTab ? slot : null}
+            >
+              {React.cloneElement(child, {
                 padded: child.props?.padded || tabsPadding,
-                key: child.props?.tabId,
                 style:
-                  child.props?.tabId === _activeTab
+                  child.props.tabId === _activeTab
                     ? child.props.style
                     : { ...(child.props.style || {}), display: 'none' },
-              })
-            : null
+              })}
+            </ParentTabRow.Provider>
+          ) : null
         )}
       </StyledTabs>
     </ReqoreErrorBoundary>

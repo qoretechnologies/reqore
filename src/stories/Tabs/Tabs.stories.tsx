@@ -1,4 +1,4 @@
-import { expect, fireEvent, waitFor } from 'storybook/test';
+import { expect, fireEvent, waitFor, within } from 'storybook/test';
 import { StoryFn, StoryObj } from '@storybook/react';
 import { _testsWaitForText } from '../../../__tests__/utils';
 import { IReqoreTabsProps } from '../../components/Tabs';
@@ -820,5 +820,130 @@ export const OverflowMenuCustomHeight: Story = {
 
     // The caller's explicit height overrides the built-in default.
     await waitFor(() => expect(getComputedStyle(overflowMenu).maxHeight).toBe('160px'));
+  },
+};
+
+const ArticleSections = ({ standalone = false }: { standalone?: boolean }) => {
+  const article = (
+    <ReqoreTabs
+      tabRow='parent'
+      tabs={[
+        { id: 'text', label: 'Article' },
+        { id: 'notes', label: 'Notes' },
+      ]}
+    >
+      <ReqoreTabsContent tabId='text'>Article text</ReqoreTabsContent>
+      <ReqoreTabsContent tabId='notes'>Reader notes</ReqoreTabsContent>
+    </ReqoreTabs>
+  );
+  return standalone ? (
+    article
+  ) : (
+    <ReqoreTabs
+      tabRow='host'
+      tabs={[
+        { id: 'read', label: 'Reader' },
+        { id: 'archive', label: 'Archive' },
+        { id: 'authors', label: 'Contributors' },
+        { id: 'bookmarks', label: 'Saved articles' },
+      ]}
+    >
+      <ReqoreTabsContent tabId='read'>{article}</ReqoreTabsContent>
+      <ReqoreTabsContent tabId='archive'>Archived articles</ReqoreTabsContent>
+      <ReqoreTabsContent tabId='authors'>Contributors list</ReqoreTabsContent>
+      <ReqoreTabsContent tabId='bookmarks'>Bookmarks</ReqoreTabsContent>
+    </ReqoreTabs>
+  );
+};
+
+export const SharedTabRow: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'The reader’s Article and Notes tabs share the right end of its section row. Selecting Notes changes the article panel. Archive has no secondary navigation.',
+      },
+    },
+  },
+  render: () => (
+    <div style={{ width: 800, maxWidth: '100%' }}>
+      <ArticleSections />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const notes = await canvas.findByText('Notes', { selector: ':not([aria-hidden=\"true\"])' });
+    const first = canvas.getByText('Reader', { selector: ':not([aria-hidden=\"true\"])' });
+    await waitFor(() => {
+      expect(
+        Math.abs(notes.getBoundingClientRect().top - first.getBoundingClientRect().top)
+      ).toBeLessThan(2);
+      expect(notes.getBoundingClientRect().left).toBeGreaterThan(
+        canvas
+          .getByText('Saved articles', { selector: ':not([aria-hidden=\"true\"])' })
+          .getBoundingClientRect().right
+      );
+    });
+    fireEvent.click(notes);
+    await expect(canvas.getByText('Reader notes')).toBeVisible();
+    fireEvent.click(canvas.getByText('Archive', { selector: ':not([aria-hidden=\"true\"])' }));
+    await expect(
+      canvas.queryByText('Notes', { selector: ':not([aria-hidden=\"true\"])' })
+    ).toBeNull();
+    fireEvent.click(first);
+    await expect(canvas.getByText('Article text')).toBeVisible();
+  },
+};
+
+export const NarrowSharedTabRow: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'In a narrow reading pane the secondary tabs wrap below the primary strip. The primary strip folds its excess tabs into a menu.',
+      },
+    },
+  },
+  render: () => (
+    <div style={{ width: 230, maxWidth: '100%' }}>
+      <ArticleSections />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText('Notes', { selector: ':not([aria-hidden=\"true\"])' });
+    await waitFor(() => {
+      const row = canvasElement.querySelector('.reqore-tabs-row')!;
+      const primary = row.querySelector('.reqore-tabs-list')!;
+      const secondary = row.querySelector('.reqore-tabs-secondary')!;
+      expect(secondary.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+        primary.getBoundingClientRect().bottom - 1
+      );
+      expect(primary.querySelector('.reqore-tabs-list-item-menu')).toBeTruthy();
+      expect(
+        canvas
+          .getByText('Notes', { selector: ':not([aria-hidden=\"true\"])' })
+          .getBoundingClientRect().right
+      ).toBeLessThanOrEqual(row.getBoundingClientRect().right + 1);
+    });
+    fireEvent.click(canvas.getByText('Notes', { selector: ':not([aria-hidden=\"true\"])' }));
+    await expect(canvas.getByText('Reader notes')).toBeVisible();
+  },
+};
+
+export const StandaloneSecondaryTabs: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'The same article controls render beside their content when opened without a parent tab row.',
+      },
+    },
+  },
+  render: () => <ArticleSections standalone />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    fireEvent.click(await canvas.findByText('Notes', { selector: ':not([aria-hidden=\"true\"])' }));
+    await expect(canvas.getByText('Reader notes')).toBeVisible();
   },
 };
