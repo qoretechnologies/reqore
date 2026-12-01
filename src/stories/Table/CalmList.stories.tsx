@@ -14,6 +14,8 @@ import {
   useReqoreTableControls,
 } from '../../index';
 import { StoryMeta } from '../utils';
+import { PHONE_STORY } from '../utils/touchScreen';
+import { withMouse } from '../utils/mouse';
 import { THEMED_SURFACE, ThemedSurface } from '../utils/themedSurface';
 
 /**
@@ -337,13 +339,26 @@ export const Calm: Story = {
     expect(cells[1].textContent).toContain('Chargeback Handler');
     expect(firstRow.querySelector('[aria-expanded]')).toBeNull();
 
-    // Row actions rest at half strength and come up with the row.
-    const actions = firstRow.querySelector<HTMLElement>('.reqore-table-cell-actions');
-    expect(actions).toBeTruthy();
-    expect(getComputedStyle(actions!).opacity).toBe('0.5');
-    (firstRow as HTMLElement).dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
-    firstRow.querySelector<HTMLButtonElement>('.reqore-table-cell-actions button')!.focus();
-    await waitFor(() => expect(getComputedStyle(actions!).opacity).toBe('1'));
+    // Selection stays visible while the buttons in the actions column dim at rest.
+    const checkbox = firstRow.querySelector(
+      "[data-reqore-table-column-id='selectbox'] .reqore-table-cell-actions"
+    )!;
+    expect(getComputedStyle(checkbox).opacity).toBe('1');
+    const actions = firstRow.querySelector(
+      "[data-reqore-table-column-id='actions'] .reqore-table-cell-actions"
+    )!;
+    const restingOpacity = matchMedia('(hover: hover)').matches ? '0.5' : '1';
+    await withMouse(async (mouse) => {
+      if (!mouse.real) return;
+      await mouse.restOn(cells[1]);
+      await waitFor(() => expect(getComputedStyle(actions).opacity).toBe('1'));
+    });
+    await waitFor(() => expect(getComputedStyle(actions).opacity).toBe(restingOpacity));
+    const action = actions.querySelector('button')!;
+    action.focus();
+    await waitFor(() => expect(getComputedStyle(actions).opacity).toBe('1'));
+    action.blur();
+    await waitFor(() => expect(getComputedStyle(actions).opacity).toBe(restingOpacity));
 
     // The sorted column carries an arrow and no wash: its header has no gradient painted on it.
     const sortedHeader = canvas.getAllByText('Name')[0].closest('.reqore-table-header-cell')!;
@@ -353,6 +368,43 @@ export const Calm: Story = {
     const handle = canvasElement.querySelector<HTMLElement>('.reqore-table-header-resize');
     expect(handle).toBeTruthy();
     expect(getComputedStyle(handle!).opacity).toBe('0');
+  },
+};
+
+export const DraftActionsOnATouchScreen: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story: 'A draft on a phone keeps its editing action at full strength before the first tap, even when the table reveals actions on hover.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreTable
+      columns={[
+        { dataId: 'name', header: { label: 'Draft' }, grow: 1 },
+        {
+          dataId: 'actions',
+          header: { label: '' },
+          width: 48,
+          cell: { actions: () => [{ icon: 'PencilLine', tooltip: 'Continue editing' }] },
+        },
+      ]}
+      data={rows.filter((row) => row.draft)}
+      actionsRevealOn='hover'
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const button = await within(canvasElement).findByRole('button', { name: 'Continue editing' });
+    const bounds = button.getBoundingClientRect();
+    const center = document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    expect(button.contains(center)).toBe(true);
+    const actions = button.closest('.reqore-table-cell-actions')!;
+    const restingOpacity = matchMedia('(hover: hover)').matches ? '0.5' : '1';
+    await waitFor(() => expect(getComputedStyle(actions).opacity).toBe(restingOpacity));
   },
 };
 

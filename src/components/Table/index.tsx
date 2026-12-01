@@ -601,14 +601,19 @@ export interface IReqoreTableSort {
 }
 
 const StyledTableWrapper = styled.div`
-  /* actionsRevealOn='hover': a row's action buttons rest at half strength and
-     come up with the row. Not on a device that cannot hover — there they would
-     never come up at all. */
-  &.reqore-table-actions-reveal-hover
-    .reqore-table-cell:not([data-reqore-table-column-id='selectbox'])
-    .reqore-table-cell-actions {
-    opacity: 0.5;
-    transition: opacity 0.12s ease;
+  /* Only a pointer that can hover dims row actions at rest. The selection checkbox stays visible. */
+  @media (hover: hover) {
+    &.reqore-table-actions-reveal-hover
+      .reqore-table-cell:not([data-reqore-table-column-id='selectbox'])
+      .reqore-table-cell-actions {
+      opacity: 0.5;
+      transition: opacity 0.12s ease;
+    }
+
+    &.reqore-table-actions-reveal-hover .reqore-table-row:hover .reqore-table-cell-actions,
+    &.reqore-table-actions-reveal-hover .reqore-table-row:focus-within .reqore-table-cell-actions {
+      opacity: 1;
+    }
   }
 
   /* A selected row, in the selection colour (\`selectionColor\`): a wash from its left edge, gone by
@@ -656,15 +661,6 @@ const StyledTableWrapper = styled.div`
     svg {
     color: var(--reqore-table-selection-tick);
     fill: var(--reqore-table-selection-tick);
-  }
-  &.reqore-table-actions-reveal-hover .reqore-table-row:hover .reqore-table-cell-actions,
-  &.reqore-table-actions-reveal-hover .reqore-table-row:focus-within .reqore-table-cell-actions {
-    opacity: 1;
-  }
-  @media (hover: none) {
-    &.reqore-table-actions-reveal-hover .reqore-table-cell-actions {
-      opacity: 1;
-    }
   }
   display: flex;
   flex-flow: column;
