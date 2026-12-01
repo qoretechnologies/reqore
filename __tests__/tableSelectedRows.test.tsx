@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react';
+import { fireEvent, render } from '@testing-library/react';
 import { ReqoreLayoutContent, ReqoreTable, ReqoreUIProvider } from '../src';
 
 const ROWS = [
@@ -55,4 +55,20 @@ test('a selected row’s cells are not tinted in an intent', () => {
   expect(getComputedStyle(nameCell(selected)).color).toBe(
     getComputedStyle(nameCell(unselected)).color
   );
+});
+
+test('a row ticked after the table drew is marked too', () => {
+  const { container } = renderTable({ selected: undefined });
+  const rows = () =>
+    Array.from(container.querySelectorAll<HTMLElement>('.reqore-table-body .reqore-table-row'));
+  expect(rows().some((row) => row.hasAttribute('data-reqore-table-row-selected'))).toBe(false);
+  const tick = rows()[0].querySelector<HTMLElement>(
+    "[data-reqore-table-column-id='selectbox'] button"
+  )!;
+  fireEvent.click(tick);
+  expect(rows().map((row) => row.hasAttribute('data-reqore-table-row-selected'))).toEqual([
+    true,
+    false,
+    false,
+  ]);
 });
