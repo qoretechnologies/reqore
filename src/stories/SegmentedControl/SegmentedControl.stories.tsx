@@ -499,7 +499,9 @@ export const FoldToFit: Story = {
           its count. Asserts that no segment is cut off at the control's edge and that the narrow controls fold. Then
           picks a folded segment ("Drafts"): the chosen segment comes back on screen and plain ones fold in its place.
           A fourth control, 150px wide, has room for nothing but the fold, so its chosen "Drafts" folds and "More"
-          takes its label and count, marked the way a visible selection is: the same highlight, never a fill.`,
+          takes its label and count, marked the way a visible selection is: the same highlight, never a fill. A fifth
+          control, in a parent only 20px wide, stays the folded "All" button, whole, rather than shrinking to an empty
+          rail.`,
       },
     },
   },
@@ -531,6 +533,18 @@ export const FoldToFit: Story = {
               items={FILTER_ITEMS}
               value={narrowValue}
               onChange={setNarrowValue}
+              foldToFit
+              overflowLabel='More'
+            />
+          </div>
+        </div>
+        {/* a parent that leaves it no room: it stays the folded "More", never an empty rail */}
+        <div style={{ display: 'flex', width: 20 }}>
+          <div style={{ flex: '1 1 0' }}>
+            <ReqoreSegmentedControl
+              {...args}
+              items={FILTER_ITEMS}
+              value='all'
               foldToFit
               overflowLabel='More'
             />
@@ -615,6 +629,18 @@ export const FoldToFit: Story = {
       expect(getComputedStyle(more).backgroundColor).toBe('rgba(0, 0, 0, 0)');
       // and it keeps the segment's count, as the visible "Drafts 1" does
       expect(more.textContent).toContain('1');
+    });
+
+    // Given no room at all, the control is still the folded "More" with the chosen label, whole:
+    // the slot keeps the folded control's width, never a few pixels of empty rail.
+    await waitFor(() => {
+      const control = controls()[4];
+      const more = control.querySelector<HTMLElement>('.reqore-segmented-control-more')!;
+      expect(more.textContent).toContain('All');
+      expect(control.getBoundingClientRect().width).toBeGreaterThan(40);
+      expect(control.getBoundingClientRect().right).toBeGreaterThanOrEqual(
+        more.parentElement!.getBoundingClientRect().right - 0.5
+      );
     });
   },
 };

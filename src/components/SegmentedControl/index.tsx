@@ -281,8 +281,8 @@ const StyledSegmentedControl = styled.div<IStyledSegmentedControlProps>`
  *
  * One grid track of `minmax(0, max-content)` rather than a flex box, for what the slot reports
  * about itself. Its max-content width is the whole control, so a parent sized to its content
- * still draws every segment that fits. Its min-content width is 0 — the control folds, so it can
- * do without any of its width — where a flex box passed up the full row of segments. A panel's
+ * still draws every segment that fits. Its minimum is the control fully folded (one "More" with the
+ * chosen segment's label, `foldedFloor`), not the full row of segments a flex box passed up. A panel's
  * narrow title bar gives the title its claim and the actions "at least what their controls
  * cannot do without", and with the full row as that floor the title was left 0px wide.
  */
@@ -579,6 +579,28 @@ const ReqoreSegmentedControl = memo(
       const availableWidth =
         _testWidth ||
         (foldToFit ? Math.max(0, slotWidth - frameWidth) : fluid ? measuredWidth : 0);
+
+      // foldToFit: the narrowest the control can be drawn whole, everything folded into one "More"
+      // that carries the chosen segment's label ("All 2"). The slot never goes below it: a squeezed
+      // parent otherwise took the slot to a few pixels and the control to an empty rail.
+      const foldedFloor = useMemo(
+        () =>
+          foldToFit
+            ? Math.ceil(
+                getItemsLength(
+                  [items as IReqoreSegmentedControlItem[]],
+                  size,
+                  _value,
+                  overflowLabel,
+                  theme,
+                  measuredWidths.current,
+                  true
+                ) + frameWidth
+              )
+            : undefined,
+        // `measuredVersion` stands for `measuredWidths`, a ref
+        [foldToFit, items, size, _value, overflowLabel, theme, frameWidth, measuredVersion]
+      );
 
       // Sync controlled value
       useUpdateEffect(() => {
@@ -998,7 +1020,11 @@ const ReqoreSegmentedControl = memo(
       );
 
       return foldToFit ? (
-        <StyledFoldSlot ref={slotRef} className='reqore-segmented-control-slot'>
+        <StyledFoldSlot
+          ref={slotRef}
+          className='reqore-segmented-control-slot'
+          style={{ minWidth: foldedFloor }}
+        >
           {control}
         </StyledFoldSlot>
       ) : (

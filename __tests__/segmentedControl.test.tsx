@@ -545,6 +545,14 @@ test('foldToFit draws the control inside a slot and keeps every segment at its o
   expect(getComputedStyle(wrapper).flex).toBe('0 0 auto');
 });
 
+test('foldToFit keeps its slot at least as wide as the control fully folded', () => {
+  renderControl({ foldToFit: true, value: 'day' });
+
+  const slot = document.querySelector<HTMLElement>('.reqore-segmented-control-slot')!;
+  // one "More" with the chosen label and the frame: a squeezed parent cannot take it lower
+  expect(parseFloat(slot.style.minWidth)).toBeGreaterThan(20);
+});
+
 test('A segment folded to fit keeps its count in the More menu', () => {
   renderControl({
     foldToFit: true,
