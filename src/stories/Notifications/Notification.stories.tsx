@@ -740,3 +740,50 @@ export const SwipeOff: Story = {
     await expect(document.querySelector('.reqore-callout')).toBeNull();
   },
 };
+
+/** A small two-colour mark, standing in for a product's logo. */
+const LOGO = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><defs><linearGradient id="g" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#7650ED"/><stop offset="1" stop-color="#E5C5FF"/></linearGradient></defs><rect x="2" y="2" width="20" height="20" rx="6" fill="url(#g)"/><path d="M12 6l1.6 4.4L18 12l-4.4 1.6L12 18l-1.6-4.4L6 12l4.4-1.6z" fill="#fff"/></svg>'
+)}`;
+
+export const ImageIcon: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'A toast whose icon is an image (`iconProps={{ image }}`), a product logo in place of an icon name, in the long form and the compact pill, with and without an intent. The image sits in the same icon slot and tile as a named icon.',
+      },
+    },
+  },
+  render: () => (
+    <Grid columns={2}>
+      <Row label='no intent'>
+        <ReqoreNotification
+          {...STATIC}
+          title='Your report is ready'
+          content='Open it to see the numbers for this week.'
+          icon='SparklingLine'
+          iconProps={{ image: LOGO }}
+        />
+      </Row>
+      <Row label='success · compact'>
+        <ReqoreNotification
+          {...STATIC}
+          compact
+          intent='success'
+          title='Your report is ready'
+          icon='SparklingLine'
+          iconProps={{ image: LOGO }}
+        />
+      </Row>
+    </Grid>
+  ),
+  play: async () => {
+    await waitFor(() =>
+      expect(document.querySelectorAll('.reqore-notification-icon img')).toHaveLength(2)
+    );
+    document
+      .querySelectorAll('.reqore-notification-icon img')
+      .forEach((img) => expect(img).toHaveAttribute('src', LOGO));
+  },
+};

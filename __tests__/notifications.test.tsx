@@ -461,3 +461,22 @@ test("A notification's actions are quiet unless they set their own intent", asyn
   expect(rollBack).not.toBe(copy);
 });
 
+
+test('Notification draws an image icon from iconProps', async () => {
+  const logo = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg"/%3E';
+
+  act(() => {
+    render(
+      <ReqoreUIProvider>
+        <AddButton id='logo' icon='SparklingLine' iconProps={{ image: logo }} />
+      </ReqoreUIProvider>
+    );
+  });
+
+  fireEvent.click(screen.getByText('Add Notification'));
+
+  act(() => vi.advanceTimersByTime(1000));
+
+  // the image replaces the named icon, inside the toast's icon slot
+  expect(document.querySelector('.reqore-notification-icon img')).toHaveAttribute('src', logo);
+});

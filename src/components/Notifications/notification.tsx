@@ -33,7 +33,7 @@ import ReqoreButton, { IReqoreButtonProps } from '../Button';
 import ReqoreControlGroup from '../ControlGroup';
 import { StyledEffect, TReqoreEffectColor, TReqoreHexColor } from '../Effect';
 import { ICON_TILE_SIZE_FROM_SIZE } from '../EntityRow';
-import ReqoreIcon from '../Icon';
+import ReqoreIcon, { IReqoreIconProps } from '../Icon';
 import { ReqoreP } from '../Paragraph';
 import { ReqoreSpan } from '../Span';
 import { ReqoreSpinner } from '../Spinner';
@@ -94,6 +94,12 @@ export interface IReqoreNotificationProps
   /** Replaces the intent's icon. */
   icon?: IReqoreIconName;
   iconColor?: TReqoreEffectColor;
+  /**
+   * The icon's own props, spread onto its `ReqoreIcon` after the toast's size and colour. With
+   * `image`, the toast draws that image in place of an icon name — a product's logo, as on a
+   * button's `leftIconProps` or a panel's `iconProps`.
+   */
+  iconProps?: Partial<IReqoreIconProps>;
   /**
    * Draws the icon on a round, intent-tinted tile. Default `true`; `compact`
    * shows the bare icon unless this is set.
@@ -488,6 +494,7 @@ const ReqoreNotification = forwardRef<HTMLDivElement, IReqoreNotificationProps>(
       intent,
       icon,
       iconColor,
+      iconProps,
       iconHasBackground,
       title,
       content,
@@ -719,18 +726,19 @@ const ReqoreNotification = forwardRef<HTMLDivElement, IReqoreNotificationProps>(
       [onClose]
     );
 
-    const hasIcon = !!(icon || resolvedIntent);
+    const hasIcon = !!(icon || iconProps?.image || resolvedIntent);
     const tinted = iconHasBackground ?? !compact;
     const controlSize = getOneLessSize(size);
     const progressVisible = !!duration && (showProgress ?? !compact);
     const iconNode =
-      resolvedIntent === 'pending' && !icon ? (
+      resolvedIntent === 'pending' && !icon && !iconProps?.image ? (
         <ReqoreSpinner size={compact ? controlSize : size} type={5} intent='pending' />
       ) : (
         <ReqoreIcon
           icon={icon || INTENT_ICON[resolvedIntent] || typeToIcon[resolvedIntent]}
           size={compact ? controlSize : size}
           color={iconColor ?? palette.glyph}
+          {...iconProps}
         />
       );
     const actionButtons =
