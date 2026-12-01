@@ -135,20 +135,10 @@ const StyledTabRow = styled.div`
   flex-wrap: wrap;
   align-items: end;
   min-width: 0;
-
-  > .reqore-tabs-list {
-    flex: 3 1 18rem;
-    min-width: 0;
-  }
 `;
 
 const StyledSecondarySlot = styled.div`
-  flex: 2 1 12rem;
-  min-width: 0;
-
-  &:empty {
-    display: none;
-  }
+  display: contents;
 
   > .reqore-tabs-list {
     justify-content: flex-end;
@@ -212,8 +202,10 @@ const ReqoreTabs = ({
   const parentRow = useContext(ParentTabRow);
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const host = tabRow === 'host' && !vertical && !hideTabsList;
+  const shareParent = tabRow === 'parent' && !vertical && parentRow;
   const list = hideTabsList ? null : (
     <ReqoreTabsList
+      sharedRow={host || !!shareParent}
       tabs={tabs}
       padded={padded}
       flat={flat}
@@ -251,8 +243,8 @@ const ReqoreTabs = ({
             {list}
             <StyledSecondarySlot className='reqore-tabs-secondary' ref={setSlot} />
           </StyledTabRow>
-        ) : tabRow === 'parent' && !vertical && parentRow && list ? (
-          createPortal(list, parentRow)
+        ) : shareParent && list ? (
+          createPortal(list, shareParent)
         ) : (
           list
         )}

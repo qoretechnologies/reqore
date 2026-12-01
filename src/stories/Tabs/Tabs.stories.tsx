@@ -915,7 +915,7 @@ export const NarrowSharedTabRow: Story = {
     await waitFor(() => {
       const row = canvasElement.querySelector('.reqore-tabs-row')!;
       const primary = row.querySelector('.reqore-tabs-list')!;
-      const secondary = row.querySelector('.reqore-tabs-secondary')!;
+      const secondary = row.querySelector('.reqore-tabs-secondary > .reqore-tabs-list')!;
       expect(secondary.getBoundingClientRect().top).toBeGreaterThanOrEqual(
         primary.getBoundingClientRect().bottom - 1
       );
@@ -945,5 +945,58 @@ export const StandaloneSecondaryTabs: Story = {
     const canvas = within(canvasElement);
     fireEvent.click(await canvas.findByText('Notes', { selector: ':not([aria-hidden=\"true\"])' }));
     await expect(canvas.getByText('Reader notes')).toBeVisible();
+  },
+};
+
+const articleViews = [
+  'Article',
+  'Sources and references',
+  'Reading history',
+  'Editorial notes',
+  'Revisions',
+];
+
+export const LongerSecondaryList: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Two short primary tabs leave the rest of the row for five secondary tabs. All seven labels fit without folding.',
+      },
+    },
+  },
+  render: () => (
+    <div style={{ width: 800, maxWidth: '100%' }}>
+      <ReqoreTabs
+        tabRow='host'
+        tabs={[
+          { id: 'read', label: 'Reader' },
+          { id: 'saved', label: 'Saved' },
+        ]}
+      >
+        <ReqoreTabsContent tabId='read'>
+          <ReqoreTabs tabRow='parent' tabs={articleViews.map((label) => ({ id: label, label }))}>
+            {articleViews.map((label) => (
+              <ReqoreTabsContent key={label} tabId={label}>
+                {label} content
+              </ReqoreTabsContent>
+            ))}
+          </ReqoreTabs>
+        </ReqoreTabsContent>
+        <ReqoreTabsContent tabId='saved'>Saved articles</ReqoreTabsContent>
+      </ReqoreTabs>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => {
+      const row = canvasElement.querySelector('.reqore-tabs-row')!;
+      const primary = row.querySelector('.reqore-tabs-list')!;
+      const secondary = row.querySelector('.reqore-tabs-secondary > .reqore-tabs-list')!;
+      expect(row.querySelectorAll('.reqore-tabs-list-item')).toHaveLength(7);
+      expect(row.querySelector('.reqore-tabs-list-item-menu')).toBeNull();
+      expect(
+        Math.abs(primary.getBoundingClientRect().bottom - secondary.getBoundingClientRect().bottom)
+      ).toBeLessThan(2);
+    });
   },
 };

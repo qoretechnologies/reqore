@@ -35,6 +35,8 @@ import ReqoreTabsListItem, { IReqoreTabListItemProps, StyledTabListItem } from '
 export interface IReqoreTabsListProps
   extends IReqoreTabsProps,
     React.HTMLAttributes<HTMLDivElement> {
+  /** In a shared row, reserve the measured width of all visible labels before folding. */
+  sharedRow?: boolean;
   onTabChange?: (tabId: string | number) => any;
   children?: any;
   customTheme?: IReqoreCustomTheme | IReqoreBreadcrumbsTheme;
@@ -374,6 +376,7 @@ const ReqoreTabListItemRenderer = ({
 
 const ReqoreTabsList = ({
   tabs,
+  sharedRow,
   onTabChange,
   activeTab,
   _testWidth,
@@ -468,10 +471,27 @@ const ReqoreTabsList = ({
     if (changed) setMeasuredVersion((version) => version + 1);
   });
 
+  // Size the two flex items from their unfolded tabs. A folded strip must still
+  // request the room its hidden labels need when the container grows again.
+  const rowBasis = sharedRow
+    ? Math.ceil(
+        getTabsLength(
+          filteredItems,
+          'width',
+          activeTab,
+          size,
+          theme,
+          overflowLabel,
+          foldsOnDrawnWidths ? measuredWidths.current : undefined
+        )
+      ) + (padded ? 2 * PADDING_FROM_SIZE[size] : 0)
+    : undefined;
+
   return (
     <ReqoreThemeProvider theme={theme} customTheme={customTheme}>
       <StyledReqoreTabsList
         {...rest}
+        style={sharedRow ? { ...rest.style, flex: `1 1 ${rowBasis}px`, minWidth: 0 } : rest.style}
         size={size}
         fill={fill}
         vertical={vertical}
