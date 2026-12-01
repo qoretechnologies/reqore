@@ -1,4 +1,5 @@
 import { fireEvent, render } from '@testing-library/react';
+import { useState } from 'react';
 import { ReqoreLayoutContent, ReqoreTable, ReqoreUIProvider } from '../src';
 
 const ROWS = [
@@ -69,6 +70,37 @@ test('a row ticked after the table drew is marked too', () => {
   expect(rows().map((row) => row.hasAttribute('data-reqore-table-row-selected'))).toEqual([
     true,
     false,
+    false,
+  ]);
+});
+
+test('a row ticked in a table whose selection the page keeps is marked too', () => {
+  const Controlled = () => {
+    const [selected, setSelected] = useState<(string | number)[]>([]);
+    return (
+      <ReqoreUIProvider>
+        <ReqoreLayoutContent>
+          <ReqoreTable
+            columns={[{ dataId: 'name', header: { label: 'Name' } }]}
+            data={ROWS}
+            selectable
+            selected={selected}
+            onSelectedChange={(next) => setSelected(next ?? [])}
+            height={300}
+          />
+        </ReqoreLayoutContent>
+      </ReqoreUIProvider>
+    );
+  };
+  const { container } = render(<Controlled />);
+  const rows = () =>
+    Array.from(container.querySelectorAll<HTMLElement>('.reqore-table-body .reqore-table-row'));
+  fireEvent.click(
+    rows()[1].querySelector<HTMLElement>("[data-reqore-table-column-id='selectbox'] button")!
+  );
+  expect(rows().map((row) => row.hasAttribute('data-reqore-table-row-selected'))).toEqual([
+    false,
+    true,
     false,
   ]);
 });
