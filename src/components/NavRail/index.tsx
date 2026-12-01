@@ -968,14 +968,12 @@ export const ReqoreNavRail = memo(
 
     const [hovered, setHovered] = useState(false);
     const [scrolling, setScrolling] = useState(false);
-    const [openMenus, setOpenMenus] = useState(0);
-    const onMenuToggle = useCallback(
-      (open: boolean) => setOpenMenus((c) => Math.max(0, c + (open ? 1 : -1))),
-      []
-    );
+    const [itemsMenuOpen, setItemsMenuOpen] = useState(false);
+    const [sectionsMenuOpen, setSectionsMenuOpen] = useState(false);
+    const menuOpen = itemsMenuOpen || sectionsMenuOpen;
     // Read by the native pointer handlers below, which are bound once.
     const hoveredRef = useRef(false);
-    const openMenusRef = useRef(0);
+    const menuOpenRef = useRef(false);
 
     const railRef = useRef<HTMLDivElement>(null);
     const budgetOn = !!floating || typeof maxHeight === 'number';
@@ -1014,8 +1012,8 @@ export const ReqoreNavRail = memo(
         if (idleReveal) setHovered(false);
         // While a flyout opened from the rail is up the pointer is in the menu,
         // and narrowing the rail would move the menu's anchor: keep the labels
-        // until the menu closes (see the effect on `openMenus`).
-        if (hoverLabels && openMenusRef.current === 0) setDwellLabels(false);
+        // until the menu closes (see the effect on `menuOpen`).
+        if (hoverLabels && !menuOpenRef.current) setDwellLabels(false);
       };
       el.addEventListener('mouseenter', enter);
       el.addEventListener('mouseleave', leave);
@@ -1030,9 +1028,9 @@ export const ReqoreNavRail = memo(
     // The last menu closing with the pointer already gone is the deferred
     // "leave" from above.
     useEffect(() => {
-      openMenusRef.current = openMenus;
-      if (openMenus === 0 && !hoveredRef.current) setDwellLabels(false);
-    }, [openMenus]);
+      menuOpenRef.current = menuOpen;
+      if (!menuOpen && !hoveredRef.current) setDwellLabels(false);
+    }, [menuOpen]);
 
     // Budget marks to the height; sections get ~40% (min 2), pages the rest.
     const markH = SIZE_TO_PX[size] + GAP_FROM_SIZE[size];
@@ -1162,6 +1160,7 @@ export const ReqoreNavRail = memo(
       return () => {
         target.removeEventListener('scroll', onScroll);
         clearTimeout(timer);
+        setScrolling(false);
       };
     }, [revealOnScroll, scrollContainer, scrollHideDelay]);
 
@@ -1180,9 +1179,9 @@ export const ReqoreNavRail = memo(
 
     const revealMode = !!idleReveal || !!revealOnScroll;
     const shown = revealOnScroll
-      ? scrolling || openMenus > 0
+      ? scrolling || menuOpen
       : idleReveal
-        ? hovered || openMenus > 0
+        ? hovered || menuOpen
         : true;
     const restOpacity = revealOnScroll ? 0 : idleOpacity;
 
@@ -1337,7 +1336,7 @@ export const ReqoreNavRail = memo(
               tooltipSuffix={overflowTooltipSuffix}
               labelled={labelled}
               onSelect={onSubSelect}
-              onOpenChange={onMenuToggle}
+              onOpenChange={setSectionsMenuOpen}
             />
           ) : null}
         </ActiveGroupSurface>
@@ -1419,7 +1418,7 @@ export const ReqoreNavRail = memo(
                       tooltipSuffix={overflowTooltipSuffix}
                       labelled={labelled}
                       onSelect={onItemSelect}
-                      onOpenChange={onMenuToggle}
+                      onOpenChange={setItemsMenuOpen}
                     />
                   ) : null}
                 </ReqoreControlGroup>

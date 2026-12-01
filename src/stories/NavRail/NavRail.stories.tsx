@@ -1,6 +1,6 @@
 import { StoryObj } from '@storybook/react';
 import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
-import { ReactNode, useRef } from 'react';
+import { ReactNode, useRef, useState } from 'react';
 import ReqoreNavRail, {
   IReqoreNavRailItem,
   IReqoreNavRailProps,
@@ -137,6 +137,7 @@ const Backdrop = ({
     }}
   >
     <div
+      key={scrollId}
       ref={scrollRef}
       id={scrollId}
       style={{ position: 'absolute', inset: 0, overflow: 'auto', padding: '18px 72px' }}
@@ -674,6 +675,53 @@ export const Mobile: Story = {
     scroller.scrollTop = 120;
     fireEvent.scroll(scroller);
     await waitFor(() => expect(getComputedStyle(nav).opacity).toBe('1'));
+  },
+};
+
+export const SwitchScrollContainer: Story = {
+  args: Mobile.args,
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Scroll the page to reveal the navigation rail. Switching pages hides it until the new page scrolls.',
+      },
+    },
+  },
+  render: (args: IReqoreNavRailProps) => {
+    const [secondPage, setSecondPage] = useState(false);
+    const first = useRef<HTMLDivElement>(null);
+    const second = useRef<HTMLDivElement>(null);
+    const scrollRef = secondPage ? second : first;
+    return (
+      <ReqoreControlGroup vertical style={{ width: 390, maxWidth: '100%', margin: '0 auto' }}>
+        <ReqoreButton onClick={() => setSecondPage((value) => !value)}>
+          {secondPage ? 'Previous page' : 'Next page'}
+        </ReqoreButton>
+        <Backdrop
+          width={390}
+          height={560}
+          scrollRef={scrollRef}
+          scrollId={secondPage ? 'next-page' : 'first-page'}
+        >
+          <ReqoreNavRail {...args} scrollContainer={scrollRef} />
+        </Backdrop>
+      </ReqoreControlGroup>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const nav = canvas.getByRole('navigation');
+    fireEvent.scroll(canvasElement.querySelector('#first-page')!);
+    await waitFor(() => expect(getComputedStyle(nav).opacity).toBe('1'));
+    await userEvent.click(canvas.getByRole('button', { name: 'Next page' }));
+    await waitFor(() => expect(getComputedStyle(nav).opacity).toBe('0'));
+    const nextPage = canvasElement.querySelector('#next-page')!;
+    fireEvent.scroll(nextPage);
+    await waitFor(() => expect(getComputedStyle(nav).opacity).toBe('1'));
+    const frame = nextPage.getBoundingClientRect();
+    await expect(nav.getBoundingClientRect().left).toBeGreaterThanOrEqual(frame.left);
+    await expect(nav.getBoundingClientRect().right).toBeLessThanOrEqual(frame.right);
   },
 };
 
