@@ -1,4 +1,6 @@
 import { getBadgeLength } from '../Tabs/list';
+import { segmentCountBadge } from './countBadge';
+import { useFoldMeasurement } from './useFoldMeasurement';
 import { isUndefined, omitBy } from 'lodash';
 import { lighten, mix } from 'polished';
 import React, {
@@ -149,9 +151,14 @@ export interface IReqoreSegmentedControlProps
    * `flex: 1 1 0; min-width: 0`) and folds against THAT width, not its own, so what it
    * draws never feeds back into what it measures; and it folds on the segments' measured
    * widths, badges included, rather than on an estimate of their labels. `fluid`
-   * stretches the segments to fill the width instead, and folds on the estimate.
+   * stretches the segments to fill the width instead, and folds on the estimate. A folding
+   * control waits for the slot and its contents to settle, and restores a segment when there
+   * are 16 spare pixels. Numeric badges reserve space for three digits and a compact suffix.
    */
   foldToFit?: boolean;
+  /** Show the original numeric badges at their natural width. By default counts above 999 are
+   * abbreviated (1.2k, 15k, 1.2M), with the exact count in the badge's name and tooltip. */
+  exactCounts?: boolean;
   /** Override width for testing responsive behavior */
   _testWidth?: number;
 }
@@ -250,6 +257,7 @@ interface IStyledIndicatorProps {
 }
 
 const CONTAINER_PADDING = 3;
+const UNFOLD_SPARE_PX = 16;
 
 const StyledSegmentedControl = styled.div<IStyledSegmentedControlProps>`
   display: inline-flex;
@@ -267,6 +275,19 @@ const StyledSegmentedControl = styled.div<IStyledSegmentedControlProps>`
   max-width: ${({ foldToFit }) => (foldToFit ? '100%' : undefined)};
   overflow: hidden;
   gap: 0;
+
+  /* Reserve the same space for 999 and 1.2M, including the wider suffix in the label's own font. */
+  ${({ foldToFit }) =>
+    foldToFit &&
+    css`
+      .reqore-segment-count .reqore-tag-content > * {
+        box-sizing: content-box;
+        inline-size: calc(3ch + 1em);
+        flex: none;
+        padding-inline: 0;
+        font-variant-numeric: tabular-nums;
+      }
+    `}
 
   ${({ disabled }) =>
     disabled &&
@@ -479,7 +500,8 @@ const getTransformedItems = (
   selectedValue?: string,
   overflowLabel: TReqoreSegmentedControlOverflowLabel = 'More',
   theme?: IReqoreTheme,
-  measured?: TMeasuredWidths
+  measured?: TMeasuredWidths,
+  previousVisible = items.length
 ): { arranged: (IReqoreSegmentedControlItem | IReqoreSegmentedControlItem[])[]; short: boolean } => {
   if (!availableWidth) {
     return { arranged: items, short: false };
@@ -487,9 +509,14 @@ const getTransformedItems = (
 
   return foldToFitWithLabel(
     items as IReqoreSegmentedControlItem[],
-    (arranged, short) =>
-      getItemsLength(arranged, itemSize, selectedValue, overflowLabel, theme, measured, short) >
-      availableWidth,
+    (arranged, short) => {
+      const shown = arranged.length - Number(Array.isArray(arranged[arranged.length - 1]));
+      const spare = shown > previousVisible ? UNFOLD_SPARE_PX : 0;
+      const width = getItemsLength(
+        arranged, itemSize, selectedValue, overflowLabel, theme, measured, short
+      );
+      return width + spare > availableWidth;
+    },
     (item) => item.value === selectedValue || badgeNeedsAttention(item.badge),
     typeof overflowLabel === 'function'
   );
@@ -518,6 +545,7 @@ const ReqoreSegmentedControl = memo(
         className,
         overflowLabel = 'More',
         foldToFit,
+        exactCounts,
         _testWidth,
         ...rest
       },
@@ -541,6 +569,17 @@ const ReqoreSegmentedControl = memo(
 
       const [_value, _setValue] = useState<string | undefined>(
         value ?? defaultValue ?? items[0]?.value
+      );
+
+      const badgeProps = useMemo(
+        () => new Map(items.map((item) => {
+          const original = item.badge ?? item.props?.badge;
+          const badge = exactCounts ? original : segmentCountBadge(original);
+          // Share the segment's existing padding with the reserved digits in a folding row.
+          const compact = item.props?.compact ?? (foldToFit && badge !== original ? true : undefined);
+          return [item.value, { badge, compact }] as const;
+        })),
+        [items, exactCounts, foldToFit]
       );
 
       const itemRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -570,9 +609,11 @@ const ReqoreSegmentedControl = memo(
       const indicatorDrawn = useRef(indicatorStyle);
 
       // foldToFit: the room the slot is given, and each segment's width as drawn.
-      const [slotRef, { width: slotWidth }] = useMeasure<HTMLDivElement>();
-      const measuredWidths = useRef<TMeasuredWidths>({});
-      const [measuredVersion, setMeasuredVersion] = useState(0);
+      const slotRef = useRef<HTMLDivElement>(null);
+      const { measurement, observeSegments } = useFoldMeasurement(
+        slotRef, !!foldToFit && !!items?.length
+      );
+      const previousVisible = useRef<number>();
       // The frame's padding and border come out of the room the segments have.
       const frameWidth = 2 * (CONTAINER_PADDING + (flat ? 0 : 1));
 
@@ -581,7 +622,7 @@ const ReqoreSegmentedControl = memo(
       // for testing. Other containers grow to fit their content, so overflow never applies.
       const availableWidth =
         _testWidth ||
-        (foldToFit ? Math.max(0, slotWidth - frameWidth) : fluid ? measuredWidth : 0);
+        (foldToFit ? Math.max(0, measurement.slot - frameWidth) : fluid ? measuredWidth : 0);
 
       // foldToFit: the narrowest the control can be drawn whole, everything folded into one "More"
       // that carries the chosen segment's label ("All 2"). The slot never goes below it: a squeezed
@@ -596,13 +637,12 @@ const ReqoreSegmentedControl = memo(
                   _value,
                   overflowLabel,
                   theme,
-                  measuredWidths.current,
+                  measurement.widths,
                   true
                 ) + frameWidth
               )
             : undefined,
-        // `measuredVersion` stands for `measuredWidths`, a ref
-        [foldToFit, items, size, _value, overflowLabel, theme, frameWidth, measuredVersion]
+        [foldToFit, items, size, _value, overflowLabel, theme, frameWidth, measurement.widths]
       );
 
       // Sync controlled value
@@ -612,20 +652,28 @@ const ReqoreSegmentedControl = memo(
         }
       }, [value]);
 
-      // Transform items using the Tabs-style width estimation approach
+      // Any choice not yet drawn (and every choice in a fluid control) is costed with the
+      // badge the button displays. The overflowLabel callback still receives the caller's items.
+      const fitWidths = useMemo(() => {
+        if (!availableWidth) return undefined;
+        const widths: TMeasuredWidths = foldToFit ? { ...measurement.widths } : {};
+        for (const item of items) {
+          if (widths[item.value] === undefined) {
+            widths[item.value] = estimateItemWidth(
+              { ...item, badge: badgeProps.get(item.value)?.badge }, size, theme
+            );
+          }
+        }
+        return widths;
+      }, [items, badgeProps, size, theme, availableWidth, foldToFit, measurement.widths]);
+
       const { arranged: transformedItems, short: shortOverflow } = useMemo(
         () =>
           getTransformedItems(
-            items,
-            availableWidth,
-            size,
-            _value,
-            overflowLabel,
-            theme,
-            foldToFit ? measuredWidths.current : undefined
+            items, availableWidth, size, _value, overflowLabel, theme, fitWidths,
+            foldToFit ? previousVisible.current : undefined
           ),
-        // `measuredVersion` stands for `measuredWidths`, a ref: a segment drawn at a new width.
-        [items, availableWidth, size, _value, overflowLabel, theme, foldToFit, measuredVersion]
+        [items, availableWidth, size, _value, overflowLabel, theme, foldToFit, fitWidths]
       );
 
       // Keep choices already offered in an open menu there until it closes. A wider slot
@@ -734,24 +782,30 @@ const ReqoreSegmentedControl = memo(
         }
       }, [_value, items, isSelectedHidden, visibleItems, measuredWidth, moreLabel]);
 
-      // foldToFit: remember each drawn segment's width (and "More"'s), and fold again when
-      // one changed — a count that loaded, a label in another language. Segments keep
-      // their own width in this mode, so what is drawn is what they need.
+      // Apply the unfolding margin to a fit that reached the screen. A provisional estimate
+      // refined in a layout effect before paint must not stop another segment from fitting.
+      useLayoutEffect(() => {
+        if (!foldToFit || !availableWidth) {
+          previousVisible.current = undefined;
+          return undefined;
+        }
+        const frame = requestAnimationFrame(() => {
+          previousVisible.current = visibleItems.length;
+        });
+        return () => cancelAnimationFrame(frame);
+      }, [foldToFit, availableWidth, visibleItems.length]);
+
       useLayoutEffect(() => {
         if (!foldToFit) return;
-        let changed = false;
-        const record = (key: string, el: HTMLElement | null | undefined) => {
-          if (!el) return;
-          const width = el.getBoundingClientRect().width;
-          if (width && Math.abs((measuredWidths.current[key] ?? 0) - width) > 0.5) {
-            measuredWidths.current[key] = width;
-            changed = true;
-          }
-        };
-        visibleItems.forEach((item) => record(item.value, wrapperRefs.current[item.value]));
-        if (hasOverflow) record(moreKey(moreLabel), wrapperRefs.current[MORE_KEY]);
-        if (changed) setMeasuredVersion((version) => version + 1);
-      });
+        const boxes = new Map<HTMLElement, string>();
+        for (const { value } of visibleItems) {
+          const box = wrapperRefs.current[value];
+          if (box) boxes.set(box, value);
+        }
+        const trigger = wrapperRefs.current[MORE_KEY];
+        if (hasOverflow && trigger) boxes.set(trigger, moreKey(moreLabel));
+        observeSegments(boxes);
+      }, [foldToFit, visibleItems, hasOverflow, moreLabel, observeSegments]);
 
       const handleSelect = useCallback(
         (itemValue: string) => {
@@ -834,7 +888,7 @@ const ReqoreSegmentedControl = memo(
           // `active` (filled) "More" drew one selection two ways.
           intent: hiddenSelectedIntent,
           // ...and its count: a folded "Drafts 1" still says how many
-          badge: hiddenSelectedItem?.badge,
+          ...(hiddenSelectedItem && badgeProps.get(hiddenSelectedItem.value)),
           customTheme:
             isSelectedHidden && !hiddenSelectedIntent
               ? { main: getReadableColorFrom(theme.main) }
@@ -848,7 +902,8 @@ const ReqoreSegmentedControl = memo(
           pill,
           stretch,
           hiddenSelectedIntent,
-          hiddenSelectedItem?.badge,
+          hiddenSelectedItem,
+          badgeProps,
           isSelectedHidden,
           theme.main,
           customTheme,
@@ -879,7 +934,7 @@ const ReqoreSegmentedControl = memo(
                     icon: overflowItem.icon,
                     rightIcon: overflowItem.rightIcon,
                     // a folded "Healthy 3" keeps its count
-                    badge: overflowItem.badge,
+                    badge: badgeProps.get(overflowItem.value)?.badge,
                   },
                   isUndefined
                 )}
@@ -898,7 +953,7 @@ const ReqoreSegmentedControl = memo(
             ))}
           </ReqoreMenu>
         ),
-        [customTheme, hiddenItems, _value, activeIntent, handleOverflowItemClick]
+        [customTheme, hiddenItems, _value, activeIntent, handleOverflowItemClick, badgeProps]
       );
 
       if (!items || items.length === 0) {
@@ -969,7 +1024,7 @@ const ReqoreSegmentedControl = memo(
                     {
                       icon: item.icon,
                       rightIcon: item.rightIcon,
-                      badge: item.badge,
+                      ...badgeProps.get(item.value),
                       tooltip: item.tooltip,
                       effect: item.effect,
                     },

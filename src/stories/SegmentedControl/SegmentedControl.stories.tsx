@@ -1,12 +1,12 @@
 import { StoryFn, StoryObj } from '@storybook/react';
 import { getContrast, getLuminance, parseToRgb } from 'polished';
-import { useState } from 'react';
-import { expect, fireEvent, fn, userEvent, waitFor } from 'storybook/test';
+import { Profiler, useRef, useState } from 'react';
+import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test';
 import ReqoreSegmentedControl, {
   IReqoreSegmentedControlItem,
   IReqoreSegmentedControlProps,
 } from '../../components/SegmentedControl';
-import { ReqoreControlGroup, ReqoreModal, ReqorePanel } from '../../index';
+import { ReqoreButton, ReqoreControlGroup, ReqoreModal, ReqorePanel } from '../../index';
 import { StoryMeta } from '../utils';
 import {
   DERIVED,
@@ -673,6 +673,144 @@ const widenDuringPress = async (slot: HTMLElement) => {
   await new Promise<void>((resolve) =>
     requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
   );
+};
+
+const SettlingFilter: StoryFn<IReqoreSegmentedControlProps> = (args) => {
+  const [count, setCount] = useState(9);
+  const commits = useRef(0);
+  const items = FILTER_ITEMS.map((item, index) =>
+    index === 0 ? { ...item, badge: { label: count, appearance: 'text' as const } } : item
+  );
+  return (
+    <ReqoreControlGroup vertical fluid>
+      <ReqoreButton fluid={false} style={{ alignSelf: 'flex-start' }} onClick={() => setCount((n) => (n === 9 ? 100 : 9))}>Update count</ReqoreButton>
+      <div data-filter-slot style={{ width: '100%', maxWidth: '100%', resize: 'horizontal', overflow: 'hidden' }}>
+        <Profiler
+          id='filter'
+          onRender={() => {
+            if (++commits.current > 150) throw new Error('The filter never settled.');
+          }}
+        >
+          <ReqoreSegmentedControl {...args} items={items} defaultValue='all' foldToFit />
+        </Profiler>
+      </div>
+    </ReqoreControlGroup>
+  );
+};
+
+export const FoldSettlesAsCountsAndWidthChange: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'The available width crosses the fit threshold repeatedly as a count changes from 9 to 100. The filter folds once, keeps the same choices near the boundary and restores all choices when there is room.',
+      },
+    },
+  },
+  render: SettlingFilter,
+  play: async ({ canvasElement }) => {
+    const slot = canvasElement.querySelector<HTMLElement>('[data-filter-slot]')!;
+    const control = slot.querySelector<HTMLElement>('[role="radiogroup"]')!;
+    const counter = within(canvasElement).getByRole('button', { name: 'Update count' });
+    const visible = () => control.querySelectorAll('[data-value]').length;
+    await waitFor(() => expect(visible()).toBe(FILTER_ITEMS.length));
+    const natural = Math.ceil(control.getBoundingClientRect().width);
+    const countButton = () => control.querySelector<HTMLElement>('[data-value="all"]')!;
+    const before = countButton().getBoundingClientRect().width;
+    fireEvent.click(counter);
+    await waitFor(() => expect(countButton()).toHaveTextContent('100'));
+    expect(countButton().getBoundingClientRect().width).toBeCloseTo(before, 0);
+
+    // A provisional fold can be refined during React's layout effects, before the browser
+    // paints. Count the choices a person can see, once per animation frame.
+    const counts = [visible()];
+    let sampling = 0;
+    const observe = () => {
+      const shown = visible();
+      if (shown !== counts[counts.length - 1]) counts.push(shown);
+      sampling = requestAnimationFrame(observe);
+    };
+    sampling = requestAnimationFrame(observe);
+    const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    try {
+      for (const delta of [-10, 40, -6, 32, -8]) {
+        slot.style.width = `${natural + delta}px`;
+        fireEvent.click(counter);
+        await frame();
+      }
+      await waitFor(() => expect(visible()).toBeLessThan(FILTER_ITEMS.length));
+      await frame();
+      expect(counts).toHaveLength(2);
+      // Leave enough time at this width for a resize to have taken effect.
+      slot.style.width = `${natural + 8}px`;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(visible()).toBeLessThan(FILTER_ITEMS.length);
+      slot.style.width = `${natural + 32}px`;
+      await waitFor(() => expect(visible()).toBe(FILTER_ITEMS.length));
+    } finally {
+      cancelAnimationFrame(sampling);
+    }
+  },
+};
+
+const countExamples = [999, 1000, 12345];
+const CountExample: StoryFn<IReqoreSegmentedControlProps> = (args) => {
+  const [index, setIndex] = useState(0);
+  const items = [
+    { value: 'files', label: 'Files', badge: countExamples[index] },
+    { value: 'folders', label: 'Folders' },
+  ];
+  return (
+    <ReqoreControlGroup vertical>
+      <ReqoreSegmentedControl {...args} foldToFit items={items} aria-label='Compact counts' />
+      <ReqoreSegmentedControl
+        {...args}
+        foldToFit
+        exactCounts
+        items={items}
+        aria-label='Exact counts'
+      />
+      <ReqoreButton onClick={() => setIndex((n) => (n + 1) % countExamples.length)}>
+        Next count
+      </ReqoreButton>
+    </ReqoreControlGroup>
+  );
+};
+
+export const CompactAndExactCounts: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Cycle through 999, 1,000 and 12,345 files. The first control keeps its width as the badge changes to 1k and 12k. Hovering the badge or reading its accessible name gives the exact count. The second control uses exactCounts to show every digit.',
+      },
+    },
+  },
+  render: CountExample,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const compact = within(canvas.getByRole('radiogroup', { name: 'Compact counts' }));
+    const exact = within(canvas.getByRole('radiogroup', { name: 'Exact counts' }));
+    const next = canvas.getByRole('button', { name: 'Next count' });
+    const first = compact.getByText('999').closest('button')!.getBoundingClientRect().width;
+    for (const [label, digits, full] of [
+      ['1k', '1000', '1,000'],
+      ['12k', '12345', '12,345'],
+    ]) {
+      await userEvent.click(next);
+      const text = await compact.findByText(label);
+      expect(text.closest('button')!.getBoundingClientRect().width).toBeCloseTo(first, 0);
+      const badge = text.closest<HTMLElement>('.reqore-tag')!;
+      expect(badge).toHaveAccessibleName(full);
+      expect(compact.getByRole('radio', { name: new RegExp(full) })).toBeVisible();
+      expect(exact.getByText(digits)).toBeVisible();
+      await userEvent.hover(badge);
+      await waitFor(() =>
+        expect(document.querySelector('.reqore-popover-content')).toHaveTextContent(full)
+      );
+      await userEvent.unhover(badge);
+    }
+  },
 };
 
 export const HoverWhileTheFoldIsMeasured: Story = {
