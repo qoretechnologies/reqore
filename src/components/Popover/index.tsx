@@ -797,6 +797,14 @@ export const ReqorePopover = memo(
         attemptClose();
       }, [attemptClose]);
 
+      // Rebinding listeners for new content or callbacks keeps a pending hover on the same
+      // trigger. Cancel it when its trigger, interaction mode or content availability changes.
+      const hasContent = !!content;
+      useEffect(
+        () => cancelTimeout,
+        [componentRef, handler, keepOpenOnHover, hasContent, cancelTimeout]
+      );
+
       useEffect(() => {
         let stopHoverGate: (() => void) | undefined;
         const bindsStart = !keepOpenOnHover || !startsOnHover;
@@ -848,8 +856,6 @@ export const ReqorePopover = memo(
         }
 
         return () => {
-          cancelTimeout();
-
           document.removeEventListener('click', handleClick, true);
           document.removeEventListener('keydown', handleKeyDown, true);
 

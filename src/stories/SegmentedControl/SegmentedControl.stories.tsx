@@ -1,7 +1,7 @@
 import { StoryFn, StoryObj } from '@storybook/react';
 import { getContrast, getLuminance, parseToRgb } from 'polished';
 import { useState } from 'react';
-import { expect, fireEvent, waitFor } from 'storybook/test';
+import { expect, fireEvent, fn, userEvent, waitFor } from 'storybook/test';
 import ReqoreSegmentedControl, {
   IReqoreSegmentedControlItem,
   IReqoreSegmentedControlProps,
@@ -642,6 +642,133 @@ export const FoldToFit: Story = {
         more.parentElement!.getBoundingClientRect().right - 0.5
       );
     });
+  },
+};
+
+const resizableFilter =
+  (width: number): Story['render'] =>
+  (args) => (
+    <div data-filter-slot style={{ width, maxWidth: '100%' }}>
+      <ReqoreSegmentedControl {...args} items={FILTER_ITEMS} defaultValue='all' foldToFit />
+    </div>
+  );
+
+const moreButtonIn = (slot: HTMLElement) =>
+  waitFor(() => {
+    const button = slot.querySelector<HTMLElement>('.reqore-segmented-control-more');
+    expect(button).toBeVisible();
+    return button!;
+  });
+
+const foldedChoice = (value: string) =>
+  waitFor(() => {
+    const item = document.querySelector<HTMLElement>(`.reqore-menu-item[data-value="${value}"]`);
+    expect(item).toBeVisible();
+    return item!;
+  });
+
+// ResizeObserver reports the new slot size before the next frame is painted.
+const widenDuringPress = async (slot: HTMLElement) => {
+  slot.style.width = '900px';
+  await new Promise<void>((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+  );
+};
+
+export const HoverWhileTheFoldIsMeasured: Story = {
+  args: { options: { tooltips: { delay: 500 } } },
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'The available width changes while the pointer is waiting for More to open. The menu opens on the original hover and contains the remaining choices.',
+      },
+    },
+  },
+  render: resizableFilter(240),
+  play: async ({ canvasElement }) => {
+    const slot = canvasElement.querySelector<HTMLElement>('[data-filter-slot]')!;
+    const more = await moreButtonIn(slot);
+    const shown = () => slot.querySelectorAll('[role="radio"]').length;
+    const before = shown();
+    fireEvent.mouseEnter(more);
+    slot.style.width = '410px';
+    await waitFor(() => expect(shown()).toBeGreaterThan(before));
+    await foldedChoice('drafts');
+  },
+};
+
+export const ResizeDuringFoldedSelection: Story = {
+  args: { onChange: fn() },
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'An open filter grows wide enough to show every segment while a menu choice is pressed. Releasing the pointer selects that choice once, then the control uses its new width.',
+      },
+    },
+  },
+  render: resizableFilter(240),
+  play: async ({ args, canvasElement }) => {
+    const slot = canvasElement.querySelector<HTMLElement>('[data-filter-slot]')!;
+    const more = await moreButtonIn(slot);
+    const pointer = userEvent.setup();
+    await pointer.hover(more);
+    const drafts = await foldedChoice('drafts');
+    await pointer.pointer({ target: drafts, keys: '[MouseLeft>]' });
+    await widenDuringPress(slot);
+    expect(drafts).toBeVisible();
+    await pointer.pointer({ target: drafts, keys: '[/MouseLeft]' });
+    await waitFor(() => {
+      expect(slot.querySelector('[data-value="drafts"]')).toHaveAttribute('aria-checked', 'true');
+      expect(slot.querySelectorAll('[role="radio"]')).toHaveLength(FILTER_ITEMS.length);
+    });
+    expect(args.onChange).toHaveBeenCalledTimes(1);
+    expect(args.onChange).toHaveBeenCalledWith('drafts');
+  },
+};
+
+export const TheOpenFoldGainsChoices: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'As the slot narrows, newly folded choices appear after the ones already offered. They stay available when it widens again, until the menu closes.',
+      },
+    },
+  },
+  render: resizableFilter(500),
+  play: async ({ canvasElement }) => {
+    const slot = canvasElement.querySelector<HTMLElement>('[data-filter-slot]')!;
+    const more = await moreButtonIn(slot);
+    const visibleChoice = await waitFor(() => {
+      const buttons = slot.querySelectorAll<HTMLElement>('[role="radio"][data-value]');
+      expect(buttons.length, 'several visible choices before narrowing').toBeGreaterThan(2);
+      return buttons[buttons.length - 1].dataset.value!;
+    });
+    const pointer = userEvent.setup();
+    await pointer.hover(more);
+    const drafts = await foldedChoice('drafts');
+    slot.style.width = '160px';
+    // A window resize can update the popover position before ResizeObserver refolds the row.
+    window.dispatchEvent(new Event('resize'));
+    expect(more.getBoundingClientRect().right).toBeLessThanOrEqual(
+      slot.getBoundingClientRect().right
+    );
+    const newlyFolded = await foldedChoice(visibleChoice);
+    expect(
+      drafts.compareDocumentPosition(newlyFolded) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    await pointer.pointer({ target: newlyFolded, keys: '[MouseLeft>]' });
+    await widenDuringPress(slot);
+    expect(newlyFolded).toBeVisible();
+    await pointer.pointer({ target: newlyFolded, keys: '[/MouseLeft]' });
+    await waitFor(() =>
+      expect(slot.querySelector(`[data-value="${visibleChoice}"]`)).toHaveAttribute(
+        'aria-checked',
+        'true'
+      )
+    );
   },
 };
 

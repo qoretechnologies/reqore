@@ -316,6 +316,7 @@ const StyledSegmentedControlIndicator = styled.div<IStyledIndicatorProps>`
 `;
 
 const StyledItemWrapper = styled.div<{
+  $pinToEnd?: boolean;
   isSelected?: boolean;
   isBeforeSelected?: boolean;
   isLast?: boolean;
@@ -323,7 +324,9 @@ const StyledItemWrapper = styled.div<{
   fluid?: boolean;
   surfaces?: IReqoreSegmentedControlSurfaces;
 }>`
-  position: relative;
+  /* Keep the open menu's trigger in view while the slot's ResizeObserver refolds the row. */
+  position: ${({ $pinToEnd }) => ($pinToEnd ? 'sticky' : 'relative')};
+  inset-inline-end: ${({ $pinToEnd }) => ($pinToEnd ? 0 : undefined)};
   z-index: 1;
   display: flex;
   flex: ${({ fluid }) => (fluid ? '1 1 0' : '0 0 auto')};
@@ -625,21 +628,37 @@ const ReqoreSegmentedControl = memo(
         [items, availableWidth, size, _value, overflowLabel, theme, foldToFit, measuredVersion]
       );
 
-      // Split into visible items and hidden items (the More group)
-      const visibleItems = useMemo(
-        () =>
-          transformedItems.filter(
-            (item): item is IReqoreSegmentedControlItem => !Array.isArray(item)
-          ),
-        [transformedItems]
-      );
-
-      const hiddenItems = useMemo(() => {
-        const moreGroup = transformedItems.find(
-          (item): item is IReqoreSegmentedControlItem[] => Array.isArray(item)
+      // Keep choices already offered in an open menu there until it closes. A wider slot
+      // must not move a pressed choice (or unmount its trigger) before the click. A narrower
+      // slot can fold more choices; append them below those the pointer could be over.
+      const [foldOpen, setFoldOpen] = useState(false);
+      const offeredValues = useRef(new Set<string>());
+      const { visibleItems, hiddenItems } = useMemo(() => {
+        const visible = transformedItems.filter(
+          (item): item is IReqoreSegmentedControlItem => !Array.isArray(item)
         );
-        return moreGroup || [];
-      }, [transformedItems]);
+        const folded =
+          transformedItems.find((item): item is IReqoreSegmentedControlItem[] =>
+            Array.isArray(item)
+          ) ?? [];
+        if (!foldToFit || !foldOpen) return { visibleItems: visible, hiddenItems: folded };
+
+        const offered = offeredValues.current;
+        const byValue = new Map(items.map((item) => [item.value, item]));
+        const retained = Array.from(offered, (value) => byValue.get(value)).filter(
+          (item): item is IReqoreSegmentedControlItem => item !== undefined
+        );
+        return {
+          visibleItems: visible.filter((item) => !offered.has(item.value)),
+          hiddenItems: [...retained, ...folded.filter((item) => !offered.has(item.value))],
+        };
+      }, [transformedItems, foldToFit, foldOpen, items]);
+
+      // Record the committed menu order, including choices added by a later resize. Remember
+      // values only: labels and disabled states stay live, and removed items disappear.
+      useLayoutEffect(() => {
+        if (foldToFit) offeredValues.current = new Set(hiddenItems.map((item) => item.value));
+      }, [foldToFit, hiddenItems]);
 
       const hasOverflow = hiddenItems.length > 0;
 
@@ -993,6 +1012,7 @@ const ReqoreSegmentedControl = memo(
           {hasOverflow && (
             <StyledItemWrapper
               key={MORE_KEY}
+              $pinToEnd={foldToFit && foldOpen}
               ref={(el: HTMLDivElement | null) => {
                 wrapperRefs.current[MORE_KEY] = el;
               }}
@@ -1012,6 +1032,7 @@ const ReqoreSegmentedControl = memo(
                 handler='hoverStay'
                 // the hidden segments' only way in: a tap opens it too
                 opensOnTap
+                onToggleChange={setFoldOpen}
                 content={moreMenu}
               />
             </StyledItemWrapper>
