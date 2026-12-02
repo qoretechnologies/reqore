@@ -32,8 +32,8 @@ export interface IReqoreLinkProps
   external?: boolean;
   /** Disable the link — non-interactive and dimmed. */
   disabled?: boolean;
-  /** Underline the text. Defaults to `true`. */
-  underline?: boolean;
+  /** Underline always (the default), never, or on hover and keyboard focus (`'hover'`). */
+  underline?: boolean | 'hover';
   /** Leading icon, rendered before the text. Setting an icon switches the link
    *  to an `inline-flex` row so the icon and text stay vertically centered. */
   icon?: IReqoreIconName;
@@ -76,7 +76,7 @@ export interface IReqoreLinkProps
 
 interface IReqoreLinkStyle {
   _size?: TSizes | string;
-  $underline?: boolean;
+  $underline?: IReqoreLinkProps['underline'];
   $inline?: boolean;
   $maxWidth?: string;
 }
@@ -175,22 +175,20 @@ export const StyledLink = styled(StyledSpan)<IReqoreLinkStyle>`
       : 'inherit'};
   text-align: left;
   cursor: pointer;
-  /* Doubled selector raises specificity above the Layout's global
-     '.layout a { text-decoration: none }' reset, which would otherwise
-     strip the underline from the anchor variant. */
-  && {
-    text-decoration: ${({ $underline }) => ($underline === false ? 'none' : 'underline')};
-    text-decoration-thickness: 1px;
-    text-underline-offset: 3px;
-  }
-  /* A capped link lays its text out in an inline-flex row, and an inline-flex
-     box does not paint its own decoration over its flex items — so a truncated
-     link silently stopped looking like a link. The parts draw it themselves,
-     from the same flag, rather than each inheriting a rule that does not cross
-     that boundary. */
+  --reqore-link-decoration: ${({ $underline = true }) => ($underline === true ? 'underline' : 'none')};
+  ${({ $underline }) =>
+    $underline === 'hover' &&
+    css`
+      &:not(:disabled):not([aria-disabled='true']):is(:hover, :focus-visible) {
+        --reqore-link-decoration: underline;
+      }
+    `}
+  /* The anchor must outrank the layout's link reset. Inside a capped link the flex
+     items paint their own decoration, so they read the same value as the link. */
+  &&,
   && .reqore-link-text-head,
   && .reqore-link-text-tail {
-    text-decoration: ${({ $underline }) => ($underline === false ? 'none' : 'underline')};
+    text-decoration: var(--reqore-link-decoration);
     text-decoration-thickness: 1px;
     text-underline-offset: 3px;
   }
