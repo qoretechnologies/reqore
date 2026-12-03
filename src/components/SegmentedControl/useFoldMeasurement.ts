@@ -7,6 +7,7 @@ const SETTLE_MS = 80;
 
 export const useFoldMeasurement = (slotRef: RefObject<HTMLElement>, enabled: boolean) => {
   const segments = useRef(new Map<HTMLElement, string>());
+  const measuredSlotWidth = useRef(0);
   const overflowBox = useRef<HTMLElement | null>(null);
   const observer = useRef<ResizeObserver>();
   const [measurement, setMeasurement] = useState<{ slot: number; widths: Record<string, number> }>({
@@ -16,15 +17,17 @@ export const useFoldMeasurement = (slotRef: RefObject<HTMLElement>, enabled: boo
 
   // One snapshot of both sides of the fit. Use layout pixels even when an ancestor is scaled,
   // and keep fractional segment widths: rounding each separately costs pixels on a long row.
-  const measure = useCallback(() => {
+  const measure = useCallback((onlyIfNarrower = false) => {
     const slot = slotRef.current;
-    if (!slot) return;
+    if (!slot) return false;
     const rectWidth = slot.getBoundingClientRect().width;
     const scale =
       rectWidth && slot.offsetWidth && Math.abs(rectWidth - slot.offsetWidth) >= 1
         ? rectWidth / slot.offsetWidth
         : 1;
     const slotWidth = rectWidth / scale;
+    if (onlyIfNarrower && slotWidth >= measuredSlotWidth.current) return false;
+    measuredSlotWidth.current = slotWidth;
     const widths: Record<string, number> = {};
     segments.current.forEach((key, box) => {
       const width = box.getBoundingClientRect().width / scale;
@@ -39,22 +42,31 @@ export const useFoldMeasurement = (slotRef: RefObject<HTMLElement>, enabled: boo
       }
       return { slot: slotWidth, widths: { ...last.widths, ...widths } };
     });
+    return true;
   }, [slotRef]);
 
   useLayoutEffect(() => {
     if (!enabled || !slotRef.current) return undefined;
     let timer: ReturnType<typeof setTimeout>;
     let frame: number | undefined;
+    let overflowResized = false;
     if (typeof ResizeObserver !== 'undefined') {
       observer.current = new ResizeObserver((entries) => {
         clearTimeout(timer);
-        // A late change to the overflow label's width can leave the button clipped.
-        // Refit next frame, outside the resize delivery, even if the toolbar keeps resizing.
+        overflowResized ||= entries.some(({ target }) => target === overflowBox.current);
         if (frame !== undefined) return;
-        if (entries.some(({ target }) => target === overflowBox.current)) {
+        // A narrower slot or a resized overflow button can clip the current row. Refit next
+        // frame outside the observer delivery. Give a widening toolbar time to settle.
+        const slotNarrowed = entries.some(
+          ({ target, contentRect }) =>
+            target === slotRef.current && contentRect.width < measuredSlotWidth.current
+        );
+        if (overflowResized || slotNarrowed) {
           frame = requestAnimationFrame(() => {
             frame = undefined;
-            measure();
+            // The slot can widen again between observation and this frame.
+            if (!measure(!overflowResized)) timer = setTimeout(measure, SETTLE_MS);
+            overflowResized = false;
           });
         } else {
           timer = setTimeout(measure, SETTLE_MS);

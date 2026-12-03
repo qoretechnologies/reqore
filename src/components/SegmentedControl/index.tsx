@@ -151,9 +151,9 @@ export interface IReqoreSegmentedControlProps
    * `flex: 1 1 0; min-width: 0`) and folds against THAT width, not its own, so what it
    * draws never feeds back into what it measures; and it folds on the segments' measured
    * widths, badges included, rather than on an estimate of their labels. `fluid`
-   * stretches the segments to fill the width instead, and folds on the estimate. A folding
-   * control waits for the slot and its contents to settle, and restores a segment when there
-   * are 16 spare pixels. Numeric badges reserve space for three digits and a compact suffix.
+   * stretches the segments to fill the width instead, and folds on the estimate. A narrower
+   * slot or a resized overflow button refits on the next frame. A wider slot restores a segment
+   * after settling with 16 spare pixels. Numeric badges reserve space for three digits and a compact suffix.
    */
   foldToFit?: boolean;
   /** Show the original numeric badges at their natural width. By default counts above 999 are

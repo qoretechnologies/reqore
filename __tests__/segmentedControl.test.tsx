@@ -619,7 +619,7 @@ test('foldToFit folds on the widths segments are drawn at, and a picked folded s
   }
 });
 
-test('foldToFit shortens an overflow button that grows after the first fit', () => {
+test.each(['overflow button grows', 'host narrows'])('foldToFit refits when the %s', (change) => {
   // jsdom has no layout. Deliver a resize only to the observer watching the changed box.
   vi.useFakeTimers();
   const reportResize = new Map<Element, () => void>();
@@ -628,7 +628,10 @@ test('foldToFit shortens an overflow button that grows after the first fit', () 
     class {
       constructor(private callback: ResizeObserverCallback) {}
       observe(target: Element) {
-        reportResize.set(target, () => this.callback([{ target } as ResizeObserverEntry], this));
+        reportResize.set(target, () => {
+          const entry = { target, contentRect: target.getBoundingClientRect() } as ResizeObserverEntry;
+          this.callback([entry], this);
+        });
       }
       unobserve(target: Element) {
         reportResize.delete(target);
@@ -637,8 +640,8 @@ test('foldToFit shortens an overflow button that grows after the first fit', () 
     }
   );
 
-  const availableWidth = 258;
-  let fullLabelWidth = 100;
+  let availableWidth = 258;
+  let fullLabelWidth = 124;
   const drawnWidth = (box: Element) => {
     if (box.classList.contains('reqore-segmented-control-slot')) return availableWidth + 8;
     if (!box.parentElement?.classList.contains('reqore-segmented-control')) return 0;
@@ -665,10 +668,13 @@ test('foldToFit shortens an overflow button that grows after the first fit', () 
     expect(more.textContent).toContain('1 more');
     expect(rowWidth()).toBeLessThanOrEqual(availableWidth);
 
-    // Its final label now spills six pixels past the room inside the frame.
-    fullLabelWidth = 134;
+    const slot = row.parentElement!;
+    const hostNarrows = change === 'host narrows';
+    if (hostNarrows) availableWidth -= 10;
+    else fullLabelWidth += 10;
+    // The full label now spills six pixels past the room inside the frame.
     expect(rowWidth()).toBe(availableWidth + 6);
-    act(() => reportResize.get(more.parentElement!)!());
+    act(() => reportResize.get(hostNarrows ? slot : more.parentElement!)!());
     expect(more.textContent).toContain('1 more');
     act(() => {
       vi.advanceTimersToNextFrame();
@@ -678,6 +684,20 @@ test('foldToFit shortens an overflow button that grows after the first fit', () 
     expect(row.querySelector('.reqore-segmented-control-more')?.textContent).not.toContain('more');
     expect(row.querySelector('.reqore-segmented-control-more')?.textContent).toContain('+1');
     expect(rowWidth()).toBeLessThanOrEqual(availableWidth);
+    if (hostNarrows) {
+      // The slot shrinks again, then gains enough room for both choices before the frame runs.
+      availableWidth -= 1;
+      act(() => reportResize.get(slot)!());
+      availableWidth = 300;
+      act(() => {
+        vi.advanceTimersToNextFrame();
+      });
+      expect(row.querySelector('.reqore-segmented-control-more')).toBeTruthy();
+      act(() => {
+        vi.advanceTimersByTime(80);
+      });
+      expect(row.querySelector('.reqore-segmented-control-more')).toBeNull();
+    }
   } finally {
     rect.mockRestore();
     vi.unstubAllGlobals();
