@@ -23,7 +23,7 @@ import { PHONE_STORY } from '../utils/touchScreen';
 
 /**
  * An input in a group that can be typed into, as a page's would be: it holds its own text. Given a `value` and no
- * `onChange`, an input is read-only and React warns of it (qorus#646: the story run's warning gate).
+ * `onChange`, an input is read-only and React warns of it (the story run's warning gate fails on that).
  */
 const StoryInput = ({ value: initial, ...rest }: IReqoreInputProps) => {
   const [value, setValue] = useState(initial);
@@ -828,19 +828,19 @@ export const ResponsiveFoldSettles: Story = {
 /** The steps of a picked path, each with what it is: a datasource, a schema and a table. */
 const PATH_STEPS = [
   {
-    label: 'omquser',
+    label: 'storedb',
     description:
-      'The Qorus system datasource: workflow, service and job state, and every order with its data',
+      'The sample orders datasource: workflow, service and job state, and every order with its data',
   },
   { label: 'public', description: 'The default schema' },
   {
-    label: 'bb_local',
+    label: 'sale_log',
     description: 'A table of the business data the examples write to and read from',
   },
 ];
 
 /**
- * A path picked a step at a time, as a data provider picker draws it (the Qorus IDE's, qorus#646): what it picks
+ * A path picked a step at a time, as a data provider picker draws it: what it picks
  * from, then each step in a group of its own (`fluid={false}`) saying the step and what it is, then a button that
  * applies the path.
  */
@@ -874,10 +874,10 @@ const expectPathInside = async (path: HTMLElement) => {
   const steps = Array.from(path.querySelectorAll<HTMLElement>('.wrapped-path-step'));
   expect(steps).toHaveLength(PATH_STEPS.length);
   // the long steps and Apply are capped at the row; the short ones keep their own width
-  const [omquser, schema, table] = steps.map((step) => step.getBoundingClientRect().width);
+  const [database, schema, table] = steps.map((step) => step.getBoundingClientRect().width);
   const apply = path.querySelector('.wrapped-path-apply')!.getBoundingClientRect().width;
   const datasource = (path.firstElementChild as HTMLElement).getBoundingClientRect().width;
-  expect(Math.abs(omquser - width)).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(database - width)).toBeLessThanOrEqual(0.5);
   expect(Math.abs(apply - width)).toBeLessThanOrEqual(0.5);
   expect(schema).toBeLessThan(width / 2);
   expect(datasource).toBeLessThan(width / 2);
@@ -898,7 +898,7 @@ export const WrappedGroupKeepsALongButtonInside: Story = {
     docs: {
       description: {
         story:
-          'Renders a picked path in a 346px card, as a data provider picker draws it: Datasource, then the steps omquser, public and bb_local, each in a group of its own with what it is, then Apply this path. The group wraps, and none of its children is wider than it: a step or a button whose description is longer than the card is as wide as the card, its description on as many lines as it takes, and a step that fits keeps its own width.',
+          'Renders a picked path in a 346px card, as a data provider picker draws it: Datasource, then the steps storedb, public and sale_log, each in a group of its own with what it is, then Apply this path. The group wraps, and none of its children is wider than it: a step or a button whose description is longer than the card is as wide as the card, its description on as many lines as it takes, and a step that fits keeps its own width.',
       },
     },
   },

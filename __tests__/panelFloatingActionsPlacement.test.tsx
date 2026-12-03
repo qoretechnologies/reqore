@@ -8,7 +8,7 @@
  * - They are fixed to the screen, so nothing moves them but a placement, and they were placed only as
  *   they were shown, when the actions changed and on a scroll. A window that resized, a panel that grew
  *   or shrank, and actions whose content widened each left them where they had been: mid-screen once the
- *   window widened (reqraft's "Expression Can Be Wrapped", captured wider than it was played), or reaching
+ *   window widened, or reaching
  *   past the panel's edge once they widened. Each of these places them again now, once per frame however
  *   many come in, and none does once they are hidden or the panel is gone.
  */

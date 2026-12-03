@@ -201,17 +201,17 @@ export const Truncated: Story = {
     <ReqoreControlGroup vertical gapSize='big'>
       <AddressRow
         label='end'
-        href='https://supah.qoretechnologies.com:8011/webhooks/paddle-notifications'
+        href='https://gateway.example.com:8011/webhooks/paddle-notifications'
       />
       <AddressRow
         label='middle'
         truncate='middle'
-        href='https://supah.qoretechnologies.com:8011/webhooks/paddle-notifications'
+        href='https://gateway.example.com:8011/webhooks/paddle-notifications'
       />
       <AddressRow
         label='middle'
         truncate='middle'
-        href='https://supah.qoretechnologies.com:8011/webhooks/slack-events'
+        href='https://gateway.example.com:8011/webhooks/slack-events'
       />
       <ReqoreControlGroup verticalAlign='center' gapSize='normal'>
         <ReqoreP size='small' style={{ width: 90, opacity: 0.6 }}>
@@ -226,11 +226,11 @@ export const Truncated: Story = {
           }}
         >
           <ReqoreLink
-            href='https://supah.qoretechnologies.com:8011/webhooks/paddle-notifications'
+            href='https://gateway.example.com:8011/webhooks/paddle-notifications'
             external
             size='small'
           >
-            https://supah.qoretechnologies.com:8011/webhooks/paddle-notifications
+            https://gateway.example.com:8011/webhooks/paddle-notifications
           </ReqoreLink>
         </div>
       </ReqoreControlGroup>
@@ -258,7 +258,7 @@ export const Truncated: Story = {
     const links = canvasElement.querySelectorAll('.reqore-link');
     const capped = links[0];
     await expect(capped.textContent).toBe(
-      'https://supah.qoretechnologies.com:8011/webhooks/paddle-notifications'
+      'https://gateway.example.com:8011/webhooks/paddle-notifications'
     );
 
     /* The contract: a capped link stays inside the box it was given. Only that

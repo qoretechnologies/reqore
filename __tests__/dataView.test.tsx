@@ -214,7 +214,7 @@ test('Renders a long string value without truncating its content', () => {
   // and parts of the text were lost off-screen. The chip must keep
   // every character of the input.
   const longValue =
-    'MSH|^~\\&|VW-DEVICE|VITALSIM|EHR|HOSPITAL|2026-05-31 14:40:29.292347 Sun +02:00 (CEST)||ORU^R01|MSG-17669ff5-ce8f-4bd0-9903-4d207e193b83|P|2.5';
+    'MSH|^~\\&|SENSOR-01|SENSOR-SIM|EHR|HOSPITAL|2026-05-31 14:40:29.292347 Sun +02:00 (CEST)||ORU^R01|MSG-17669ff5-ce8f-4bd0-9903-4d207e193b83|P|2.5';
   render(
     wrap(<ReqoreDataView data={{ payload: longValue }} collapsibleRoot={false} />)
   );
@@ -262,7 +262,7 @@ test('Normalizes lone-CR line endings (HL7 segment separators) to real line brea
   // the two segments together (e.g. `2.5` + \r + `OBR` renders as the
   // unreadable `2.5OBR`). The display text must normalize every \r to
   // \n so the break is guaranteed regardless of source line-ending style.
-  const value = 'MSH|^~\\&|VITALSIM|P|2.5\rOBR|1|REQ-1005||VW-VITALS';
+  const value = 'MSH|^~\\&|SENSOR-SIM|P|2.5\rOBR|1|REQ-1005||DEMO-VITALS';
   render(wrap(<ReqoreDataView data={{ payload: value }} collapsibleRoot={false} />));
 
   const block = document.querySelector(
@@ -1137,7 +1137,7 @@ describe('the fonts of an editable DataView', () => {
 });
 
 /*
- * The labels a consumer gives are the words the view draws (qorus#646).
+ * The labels a consumer gives are the words the view draws.
  * `labels` was declared, documented and passed by consumers, and never read:
  * every summary, affordance and type name was the built-in English, and a
  * consumer translating the view (or naming a hash in plain words) changed

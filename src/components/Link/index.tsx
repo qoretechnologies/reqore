@@ -85,7 +85,7 @@ interface IReqoreLinkStyle {
  *
  * A nested row, so the outer link's `gap` (which exists to separate an icon
  * from its text) does not also open a gap in the MIDDLE of a word — a cut
- * address rendered as "https://supah.qoretechnologie…  ks/paddle" with a hole
+ * address rendered as "https://gateway.examp…  ks/paddle" with a hole
  * where the ellipsis should meet the tail.
  */
 const StyledTruncatedText = styled.span`

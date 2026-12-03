@@ -158,7 +158,7 @@ test('keeps Reqore styling props off the editor element', () => {
  *   change, it spends the throttle window, and the click's own change is pushed
  *   to the trailing edge. A key pressed before then is dropped, and by the time
  *   the handler runs there is no caret left to adopt: the field reads as
- *   frozen. Measured in the Qorus test editor as a model selection of `null` at
+ *   frozen. Measured in a test editor as a model selection of `null` at
  *   the first keystroke while the browser caret sat correctly beside the chip.
  *
  * Adopting the caret in the click's own handler closes the window. The
@@ -313,7 +313,7 @@ test('adopts nothing while read-only', () => {
 /* A chip in a text editor is reached with the caret, as any character is; the
    editor is the tab stop. A chip that was a tab stop of its own was where Tab
    from the text went next, and what was typed after that went to the chip,
-   which writes nothing (qorus#646: the text field looked focused and took no
+   which writes nothing (the text field looked focused and took no
    typing). */
 test('a chip in an editable text is not a tab stop of its own', () => {
   renderWithTag(createRef<TReqoreRichTextEditorRef>());

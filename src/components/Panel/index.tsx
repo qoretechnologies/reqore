@@ -465,8 +465,8 @@ const StyledPanelTitleLabelBox = styled.div<{ $clampLines: number }>`
 const ACTIONS_GROW_BEFORE_TITLE = 1000;
 
 /**
- * The flex of the group of actions that do not collapse, beside a title in a NARROW bar
- * (qorus#646): sized from what the title leaves, between what its controls cannot do without and
+ * The flex of the group of actions that do not collapse, beside a title in a NARROW bar:
+ * sized from what the title leaves, between what its controls cannot do without and
  * its own width. See where it is used. A wide bar leaves the group at its own width (`0 0 auto`),
  * as it always was.
  */
@@ -1590,7 +1590,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
      * LEFT of the actions, on a diagonal - and passes over what lies above the panel
      * before it reaches them. Ending the hover the moment the pointer left the panel
      * hid the actions on that way, and the click meant for them landed on what they had
-     * been covering (in reqraft's expression editor: the Visual / Text switch, so
+     * been covering (in an expression editor: the Visual / Text switch, so
      * "Remove" switched the view instead).
      *
      * So while the pointer is in the strip between the panel's top edge and the top of
@@ -2230,8 +2230,8 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
       const gaps = gap * Math.max(0, parent.children.length - 1);
       /* What the title could still gain, which the box measured above does not show: the box is
          only as wide as the title at its present size, so a title shrunk on a narrow bar measured
-         that small box when the bar widened again, and stayed shrunk however wide the bar became
-         (qorus#646). The room is the title box's own beyond what it holds (it grows; what it holds
+         that small box when the bar widened again, and stayed shrunk however wide the bar
+         became. The room is the title box's own beyond what it holds (it grows; what it holds
          does not), and on a narrow bar the actions group's beyond its least (it gives way to the
          title, down to what its controls cannot do without). Neither moves when the title's font
          does: the sum is the title's whole claim on the bar. */
@@ -2639,7 +2639,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
                 closeTooltip={closeTooltip}
                 fluid={!hasTitleHeader}
                 className={NON_RESPONSIVE_ACTIONS_CLASS}
-                // Beside a title in a NARROW bar the title comes first (qorus#646). The group is
+                // Beside a title in a NARROW bar the title comes first. The group is
                 // `0 0 auto`, so a narrow bar - a table in a card on a phone - squeezed the title
                 // to nothing and still pushed its last button past the panel's edge. Narrow, the
                 // title takes its whole width first and the group what is left, at least what its

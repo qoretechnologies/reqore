@@ -420,7 +420,7 @@ export const Sizes: Story = {
 // A realistic HL7-ish pipe-delimited payload — exactly the shape that
 // triggered the original overflow bug.
 const HL7_PAYLOAD =
-  'MSH|^~\\&|VW-DEVICE|VITALSIM|EHR|HOSPITAL|2026-05-31 14:40:29.292347 Sun +02:00 (CEST)||ORU^R01|MSG-17669ff5-ce8f-4bd0-9903-4d207e193b83|P|2.5\rOBR|1|REQ-1005||VW-VITALS-FILL-1005|VW_PRESSURE_PANEL^VitalWear pressure panel^L OBX|1|NM|VW_SKIN_TEMP^Skin temperature^L|1|36.7|Cel|36.0-37.5|N|||F';
+  'MSH|^~\\&|SENSOR-01|SENSOR-SIM|EHR|HOSPITAL|2026-05-31 14:40:29.292347 Sun +02:00 (CEST)||ORU^R01|MSG-17669ff5-ce8f-4bd0-9903-4d207e193b83|P|2.5\rOBR|1|REQ-1005||DEMO-VITALS-FILL-1005|DEMO_PRESSURE_PANEL^Example pressure panel^L OBX|1|NM|DEMO_SKIN_TEMP^Skin temperature^L|1|36.7|Cel|36.0-37.5|N|||F';
 
 export const MultilineValue: Story = {
   parameters: {
@@ -460,7 +460,7 @@ export const LongKey: Story = {
     collapsibleRoot: false,
     data: {
       patient_ref: 'PAT-1005',
-      device_id: 'DEV-VW-1005',
+      device_id: 'DEV-SIM-1005',
       normalized_observation_count: 2,
       validated_against_local_terminology_dictionary: true,
       escalated_to_downstream_clinical_decision_support: false,
@@ -500,7 +500,7 @@ export const MixedLongContent: Story = {
     collapsibleRoot: false,
     defaultExpandDepth: 10,
     data: {
-      message_control_id: 'VW-DEADLETTER-001-2079074b-0000-4eee-8b48-f9e3f4b1c2d8',
+      message_control_id: 'SIM-DEADLETTER-001-2079074b-0000-4eee-8b48-f9e3f4b1c2d8',
       payload: HL7_PAYLOAD,
       normalized_observation_count: 2,
       downstream_processor_dispatcher_pipeline_route:
@@ -509,9 +509,9 @@ export const MixedLongContent: Story = {
         {
           observation_id: 'OBS-024c8401-f649-4c82-b52f-7fc60853de3a',
           message_id: 'MSG-17669ff5-ce8f-4bd0-9903-4d207e193b83',
-          message_control_id: 'VW-DEADLETTER-001-2079074b',
-          local_code: 'VW_SKIN_TEMP',
-          display: 'Skin temperature reading from VitalWear pressure panel',
+          message_control_id: 'SIM-DEADLETTER-001-2079074b',
+          local_code: 'DEMO_SKIN_TEMP',
+          display: 'Skin temperature reading from Example pressure panel',
         },
       ],
     },
@@ -587,7 +587,7 @@ export const WidthComparison: Story = {
       observations: [
         {
           observation_id: 'OBS-024c8401',
-          local_code: 'VW_SKIN_TEMP',
+          local_code: 'DEMO_SKIN_TEMP',
           value: 36.7,
         },
       ],

@@ -953,9 +953,9 @@ export const ItemIsInMultipleGroups: Story = {
 
 /** Saved favorites as a picker's dialog lists them: a name, the path it picks, Apply and Remove. */
 const FAVORITE_ITEMS: IReqoreCollectionProps['items'] = [
-  { label: 'Orders table', content: 'datasource · omquser · bb_local' },
-  { label: 'Inventory', content: 'datasource · omquser · inventory' },
-  { label: 'Billing events', content: 'datasource · omquser · billing_events' },
+  { label: 'Orders table', content: 'datasource · storedb · sale_log' },
+  { label: 'Inventory', content: 'datasource · storedb · inventory' },
+  { label: 'Billing events', content: 'datasource · storedb · billing_events' },
 ].map((item) => ({
   ...item,
   flat: false,

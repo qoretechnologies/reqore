@@ -28,7 +28,7 @@ export type TReqoreSelectValue = string | number | boolean;
  * silently does nothing when clicked.
  *
  * `object` stays allowed whatever the select holds: a structured value (a hash
- * preset, as Qorus forms use) is matched by reference like any other, and it is
+ * preset, such as a form might use) is matched by reference like any other, and it is
  * the case `selectItemTooltip` exists for. What the select then hands its
  * caller is outside `TReqoreSelectValue`, which is the one place the runtime is
  * wider than the types — see `selectedItemValue`.
@@ -217,7 +217,7 @@ export const ReqoreSelectItem = memo(
      * `React.HTMLAttributes` and spreads whatever it does not consume straight
      * onto the rendered element, so passing the whole item put the item's own
      * data on the DOM node — and `value` is a real HTML attribute, so React
-     * kept it. A structured value (a hash allowed-value, as Qorus forms use)
+     * kept it. A structured value (a hash allowed-value, such as a form might use)
      * has no string form, so it arrived as `value="[object Object]"`: the fact
      * that an object exists, rendered where its contents should be.
      *

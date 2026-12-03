@@ -17,7 +17,7 @@ import {
  * A modal resizes from every edge and corner, and the floor on both axes was
  * 40px — so any dialog could be dragged into a sliver that still held its
  * search box, its list and its close button, stacked and unreadable. Reported
- * against reqraft's "Select from items" picker at roughly 45px wide.
+ * against a searchable picker at roughly 45px wide.
  *
  * Two separate defects, and both are covered here: the floor itself, and the
  * fact that `minSize` — the documented way to raise it — reached edge drawers
@@ -59,7 +59,7 @@ describe('the size a modal cannot be dragged below', () => {
   });
 
   it('lets a modal that knows its content raise the floor on both axes', () => {
-    // What reqraft's picker does: it knows its list column is 300px and that a
+    // The picker knows its list column is 300px and that a
     // row plus the search field need room, so it says so.
     inLayout(
       <ReqoreModal isOpen label='Select from items' minSize='320px' onClose={() => undefined}>
@@ -103,9 +103,7 @@ describe('the size a modal cannot be dragged below', () => {
   });
 
   it('is still under every modal it is applied to, so nothing is resized by it', () => {
-    // The floor may not push a modal about: the narrowest modal across reqore,
-    // reqraft and qorus-ide is 480px, and every one of them is taller than its
-    // own 55px header.
+    // The floor leaves this 480px-wide modal and its 55px header at their rendered size.
     inLayout(
       <ReqoreModal isOpen label='Narrow' width='480px' onClose={() => undefined}>
         Contents

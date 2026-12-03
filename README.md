@@ -32,7 +32,7 @@ $ yarn add @qoretechnologies/reqore
 
 ## Contributing
 
-The Qorus-Toolkit project welcomes all constructive contributions. Contributions can be of many forms including bug fixes, enhancements, fixes to documentation, additional tests and more!
+The ReQore project welcomes all constructive contributions. Contributions can be of many forms including bug fixes, enhancements, fixes to documentation, additional tests and more!
 
 See the [Contributing Guide](CONTRIBUTING.MD) for more technical details on contributing.
 
