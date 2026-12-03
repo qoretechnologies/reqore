@@ -7,6 +7,7 @@ const SETTLE_MS = 80;
 
 export const useFoldMeasurement = (slotRef: RefObject<HTMLElement>, enabled: boolean) => {
   const segments = useRef(new Map<HTMLElement, string>());
+  const overflowBox = useRef<HTMLElement | null>(null);
   const observer = useRef<ResizeObserver>();
   const [measurement, setMeasurement] = useState<{ slot: number; widths: Record<string, number> }>({
     slot: 0,
@@ -43,23 +44,37 @@ export const useFoldMeasurement = (slotRef: RefObject<HTMLElement>, enabled: boo
   useLayoutEffect(() => {
     if (!enabled || !slotRef.current) return undefined;
     let timer: ReturnType<typeof setTimeout>;
+    let frame: number | undefined;
     if (typeof ResizeObserver !== 'undefined') {
-      observer.current = new ResizeObserver(() => {
+      observer.current = new ResizeObserver((entries) => {
         clearTimeout(timer);
-        timer = setTimeout(measure, SETTLE_MS);
+        // A late change to the overflow label's width can leave the button clipped.
+        // Refit next frame, outside the resize delivery, even if the toolbar keeps resizing.
+        if (frame !== undefined) return;
+        if (entries.some(({ target }) => target === overflowBox.current)) {
+          frame = requestAnimationFrame(() => {
+            frame = undefined;
+            measure();
+          });
+        } else {
+          timer = setTimeout(measure, SETTLE_MS);
+        }
       });
       observer.current.observe(slotRef.current);
     }
     return () => {
       clearTimeout(timer);
+      if (frame !== undefined) cancelAnimationFrame(frame);
       observer.current?.disconnect();
       observer.current = undefined;
+      overflowBox.current = null;
       segments.current.clear();
     };
   }, [enabled, slotRef, measure]);
 
   const observeSegments = useCallback(
-    (next: Map<HTMLElement, string>) => {
+    (next: Map<HTMLElement, string>, overflow: HTMLElement | null) => {
+      overflowBox.current = overflow;
       const previous = segments.current;
       previous.forEach((_, box) => {
         if (!next.has(box)) observer.current?.unobserve(box);

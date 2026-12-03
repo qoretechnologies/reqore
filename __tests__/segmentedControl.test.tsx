@@ -1,4 +1,4 @@
-import { fireEvent, render } from '@testing-library/react';
+import { act, fireEvent, render } from '@testing-library/react';
 import { getContrast, getLuminance, parseToRgb } from 'polished';
 import { vi } from 'vitest';
 import { getSegmentedControlSurfaces } from '../src/components/SegmentedControl';
@@ -616,6 +616,72 @@ test('foldToFit folds on the widths segments are drawn at, and a picked folded s
     );
   } finally {
     Element.prototype.getBoundingClientRect = original;
+  }
+});
+
+test('foldToFit shortens an overflow button that grows after the first fit', () => {
+  // jsdom has no layout. Deliver a resize only to the observer watching the changed box.
+  vi.useFakeTimers();
+  const reportResize = new Map<Element, () => void>();
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        reportResize.set(target, () => this.callback([{ target } as ResizeObserverEntry], this));
+      }
+      unobserve(target: Element) {
+        reportResize.delete(target);
+      }
+      disconnect() {}
+    }
+  );
+
+  const availableWidth = 258;
+  let fullLabelWidth = 100;
+  const drawnWidth = (box: Element) => {
+    if (box.classList.contains('reqore-segmented-control-slot')) return availableWidth + 8;
+    if (!box.parentElement?.classList.contains('reqore-segmented-control')) return 0;
+    const more = box.querySelector('.reqore-segmented-control-more');
+    if (!more) return box.querySelector('.reqore-segmented-control-item') ? 130 : 0;
+    return more.textContent?.includes('more') ? fullLabelWidth : 45;
+  };
+  const rect = vi
+    .spyOn(Element.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: Element) {
+      return { width: drawnWidth(this) } as DOMRect;
+    });
+
+  try {
+    renderControl({
+      foldToFit: true,
+      items: defaultItems.slice(0, 2),
+      overflowLabel: (hidden: unknown[]) => '+' + hidden.length + ' more',
+    });
+    const row = document.querySelector('.reqore-segmented-control')!;
+    const more = row.querySelector('.reqore-segmented-control-more')!;
+    const rowWidth = () =>
+      Array.from(row.children).reduce((sum, box) => sum + drawnWidth(box), 0);
+    expect(more.textContent).toContain('1 more');
+    expect(rowWidth()).toBeLessThanOrEqual(availableWidth);
+
+    // Its final label now spills six pixels past the room inside the frame.
+    fullLabelWidth = 134;
+    expect(rowWidth()).toBe(availableWidth + 6);
+    act(() => reportResize.get(more.parentElement!)!());
+    expect(more.textContent).toContain('1 more');
+    act(() => {
+      vi.advanceTimersToNextFrame();
+    });
+
+    expect(row.querySelector('[aria-checked="true"]')?.textContent).toContain('Day');
+    expect(row.querySelector('.reqore-segmented-control-more')?.textContent).not.toContain('more');
+    expect(row.querySelector('.reqore-segmented-control-more')?.textContent).toContain('+1');
+    expect(rowWidth()).toBeLessThanOrEqual(availableWidth);
+  } finally {
+    rect.mockRestore();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
   }
 });
 
