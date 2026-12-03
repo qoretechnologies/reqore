@@ -13,7 +13,7 @@ import { css } from 'styled-components';
 import styled from '../../helpers/styled';
 import { useReqoreProperty } from '../..';
 import { useReqoreMedia } from '../../hooks/useReqoreMedia';
-import { SPRING_CONFIG } from '../../constants/animations';
+import { settledTransition, SPRING_CONFIG } from '../../constants/animations';
 import { IReqoreTheme } from '../../constants/theme';
 import type { IReqoreConfirmationModal } from '../../containers/ReqoreProvider';
 import ReqoreThemeProvider from '../../containers/ThemeProvider';
@@ -765,13 +765,18 @@ export const ReqoreDrawer: React.FC<IReqoreDrawerProps> = memo(
       });
     }, [position, size, width, height]);
 
+    const reducedMotion = usePrefersReducedMotion();
+    // Motion is off when the user asked for less of it, or when dialog animations are off: the
+    // drawer, modal or sheet is drawn where it rests from its first frame (`settledTransition`),
+    // and motion that is not the finger's own — a sheet let go early springing back — is instant.
+    const immediateMotion = animations.dialogs === false || reducedMotion;
+    const transitionSteps = useMemo(
+      () => settledTransition(getSpringConfig(_isModal), immediateMotion),
+      [_isModal, immediateMotion]
+    );
     const transitions = useTransition(isOpen, {
-      ...getSpringConfig(_isModal),
+      ...transitionSteps,
       config: SPRING_CONFIG,
-      // A zero-tension spring never advances from its `from` state. When
-      // dialog animations are disabled, apply the entered / left styles
-      // immediately so drawers and modals remain visible and interactive.
-      immediate: animations.dialogs === false,
     });
 
     const zIndex = useMemo(
@@ -847,10 +852,6 @@ export const ReqoreDrawer: React.FC<IReqoreDrawerProps> = memo(
       : undefined;
 
     const isHoverCapable = useReqoreProperty('isHoverCapable');
-    const reducedMotion = usePrefersReducedMotion();
-    // Motion that is not the finger's own — a sheet let go early springing back — is instant
-    // when the user asked for less of it, or when dialog animations are off.
-    const immediateMotion = animations.dialogs === false || reducedMotion;
     // A sheet with nothing to close into cannot be swiped. A modal is dragged only where the
     // pointer can hover: the `move` cursor on its title bar is the affordance, and on a touch
     // screen a press on a header belongs to the page.
