@@ -224,13 +224,13 @@ function ReqoreDropdown<T = IReqoreButtonProps>({
   // Reset selection when the dropdown closes so auto-enter works again on next open
   const handleToggleChange = useCallback(
     (isOpen: boolean, data?: any) => {
-      if (!isOpen) {
+      if (!isOpen && selectedItems.length) {
         setSelectedItems([]);
       }
 
       onToggleChange?.(isOpen, data);
     },
-    [onToggleChange]
+    [onToggleChange, selectedItems.length]
   );
 
   const popoverContent = useMemo(() => {
@@ -269,6 +269,8 @@ function ReqoreDropdown<T = IReqoreButtonProps>({
     ) : undefined;
   }, [
     items,
+    filter,
+    onFilterChange,
     onItemSelect,
     customElements,
     customElementsPosition,

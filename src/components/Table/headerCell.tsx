@@ -386,9 +386,10 @@ export const ReqoreTableHeaderCell = memo(
       },
       [onFilterChange, dataId]
     );
+    const hasFilter = filter != null && filter !== '';
     const filterInputProps = useMemo<IReqoreDropdownProps['inputProps']>(
-      () => ({ intent: filter ? 'info' : undefined }),
-      [filter]
+      () => ({ intent: hasFilter ? 'info' : undefined }),
+      [hasFilter]
     );
     // a cell is told how the table is sorted only when the table sorts: there may be nothing to read
     const isSortedBy = !!sortable && sortData?.by === dataId;
@@ -396,7 +397,7 @@ export const ReqoreTableHeaderCell = memo(
     const ownEffect = rest.effect;
     const menuEffect = useMemo<IReqoreEffect>(
       () => ({
-        glow: filter
+        glow: hasFilter
           ? {
               color: 'info',
               opacity: 1,
@@ -417,7 +418,7 @@ export const ReqoreTableHeaderCell = memo(
             : undefined,
         ...ownEffect,
       }),
-      [filter, isSortedBy, sortDirection, sortIndicator, ownEffect]
+      [hasFilter, isSortedBy, sortDirection, sortIndicator, ownEffect]
     );
     // `sortIndicator: 'arrow'` says the sort with an arrow beside the label, in place of the wash.
     const sortArrowIcon =
@@ -519,7 +520,7 @@ export const ReqoreTableHeaderCell = memo(
                 buttonStyle={OPTIONS_BUTTON_STYLE}
                 size={size}
                 rounded={false}
-                intent={filter || (isSortedBy && sortIndicator !== 'arrow') ? 'info' : rest.intent}
+                intent={hasFilter || (isSortedBy && sortIndicator !== 'arrow') ? 'info' : rest.intent}
                 filterable={filterable}
                 filterPlaceholder={filterPlaceholder || columnFilterPlaceholder}
                 filter={filter}
