@@ -656,7 +656,7 @@ const ReqoreDropdownList = memo(
               )}
               {filterable && (
                 <ReqoreInput
-                  value={onFilterChange ? filter : query}
+                  value={onFilterChange ? filter ?? '' : query}
                   icon='SearchLine'
                   onChange={handleQueryChange}
                   placeholder={

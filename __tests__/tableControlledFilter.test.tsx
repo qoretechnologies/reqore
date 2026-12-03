@@ -83,3 +83,27 @@ describe('a table follows its filter prop', () => {
     expect(names()).toHaveLength(3);
   });
 });
+
+it('replaces nested column defaults, including a numeric zero, from outside the table', () => {
+  const subject = (columnFilters?: Record<string, string | number>) => (
+    <ReqoreUIProvider>
+      <ReqoreLayoutContent>
+        <ReqoreTable
+          columns={[{
+            dataId: 'group',
+            header: { columns: [{ dataId: 'name', header: { label: 'Name' }, filter: 'Beta' }] },
+          }]}
+          data={[{ name: 'Beta' }, { name: 0 }]}
+          columnFilters={columnFilters}
+          height={300}
+        />
+      </ReqoreLayoutContent>
+    </ReqoreUIProvider>
+  );
+  const view = render(subject());
+  expect(names()).toEqual(['Beta']);
+  view.rerender(subject({ name: 0 }));
+  expect(names()).toEqual(['0']);
+  view.rerender(subject({}));
+  expect(names()).toHaveLength(2);
+});

@@ -822,7 +822,8 @@ export const prepareColumns = (
   columns: IReqoreTableColumn[],
   columnModifiers: { [key: string]: { [key: string]: any } },
   size: TSizes = 'normal',
-  headerLook: IReqoreTableHeaderLook = {}
+  headerLook: IReqoreTableHeaderLook = {},
+  columnFilters?: Record<string, string | number>
 ): IReqoreTableColumn[] => {
   // We need to set the width of each column
   return columns.map((column) => {
@@ -831,7 +832,7 @@ export const prepareColumns = (
         ...column,
         header: {
           ...column.header,
-          columns: prepareColumns(column.header.columns, columnModifiers, size, headerLook),
+          columns: prepareColumns(column.header.columns, columnModifiers, size, headerLook, columnFilters),
         },
       };
     }
@@ -852,6 +853,7 @@ export const prepareColumns = (
       grow: column.grow || (column.width ? undefined : 1),
       ...floor,
       ...(columnModifiers?.[column.dataId] || {}),
+      ...(columnFilters === undefined ? {} : { filter: columnFilters[column.dataId] }),
     };
   });
 };

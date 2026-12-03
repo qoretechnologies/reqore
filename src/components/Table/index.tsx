@@ -53,6 +53,7 @@ import {
   getZoomSize,
   hasGroupedColumns,
   hasHiddenColumns,
+  flattenColumns,
   prepareColumns,
   removeInternalData,
   sizeToZoom,
@@ -242,6 +243,12 @@ export interface IReqoreTableProps extends IReqorePanelProps {
   filterProps?: (data: IReqoreTableData) => IReqoreInputProps;
   filter?: string | number;
   onFilterChange?: (query: string | number) => void;
+  /** Current column searches keyed by column dataId. An empty object clears all column searches. */
+  columnFilters?: Record<string, string | number>;
+  /** Receives the complete next set when a column search changes or the reader clears it. */
+  onColumnFiltersChange?: (filters: Record<string, string | number>) => void;
+  /** Label of the action that clears searches when they leave no matching rows. */
+  clearFiltersLabel?: string;
   /**
    * How rows that pass the global filter are ordered while a query is active.
    * `'none'` (default) keeps the sorted / arriving order — the filter only narrows.
@@ -738,6 +745,9 @@ const ReqoreTable = ({
   filter = '',
   actions = [],
   onFilterChange,
+  columnFilters,
+  onColumnFiltersChange,
+  clearFiltersLabel = 'Clear filters',
   filterProps,
   filterRanking = 'none',
   emptyMessage: emptyMessageProp,
@@ -925,30 +935,18 @@ const ReqoreTable = ({
   // column `finalColumns` injects is `filterable: false` and carries no filter, so it cannot
   // contribute here, and reading `finalColumns` would make the filtered data depend on the
   // select-all icon — a cycle, since the icon is derived from the filtered data.
-  const filters: { [key: string]: string } = useMemo(() => {
-    const getFilters = (columnsToTransform: IReqoreTableColumn[]) =>
-      columnsToTransform.reduce((filterObject, column) => {
-        if (column.header?.columns) {
-          return {
-            ...filterObject,
-            ...getFilters(column.header.columns),
-          };
-        }
-
-        const filter = columnModifiers?.[column.dataId]?.filter ?? column.filter;
-
-        if (filter) {
-          return {
-            ...filterObject,
-            [column.dataId]: filter,
-          };
-        }
-
-        return filterObject;
-      }, {});
-
-    return getFilters(_internalColumns);
-  }, [_internalColumns, columnModifiers]);
+  const leaves = useMemo(() => flattenColumns(_internalColumns), [_internalColumns]);
+  const filters = useMemo(() => {
+    const active: Record<string, string | number> = {};
+    for (const column of leaves) {
+      const id = column.dataId;
+      const value = columnFilters === undefined
+        ? columnModifiers[id]?.filter ?? column.filter
+        : columnFilters[id];
+      if (value !== undefined && value !== null && value !== '') active[id] = value;
+    }
+    return active;
+  }, [leaves, columnModifiers, columnFilters]);
 
   const normalizedFilters = useMemo(
     () =>
@@ -1297,7 +1295,7 @@ const ReqoreTable = ({
     }
 
     return foldActionsColumns(
-      prepareColumns(fullColumns, columnModifiers, zoomSize, { headerEffect, sortIndicator, theme }),
+      prepareColumns(fullColumns, columnModifiers, zoomSize, { headerEffect, sortIndicator, theme }, columnFilters),
       actionsMenuColumnIds,
       zoomSize,
       touch,
@@ -1306,6 +1304,7 @@ const ReqoreTable = ({
   }, [
     _internalColumns,
     columnModifiers,
+    columnFilters,
     zoomSize,
     actionsMenuColumnIds,
     touch,
@@ -1365,6 +1364,28 @@ const ReqoreTable = ({
     },
     []
   );
+
+  const changeColumnFilter = useCallback((id: string, value: string | number) => {
+    const next = { ...(columnFilters ?? filters) };
+    if (value === '' || value == null) delete next[id];
+    else next[id] = value;
+    if (columnFilters === undefined) handleColumnsUpdate(id, 'filter', value ?? '');
+    onColumnFiltersChange?.(next);
+  }, [columnFilters, filters, handleColumnsUpdate, onColumnFiltersChange]);
+
+  const clearSearches = () => {
+    setQuery('');
+    setPreQuery('');
+    if (Object.keys(filters).length === 0) return;
+    if (columnFilters === undefined) {
+      setColumnModifiers((previous) => {
+        const next = { ...previous };
+        for (const id of Object.keys(filters)) next[id] = { ...next[id], filter: '' };
+        return next;
+      });
+    }
+    onColumnFiltersChange?.({});
+  };
 
   /* A narrow table's search is a button until it is used (see `searchFoldsBelowWidth`). Open, the field
      takes the toolbar's whole line; empty, Escape or leaving it closes it and gives the button the focus
@@ -1454,9 +1475,20 @@ const ReqoreTable = ({
   const connectControls = controls?.connect;
   const shownColumnsCount =
     getColumnsCount(getOnlyShownColumns(finalColumns, sizes.width)) - (selectable ? 1 : 0);
-  const hasColumnChanges = !!count(columnModifiers);
+  const hasColumnChanges = !!count(columnModifiers) || (!!onColumnFiltersChange && !!count(columnFilters));
   const columnsHidden = hasHiddenColumns(finalColumns);
-  const resetColumns = useCallback(() => setColumnModifiers({}), []);
+  const resetColumns = useCallback(() => {
+    setColumnModifiers({});
+    if (onColumnFiltersChange) {
+      const defaults: Record<string, string | number> = {};
+      if (columnFilters === undefined) {
+        for (const column of leaves) {
+          if (column.filter != null && column.filter !== '') defaults[column.dataId] = column.filter;
+        }
+      }
+      onColumnFiltersChange(defaults);
+    }
+  }, [columnFilters, leaves, onColumnFiltersChange]);
   const openExport = useCallback((type: 'current' | 'full') => setShowExportModal(type), []);
 
   useEffect(() => {
@@ -1570,7 +1602,7 @@ const ReqoreTable = ({
 
     // With `controls` the export and the column reset are the page's: they do not open a "⋯" here.
     const ownExport = exportable && !controls;
-    const ownColumnChanges = !controls && !!count(columnModifiers);
+    const ownColumnChanges = !controls && hasColumnChanges;
 
     if (ownColumnChanges || zoomable || filterable || ownExport || showHelp) {
       let moreActions: IReqorePanelSubAction[] = [];
@@ -1607,7 +1639,7 @@ const ReqoreTable = ({
             icon: 'RestartLine',
             className: 'reqore-table-reset',
             onClick: () => {
-              setColumnModifiers({});
+              resetColumns();
               setZoom(sizeToZoom[size]);
               setPreQuery('');
               setQuery('');
@@ -1656,7 +1688,8 @@ const ReqoreTable = ({
   }, [
     actions,
     addModal,
-    columnModifiers,
+    hasColumnChanges,
+    resetColumns,
     columnsList,
     columnsToggleLabel,
     controls,
@@ -1748,9 +1781,7 @@ const ReqoreTable = ({
           heightAsGroup={hasGroupedColumns(finalColumns)}
           sortData={_sort}
           onColumnsUpdate={handleColumnsUpdate}
-          onFilterChange={(dataId: string, value: any) => {
-            handleColumnsUpdate(dataId, 'filter', value);
-          }}
+          onFilterChange={changeColumnFilter}
           component={headerCellComponent}
           tableWidth={sizes.width}
           minimal={rest.minimal}
@@ -1886,6 +1917,21 @@ const ReqoreTable = ({
                         )}
                       >
                         {emptyText}
+                        {normalizedQuery || normalizedFilters.length ? (
+                          <ReqoreControlGroup wrap gapSize='small'>
+                            {query ? <span>“{query}”</span> : null}
+                            {leaves.filter((column) => filters[column.dataId] !== undefined).map((column) => (
+                              <span key={column.dataId}>
+                                {column.header?.label ?? column.header?.children} “{filters[column.dataId]}”
+                              </span>
+                            ))}
+                            {!normalizedFilters.length || columnFilters === undefined || onColumnFiltersChange ? (
+                              <ReqoreButton size={size} minimal icon='CloseLine' onClick={clearSearches}>
+                                {clearFiltersLabel}
+                              </ReqoreButton>
+                            ) : null}
+                          </ReqoreControlGroup>
+                        ) : null}
                       </ReqoreMessage>
                     )
                   : null}
