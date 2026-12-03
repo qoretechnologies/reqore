@@ -1,5 +1,5 @@
 import { StoryFn, StoryObj } from '@storybook/react';
-import { expect, fireEvent, userEvent, waitFor } from 'storybook/test';
+import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 import { noop } from 'lodash';
 import { useCallback, useLayoutEffect, useState } from 'react';
 import { _testsClickButton, _testsWaitForText } from '../../../__tests__/utils';
@@ -11,6 +11,7 @@ import {
   ReqoreCallout,
   ReqoreCollection,
   ReqoreInput,
+  ReqoreModal,
   ReqoreP,
   ReqorePanel,
   ReqoreTabs,
@@ -1393,4 +1394,83 @@ export const AMonospaceTitleKeepsItsActionsBesideIt: Story = {
       await expectTitleWhole(drawer);
     });
   },
+};
+
+/* With motion off a drawer, a modal and a confirmation are where they rest in the commit that opens
+   them (`settledTransition`): each is asserted visible the moment it is found, with no wait. Before,
+   its first frame was drawn with the transition's `from` styles (transparent, off its edge, at half
+   its size) and the assertion failed whenever it ran in that frame. */
+const SettledTemplate: StoryFn<typeof ReqoreDrawer> = (args) => {
+  const confirmAction = useReqoreProperty('confirmAction');
+  const [drawer, setDrawer] = useState(false);
+  const [modal, setModal] = useState(false);
+
+  return (
+    <>
+      <ReqoreButton onClick={() => setDrawer(true)}>Open the drawer</ReqoreButton>
+      <ReqoreButton onClick={() => setModal(true)}>Open the modal</ReqoreButton>
+      <ReqoreButton
+        onClick={() =>
+          confirmAction({
+            title: 'Remove the rule?',
+            description: 'The rule stops at once.',
+            onConfirm: noop,
+          })
+        }
+      >
+        Ask to confirm
+      </ReqoreButton>
+      <ReqoreDrawer {...args} isOpen={drawer} onClose={() => setDrawer(false)} label='Drawer'>
+        <ReqoreP>The drawer's content</ReqoreP>
+      </ReqoreDrawer>
+      <ReqoreModal isOpen={modal} onClose={() => setModal(false)} label='Modal'>
+        <ReqoreP>The modal's content</ReqoreP>
+      </ReqoreModal>
+    </>
+  );
+};
+
+const expectEachOpenedSettled = async () => {
+  const page = within(document.body);
+  // each opens over the one before it; `fireEvent` clicks the page's buttons under the backdrop
+  for (const [button, text] of [
+    ['Open the drawer', "The drawer's content"],
+    ['Open the modal', "The modal's content"],
+    ['Ask to confirm', 'The rule stops at once.'],
+  ]) {
+    // a click is a discrete event: React commits what it opens before `fireEvent` returns, so the
+    // element read here is the one in the commit that opened it, before any animation frame
+    fireEvent.click(page.getByText(button));
+    await expect(page.getByText(text)).toBeVisible();
+  }
+};
+
+export const OpensSettledWithMotionOff: Story = {
+  args: { animatedDialogs: false, isOpen: false } as IReqoreDrawerProps,
+  parameters: {
+    qlip: { skip: true },
+    docs: {
+      description: {
+        story:
+          'Dialog animations off: opening a drawer, a modal and a confirmation draws each where it rests at once, so each is visible the moment it is in the page.',
+      },
+    },
+  },
+  render: SettledTemplate,
+  play: expectEachOpenedSettled,
+};
+
+export const OpensSettledWithMotionOffSheet: Story = {
+  args: { ...SHEET_ARGS, animatedDialogs: false, isOpen: false } as IReqoreDrawerProps,
+  parameters: {
+    ...PHONE_VIEWPORT_UNCAPTURED,
+    docs: {
+      description: {
+        story:
+          'Dialog animations off at phone width: the drawer opens as a bottom sheet already at rest, and the modal and the confirmation are visible the moment they are in the page.',
+      },
+    },
+  },
+  render: SettledTemplate,
+  play: expectEachOpenedSettled,
 };
