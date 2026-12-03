@@ -901,7 +901,11 @@ export const ReqoreRichTextEditor = forwardRef<
     }, [editor, rest.readOnly, rest.disabled]);
 
     return (
-      <ReqorePanel flat padded={false} minimal transparent size='small' {...panelProps}>
+      /* An invisible container (flat, minimal, transparent): it must not round its corners. A rounded panel
+         clips with `overflow: hidden`, so a theme's larger panel radius cut the editable box's own smaller
+         corners (and its focus ring) off, leaving a stub at each end. A consumer that makes it visible can
+         round it through `panelProps`. */
+      <ReqorePanel flat padded={false} minimal transparent rounded={false} size='small' {...panelProps}>
         <Slate
           editor={editor}
           initialValue={value as any}
