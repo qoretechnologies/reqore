@@ -802,9 +802,9 @@ const ReqoreSegmentedControl = memo(
           const box = wrapperRefs.current[value];
           if (box) boxes.set(box, value);
         }
-        const trigger = wrapperRefs.current[MORE_KEY];
-        if (hasOverflow && trigger) boxes.set(trigger, moreKey(moreLabel));
-        observeSegments(boxes);
+        const trigger = hasOverflow ? wrapperRefs.current[MORE_KEY] : null;
+        if (trigger) boxes.set(trigger, moreKey(moreLabel));
+        observeSegments(boxes, trigger);
       }, [foldToFit, visibleItems, hasOverflow, moreLabel, observeSegments]);
 
       const handleSelect = useCallback(
