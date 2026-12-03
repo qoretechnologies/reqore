@@ -3,7 +3,7 @@ import { getLuminance, rgba } from 'polished';
 import React, { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { css, keyframes } from 'styled-components';
 import styled from '../../helpers/styled';
-import { SPRING_CONFIG } from '../../constants/animations';
+import { settledTransition, SPRING_CONFIG } from '../../constants/animations';
 import {
   PADDING_FROM_SIZE,
   RADIUS_FROM_SIZE,
@@ -66,6 +66,14 @@ import { IReqoreNotificationType, typeToIcon } from './styles';
  * `ReqoreMessage`; it is re-exported here for anyone who imported it from
  * this module.
  */
+
+
+/** How a notification appears and goes: it grows into place from slightly smaller, fading in. */
+const NOTIFICATION_TRANSITION = {
+  from: { opacity: 0, transform: 'scale(0.9)' },
+  enter: { opacity: 1, transform: 'scale(1)' },
+  leave: { opacity: 0, transform: 'scale(0.9)' },
+};
 
 export type { IReqoreNotificationStyle, IReqoreNotificationType } from './styles';
 export {
@@ -533,10 +541,10 @@ const ReqoreNotification = forwardRef<HTMLDivElement, IReqoreNotificationProps>(
       inheritCustomTheme
     );
 
+    const reducedMotion = usePrefersReducedMotion();
+    // Under reduced motion a notification is on screen as it rests from its first frame.
     const transitions = useTransition(true, {
-      from: { opacity: 0, transform: 'scale(0.9)' },
-      enter: { opacity: 1, transform: 'scale(1)' },
-      leave: { opacity: 0, transform: 'scale(0.9)' },
+      ...settledTransition(NOTIFICATION_TRANSITION, reducedMotion),
       config: SPRING_CONFIG,
     });
 
@@ -639,7 +647,6 @@ const ReqoreNotification = forwardRef<HTMLDivElement, IReqoreNotificationProps>(
     }, [pauseOnHover, releaseTimer]);
 
     /* ---- swipe to dismiss ---- */
-    const reducedMotion = usePrefersReducedMotion();
     const mountedRef = useRef(true);
 
     useEffect(
