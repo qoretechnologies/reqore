@@ -1200,7 +1200,7 @@ export const NoDataMessage: Story = {
     docs: {
       description: {
         story:
-          'A table searched for "asjkghakshgjkashg", which no row holds: a search hid every row, so it says "Nothing to show. Try another search, or fewer filters."',
+          'A table searched for "asjkghakshgjkashg", which no row holds: a search hid every row, so it says "Nothing to show. Try another search, or fewer filters.", names the search it was given and offers Clear filters.',
       },
     },
   },
@@ -1209,12 +1209,16 @@ export const NoDataMessage: Story = {
     filter: 'asjkghakshgjkashg',
   },
   play: async ({ canvasElement }) => {
+    const empty = () => canvasElement.querySelector<HTMLElement>('.reqore-table-empty');
     await waitFor(() =>
-      expect(canvasElement.querySelector('.reqore-table-empty')?.textContent?.trim()).toBe(
+      expect(empty()?.textContent).toContain(
         'Nothing to show. Try another search, or fewer filters.'
       )
     );
     expect(canvasElement.querySelector('.reqore-table-empty-searched')).toBeTruthy();
+    // the search that emptied it, and the way back
+    expect(empty()!.textContent).toContain('“asjkghakshgjkashg”');
+    expect(within(empty()!).getByRole('button', { name: /Clear filters/ })).toBeTruthy();
   },
 };
 
