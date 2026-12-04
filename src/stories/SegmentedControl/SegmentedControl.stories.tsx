@@ -996,6 +996,81 @@ const QOG_FILTERS = (
 const nameTheFolded = (folded: { label?: string | number }[]) =>
   folded.length > 1 ? `${folded[0].label} +${folded.length - 1}` : String(folded[0]?.label ?? '');
 
+const QUERY_MODES = [
+  { value: 'simple', label: 'Simple query', icon: 'SearchLine' as const },
+  { value: 'advanced', label: 'Advanced query', icon: 'Filter3Line' as const },
+  { value: 'natural', label: 'Natural language', icon: 'ChatSmile3Line' as const },
+];
+
+/** Counts the folded segments in words, the long form of the "+2" a narrow row falls back to. */
+const countTheFolded = (folded: unknown[]) => `+${folded.length} more`;
+
+const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+
+export const FoldSettlesAtEveryWidth: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story: `Renders a three-segment control with icons, folding to fit beside a panel's close button, with an
+          overflow label that counts what it holds ("+1 more", "+1" when that is too wide). The play narrows the
+          panel from 380px to 240px two pixels at a time: at every width the control settles on one row and one
+          label within a few frames, and that row fits inside the control, the overflow button included.`,
+      },
+    },
+    // Interaction-only: the play is the guard; `FoldToFit` pictures a folded row.
+    qlip: { skip: true },
+  },
+  render: (args) => {
+    const [value, setValue] = useState('simple');
+
+    return (
+      <div className='fold-width-host' style={{ width: 380 }}>
+        <ReqorePanel onClose={() => undefined} flat padded>
+          <ReqoreSegmentedControl
+            {...args}
+            items={QUERY_MODES}
+            value={value}
+            onChange={setValue}
+            foldToFit
+            overflowLabel={countTheFolded}
+          />
+        </ReqorePanel>
+      </div>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const host = canvasElement.querySelector<HTMLElement>('.fold-width-host')!;
+    const control = () => canvasElement.querySelector<HTMLElement>('.reqore-segmented-control')!;
+    const drawn = () =>
+      Array.from(control().querySelectorAll<HTMLElement>('.reqore-segmented-control-item'))
+        .map((item) => item.textContent)
+        .join('|');
+    await waitFor(() => expect(control()).toBeTruthy());
+
+    for (let width = 380; width >= 240; width -= 2) {
+      host.style.width = `${width}px`;
+      // settled: the same row for ten frames running, within a hundred
+      let last = '';
+      let steady = 0;
+      let frames = 0;
+      while (steady < 10 && frames < 100) {
+        await nextFrame();
+        frames++;
+        const now = drawn();
+        steady = now === last ? steady + 1 : 0;
+        last = now;
+      }
+      expect(steady, `at ${width}px the row never settled; last drawn: ${last}`).toBe(10);
+      const box = control();
+      // every segment it draws, "+1 more" included, ends inside the control
+      expect(
+        box.scrollWidth,
+        `at ${width}px "${last}" is ${box.scrollWidth}px in a ${box.clientWidth}px control`
+      ).toBeLessThanOrEqual(box.clientWidth);
+    }
+  },
+};
+
 export const FoldNamesWhatItHolds: Story = {
   tags: ['touch'],
   parameters: {
