@@ -4,7 +4,8 @@ import { TReqoreFilterRanking } from '../../helpers/search';
 import classNames from 'classnames';
 import { size as count, isArray } from 'lodash';
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { useMeasure, useUpdateEffect } from 'react-use';
+import { useUpdateEffect } from 'react-use';
+import { useMeasuredSize } from '../../hooks/useMeasuredSize';
 import { css } from 'styled-components';
 import styled from '../../helpers/styled';
 import {
@@ -891,7 +892,9 @@ const ReqoreTable = ({
   // controls are siblings of this wrapper and consume their own flex space;
   // measuring the panel would include them and make a filled body overflow
   // behind the controls.
-  const [wrapperRef, sizes] = useMeasure<HTMLDivElement>();
+  // Read before the first paint (`useMeasuredSize`): measured only by an observer, the first frame
+  // was drawn 0px wide, without any `hideBelowWidth` column, and the columns appeared a frame later.
+  const [wrapperRef, sizes] = useMeasuredSize<HTMLDivElement>();
 
   // Track the header's height so a filled body can subtract it (see `headerHeight`).
   // A ResizeObserver keeps it correct when the filter row appears/disappears or

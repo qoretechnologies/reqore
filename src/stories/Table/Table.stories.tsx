@@ -476,6 +476,57 @@ export const Basic: Story = {
   play: async ({ canvasElement }) => expectTableContentWithinItsRows(canvasElement),
 };
 
+const WIDE_ONLY_COLUMNS: IReqoreTableColumn[] = [
+  { dataId: 'id', header: { label: 'ID' }, width: 60 },
+  { dataId: 'firstName', header: { label: 'First name' }, grow: 1 },
+  // drawn only where the table is at least 400px wide
+  { dataId: 'lastName', header: { label: 'Last name' }, grow: 1, hideBelowWidth: 400 },
+];
+
+const WideOnlyColumnOnMount = () => {
+  const [shown, setShown] = useState(false);
+  return (
+    <div style={{ width: 720 }}>
+      <ReqoreButton className='show-the-table' onClick={() => setShown(true)}>
+        Show the table
+      </ReqoreButton>
+      {shown ? <ReqoreTable columns={WIDE_ONLY_COLUMNS} data={slice(tableData.data, 0, 3)} /> : null}
+    </div>
+  );
+};
+
+export const ColumnsForItsWidthFromTheFirstFrame: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story: `Renders a 720px table, mounted by a click, whose "Last name" column is drawn only where the table is
+          at least 400px wide (\`hideBelowWidth\`). It has that column from its first frame: the play reads the headers in
+          the first animation frame after the click, before that frame is painted.`,
+      },
+    },
+    // Interaction-only: the play is the guard; `Basic` pictures a table with every column.
+    qlip: { skip: true },
+  },
+  render: () => <WideOnlyColumnOnMount />,
+  play: async ({ canvasElement }) => {
+    // Read the headers in the next animation frame's callback: it runs before that frame's resize
+    // observations are delivered and before it is painted, so it sees what the first frame draws.
+    fireEvent.click(canvasElement.querySelector<HTMLElement>('.show-the-table')!);
+    const firstHeaders = new Promise<(string | undefined)[]>((resolve) =>
+      requestAnimationFrame(() =>
+        resolve(
+          Array.from(canvasElement.querySelectorAll<HTMLElement>('.reqore-table-header-cell')).map(
+            (cell) => cell.textContent?.trim()
+          )
+        )
+      )
+    );
+    expect(await firstHeaders, 'the first frame draws the wide-only column').toEqual(
+      expect.arrayContaining(['ID', 'First name', 'Last name'])
+    );
+  },
+};
+
 export const ScrollChange: Story = {
   parameters: {
     docs: {
