@@ -1679,10 +1679,9 @@ test('<Table /> keeps a sort in charge without the opt-in', () => {
   expect(renderedNames()[0]).toBe('Untelegrammed');
 });
 
-/* With paging, the header's select-all toggles the rows of the page on screen only: it took every filtered row on
-   every page, so a bulk action could reach rows the user never saw (a Qorus list of 881 Qogs, 200 to a page). */
+// Bulk selection is scoped to the visible page until the user explicitly selects all filtered rows.
 describe('<Table /> select-all with paging', () => {
-  const renderPaged = (selected: number[] | undefined, fn: (ids: unknown[]) => void) =>
+  const renderPaged = (selected: number[] | undefined, fn: (ids: unknown[]) => void, props: Partial<IReqoreTableProps> = {}) =>
     render(
       <ReqoreUIProvider>
         <ReqoreLayoutContent>
@@ -1693,6 +1692,7 @@ describe('<Table /> select-all with paging', () => {
             selected={selected}
             onSelectedChange={fn}
             paging={{ itemsPerPage: 2, showPagesAs: 'buttons' }}
+            {...props}
           />
         </ReqoreLayoutContent>
       </ReqoreUIProvider>
@@ -1722,6 +1722,41 @@ describe('<Table /> select-all with paging', () => {
     await waitFor(() => expect(document.querySelectorAll('.reqore-table-row').length).toBe(2));
     fireEvent.click(headerToggle());
     await waitFor(() => expect(fn).toHaveBeenLastCalledWith([5]));
+  });
+
+  test('offers an explicit action for the filtered selectable rows and clears the selection', async () => {
+    const fn = vi.fn();
+    const view = renderPaged(undefined, fn, {
+      filter: 'match',
+      data: [
+        { _selectId: 0, name: 'match one' },
+        { _selectId: 1, name: 'match two' },
+        { _selectId: 2, name: 'match three' },
+        { _selectId: 3, name: 'unrelated' },
+        { _selectId: 4, name: 'match disabled', _disabled: true },
+        { name: 'match without identity' },
+      ],
+    });
+    expect(view.queryByRole('button', { name: 'Select all 3' })).toBeNull();
+    fireEvent.click(headerToggle());
+    expect(await view.findByText('All 2 on this page are selected.')).toBeTruthy();
+    expect(fn).toHaveBeenLastCalledWith([0, 1]);
+    fireEvent.click(view.getByRole('button', { name: 'Select all 3' }));
+    expect(await view.findByText('All 3 are selected.')).toBeTruthy();
+    expect(fn).toHaveBeenLastCalledWith([0, 1, 2]);
+    fireEvent.click(view.getByRole('button', { name: 'Clear selection' }));
+    expect(fn).toHaveBeenLastCalledWith([]);
+    expect(view.queryByText('All 3 are selected.')).toBeNull();
+  });
+
+  test('can restrict selection to pages and does not offer a redundant action on a single page', () => {
+    const pageOnly = renderPaged([1, 2], vi.fn(), { selectAllAcrossPages: false });
+    expect(pageOnly.getByText('All 2 on this page are selected.')).toBeTruthy();
+    expect(pageOnly.queryByRole('button', { name: 'Select all 6' })).toBeNull();
+    pageOnly.unmount();
+    const single = renderPaged([1, 2], vi.fn(), { data: selectionRows(2) });
+    expect(single.queryByRole('button', { name: 'Select all 2' })).toBeNull();
+    expect(single.queryByRole('button', { name: 'Clear selection' })).toBeNull();
   });
 
   test('reverses the selection of the page only, with the meta key held', async () => {

@@ -22,6 +22,7 @@ Feature-rich data table component with sorting, filtering, pagination, and custo
 | `filter`           | `string`               | -        | -          | Global filter text      |
 | `paging`           | `object \| boolean`    | -        | -          | Pagination config       |
 | `selectable`       | `boolean`              | -        | `false`    | Enable row selection    |
+| `selectAllAcrossPages` | `boolean` | - | `true` | Offer to select every filtered row after the current page is selected |
 | `selected`         | `string[]`             | -        | -          | Pre-selected row IDs    |
 | `onSelectedChange` | `function`             | -        | -          | Selection callback      |
 | `onRowClick`       | `function`             | -        | -          | Row click handler       |
@@ -467,6 +468,11 @@ const data = [
   onSelectedChange={(selectedRows) => console.log(selectedRows)}
 />;
 ```
+
+With paging enabled, the header checkbox toggles the selectable rows on the current page.
+It preserves selections made on other pages. After selecting a full page, choose **Select all**
+to replace the selection with every selectable row matching the current filters. The summary
+then offers **Clear selection**. Set `selectAllAcrossPages={false}` to keep only the page controls.
 
 ## Nested Columns
 

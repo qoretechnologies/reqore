@@ -6,6 +6,7 @@ import { useMeasure, useUpdateEffect } from 'react-use';
 import { css } from 'styled-components';
 import styled from '../../helpers/styled';
 import {
+  ReqoreButton,
   ReqoreControlGroup,
   ReqoreMessage,
   ReqoreP,
@@ -239,6 +240,8 @@ export interface IReqoreTableProps extends IReqorePanelProps {
   defaultZoom?: TReqoreZoom;
 
   selectable?: boolean;
+  /** Offer an explicit action to select all filtered rows after the visible page is selected. */
+  selectAllAcrossPages?: boolean;
   selected?: (string | number)[];
   selectedRowIntent?: TReqoreIntent;
   onSelectedChange?: (selected?: any[]) => void;
@@ -246,7 +249,7 @@ export interface IReqoreTableProps extends IReqorePanelProps {
   selectToggleTooltip?: string;
   /**
    * Tooltip on the header select-all/none affordance. Defaults to
-   * `'Toggle selection on all data'`.
+   * `'Toggle selection on this page'` when paged and `'Toggle selection on all data'` otherwise.
    */
   selectToggleAllTooltip?: string;
 
@@ -550,6 +553,7 @@ const ReportPageRows = ({
   onChange: (selectIds: (string | number)[]) => void;
 }) => {
   const ids = rows
+    .filter((row) => !row._disabled)
     .map((row) => row._selectId)
     .filter((selectId): selectId is string | number => selectId !== undefined && selectId !== null);
   const key = JSON.stringify(ids);
@@ -568,6 +572,7 @@ const ReqoreTable = ({
   sort,
   onSortChange,
   selectable,
+  selectAllAcrossPages = true,
   selected,
   onSelectedChange,
   selectToggleTooltip,
@@ -604,7 +609,7 @@ const ReqoreTable = ({
   expandHeightButtonProps,
   rowHeight,
   overscanRowCount,
-  selectToggleAllTooltip = 'Toggle selection on all data',
+  selectToggleAllTooltip = paging ? 'Toggle selection on this page' : 'Toggle selection on all data',
   renderExpandedRow,
   defaultExpanded,
   expanded,
@@ -865,15 +870,13 @@ const ReqoreTable = ({
   );
 
   const selectableData = useMemo(
-    () => transformedData.filter((datum) => datum._selectId ?? false),
-    [transformedData]
+    // Existing unpaged tables use a selection ID alone to opt a row into bulk actions.
+    () => transformedData.filter((row) => row._selectId != null && (!paging || !row._disabled)),
+    [transformedData, paging]
   );
 
   const activeSelected = selected ?? _selected;
-  /* The selectable rows of the page on screen, as the pagination container reports them (`ReportPageRows`). With
-     paging, the header's select-all toggles these rows only: selecting "all" took every filtered row, on every
-     page, so a bulk action could reach rows the user never saw (a Qorus list of 881 Qogs shown 200 at a time).
-     Without paging, or before the page is known, the page is every filtered row, as before. */
+  // The pagination container owns the page boundaries. The header acts only on its current page.
   const [pageSelectIds, setPageSelectIds] = useState<(string | number)[] | undefined>();
   const pageSelectSet = useMemo(
     () => (paging && pageSelectIds ? new Set(pageSelectIds) : undefined),
@@ -886,11 +889,11 @@ const ReqoreTable = ({
         : selectableData,
     [pageSelectSet, selectableData]
   );
+  const activeSelectSet = useMemo(() => new Set(activeSelected), [activeSelected]);
   const selectedQuant = useMemo<'all' | 'none' | 'some'>(() => {
     if (pageSelectSet) {
-      const activeSet = new Set(activeSelected);
       const selectedOnPage = visibleSelectableData.filter((datum) =>
-        activeSet.has(datum._selectId!)
+        activeSelectSet.has(datum._selectId!)
       ).length;
       if (!selectedOnPage) {
         return 'none';
@@ -902,7 +905,14 @@ const ReqoreTable = ({
     }
 
     return activeSelected.length === count(selectableData) ? 'all' : 'some';
-  }, [activeSelected, pageSelectSet, selectableData, visibleSelectableData]);
+  }, [activeSelected, activeSelectSet, pageSelectSet, selectableData, visibleSelectableData]);
+  const showPageSelection =
+    selectable && !!pageSelectSet && selectedQuant === 'all' &&
+    visibleSelectableData.length < selectableData.length;
+  const allFilteredSelected = useMemo(
+    () => !!showPageSelection && selectableData.every((row) => activeSelectSet.has(row._selectId!)),
+    [showPageSelection, selectableData, activeSelectSet]
+  );
   const selectedIcon = useMemo(() => {
     switch (selectedQuant) {
       case 'all':
@@ -949,27 +959,25 @@ const ReqoreTable = ({
         return;
       }
 
-      updateSelected((current) => {
-        let newSelected = [...current];
-        const isSelected = newSelected.find((selected) => selectId === selected);
-
-        if (isSelected) {
-          newSelected = newSelected.filter((selected) => selected !== selectId);
-        } else {
-          newSelected = [...newSelected, selectId];
-        }
-
-        return newSelected;
-      });
+      updateSelected((current) => current.includes(selectId)
+        ? current.filter((id) => id !== selectId)
+        : [...current, selectId]
+      );
     },
     [onSelectClick, updateSelected]
   );
 
+  const handleAcrossPagesClick = useCallback(() => {
+    updateSelected(allFilteredSelected ? [] : selectableData.map((row) => row._selectId!));
+  }, [allFilteredSelected, selectableData, updateSelected]);
+
   const handleToggleSelectClick = useCallback(
     (e: React.MouseEvent<HTMLButtonElement>) => {
+      if (paging && !pageSelectSet) {
+        return;
+      }
       if (pageSelectSet) {
         // the page's rows only: what is selected on other pages stays selected
-        const activeSet = new Set(activeSelected);
         const elsewhere = activeSelected.filter((selectId) => !pageSelectSet.has(selectId));
         if (selectedQuant === 'all') {
           updateSelected(elsewhere);
@@ -979,7 +987,7 @@ const ReqoreTable = ({
           ...elsewhere,
           ...visibleSelectableData
             // with the meta key held, the page's selection is reversed
-            .filter((datum) => !(e.metaKey && activeSet.has(datum._selectId!)))
+            .filter((datum) => !(e.metaKey && activeSelectSet.has(datum._selectId!)))
             .map((datum) => datum._selectId!),
         ]);
         return;
@@ -988,21 +996,7 @@ const ReqoreTable = ({
         case 'none':
         case 'some': {
           const nextSelected: (string | number)[] = selectableData
-            .filter((datum) => {
-              // If the user held down the meta key, we will reverse the selection
-              if (e.metaKey) {
-                // Check if the datum is selected
-                const isSelected = activeSelected.find(
-                  (selectId) => selectId === datum._selectId
-                );
-                // If it is selected, we will remove it from the selected array
-                if (isSelected) {
-                  return false;
-                }
-              }
-
-              return true;
-            })
+            .filter((datum) => !(e.metaKey && activeSelectSet.has(datum._selectId!)))
             .map((datum) => datum._selectId);
 
           updateSelected(nextSelected);
@@ -1016,6 +1010,8 @@ const ReqoreTable = ({
     },
     [
       activeSelected,
+      activeSelectSet,
+      paging,
       pageSelectSet,
       selectableData,
       selectedQuant,
@@ -1079,13 +1075,13 @@ const ReqoreTable = ({
               tooltip: selectToggleTooltip,
               flat: true,
               transparent: true,
-              icon: !_selectId
+              icon: _selectId == null
                 ? 'Forbid2Line'
-                : activeSelected?.find((s) => s.toString() === _selectId.toString())
+                : activeSelected.some((s) => s.toString() === _selectId.toString())
                 ? 'CheckboxCircleLine'
                 : 'CheckboxBlankCircleLine',
-              intent: !_selectId ? 'muted' : undefined,
-              onClick: _selectId ? () => handleSelectClick(_selectId) : undefined,
+              intent: _selectId == null ? 'muted' : undefined,
+              onClick: _selectId != null ? () => handleSelectClick(_selectId) : undefined,
             },
           ],
         },
@@ -1692,6 +1688,22 @@ const ReqoreTable = ({
                     `applyPaging(transformedData)`, which slices a fresh array
                     on every render and so re-rendered every mounted row on
                     every render of the table, whatever the page was doing. */}
+                {showPageSelection && (
+                  <ReqoreControlGroup wrap verticalAlign='center'>
+                    <ReqoreP size={size} aria-live='polite'>
+                      {allFilteredSelected
+                        ? `All ${selectableData.length} are selected.`
+                        : visibleSelectableData.length === 1
+                          ? 'The row on this page is selected.'
+                          : `All ${visibleSelectableData.length} on this page are selected.`}
+                    </ReqoreP>
+                    {selectAllAcrossPages && (
+                      <ReqoreButton size={size} onClick={handleAcrossPagesClick}>
+                        {allFilteredSelected ? 'Clear selection' : `Select all ${selectableData.length}`}
+                      </ReqoreButton>
+                    )}
+                  </ReqoreControlGroup>
+                )}
                 {renderTable(_pagedData)}
                 {count(_pagedData) === 0
                   ? rest.children || (

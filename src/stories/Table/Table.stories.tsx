@@ -1268,27 +1268,52 @@ export const SelectAllSelectsThePage: Story = {
   parameters: {
     docs: {
       description: {
-        story:
-          "A selectable table paged ten rows at a time: the header's select-all selects the ten rows on screen, not every row on every page, so an action on the selection only reaches rows the user could see. Rows selected on other pages stay selected; with every row of the page selected, the header deselects just those.",
+        story: 'Selects the ten rows on the first page. The selection summary offers a separate action to select all thirty rows.',
       },
     },
   },
   args: {
+    columns: [
+      { dataId: 'name', header: { label: 'Name' }, grow: 1 },
+      { dataId: 'group', header: { label: 'Group' }, grow: 1 },
+    ],
+    data: Array.from({ length: 30 }, (_, i) => ({
+      _selectId: i + 1,
+      name: `Item ${i + 1}`,
+      group: i % 2 ? 'Inventory' : 'Purchasing',
+    })),
     selectable: true,
     paging: { itemsPerPage: 10, showPagesAs: 'buttons' },
     onSelectedChange: fn(),
   },
   play: async ({ canvasElement, args }) => {
-    await waitFor(() =>
-      expect(canvasElement.querySelectorAll('.reqore-table-row').length).toBe(10)
+    const canvas = within(canvasElement);
+    await waitFor(() => expect(canvasElement.querySelectorAll('.reqore-table-row')).toHaveLength(10));
+    await userEvent.click(canvasElement.querySelector('.reqore-table-header-cell')!);
+    await expect(await canvas.findByText('All 10 on this page are selected.')).toBeVisible();
+    await expect(canvas.getByRole('button', { name: 'Select all 30' })).toBeVisible();
+    await expect(args.onSelectedChange).toHaveBeenLastCalledWith([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  },
+};
+
+export const SelectAllAcrossPages: Story = {
+  ...SelectAllSelectsThePage,
+  parameters: {
+    docs: {
+      description: {
+        story: 'Selects every row across three pages using the explicit action. The summary confirms that all thirty are selected and offers to clear the selection.',
+      },
+    },
+  },
+  play: async (context) => {
+    await SelectAllSelectsThePage.play!(context);
+    const canvas = within(context.canvasElement);
+    await userEvent.click(canvas.getByRole('button', { name: 'Select all 30' }));
+    await expect(await canvas.findByText('All 30 are selected.')).toBeVisible();
+    await expect(canvas.getByRole('button', { name: 'Clear selection' })).toBeVisible();
+    await expect(context.args.onSelectedChange).toHaveBeenLastCalledWith(
+      Array.from({ length: 30 }, (_, i) => i + 1)
     );
-    const header = canvasElement.querySelectorAll('.reqore-table-header-cell')[0]!;
-    await userEvent.click(header);
-    // the ten rows of the page, and no more
-    await waitFor(() => {
-      const calls = (args.onSelectedChange as ReturnType<typeof fn>).mock.calls;
-      expect(calls[calls.length - 1][0]).toHaveLength(10);
-    });
   },
 };
 
