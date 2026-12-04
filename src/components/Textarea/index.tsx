@@ -345,8 +345,8 @@ function Textarea<T>(
     setPopoverData(data);
   }, []);
 
-  /* The author comes into the field from the keyboard: the templates are listed, as a click lists them
-     (qorus#646). Focus brought by a pointer is the click's to answer - opening for it too would close the
+  /* The author comes into the field from the keyboard: the templates are listed, as a click lists them.
+     Focus brought by a pointer is the click's to answer - opening for it too would close the
      list again on the click - and focus that comes back from the list (a template picked) or from nowhere
      opens nothing. Nor does focus that moves within the field: a click on a chip in a rich-text field
      moves the focus from the editor to the chip, and the editor is not outside the field. Taken for
@@ -418,7 +418,7 @@ function Textarea<T>(
   /* Typing is declining the offer.
 
      The template list is anchored to the field, and a long enough list covers
-     the very text being typed. Reported on the Qorus IDE's assertion `Value`
+     the very text being typed. Reported on an app's assertion `Value`
      field: clicking in to place a cursor opened a 29-item list whose entries
      each carry a paragraph of prose, and it then sat on top of the editor
      while the author typed — the warning under it updated as they went, and
@@ -447,9 +447,9 @@ function Textarea<T>(
          `RichTextEditor` renders its styling / undo / redo buttons as
          `customElements` of the SAME popover as the template list, so there is
          no way to dismiss one without the other. Exempting surfaces that carry
-         controls was tried and is worse: every Qorus IDE rich-text field passes
-         `actions={{redo, undo}}`, so the exemption held the list open on every
-         field it was written for — it disabled the fix exactly where it was
+         controls was tried and is worse: every rich-text field of the app this
+         was written for passes `actions={{redo, undo}}`, so the exemption held
+         the list open on every field it was written for — it disabled the fix exactly where it was
          needed. Dismissing on a keystroke is the behaviour asked for; the
          controls come back with the surface on the next click. */
 
@@ -470,7 +470,7 @@ function Textarea<T>(
   /* Text written without a key goes the same way. An on-screen keyboard (a phone, a tablet) sends
      no keydown for a character - only the input it makes - so on a touch device the list stayed
      open over what was being written, and over the completion list a typed `@` or `$` opens beside
-     it (qorus#646). Heard natively: React's `onBeforeInput` is a composite of its own, not this
+     it. Heard natively: React's `onBeforeInput` is a composite of its own, not this
      event.
 
      Composition text counts when it has text in it. An Android keyboard (Gboard) writes ordinary

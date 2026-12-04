@@ -607,7 +607,6 @@ export const HoverActionReachableWithoutHover: Story = {
     // No snapshot — same reasoning as the ReqorePanel story: the action is
     // hidden at rest on a hovering pointer, so the capture shows a bare tag and
     // reviews as empty. The play test still runs in CI and is the real coverage.
-    // (Requested by Foxhoundn on qlip build #174.)
     qlip: { skip: true },
     docs: {
       description: {
@@ -648,19 +647,19 @@ export const MaxWidth: Story = {
   render: () => (
     <ReqoreTagGroup>
       <ReqoreTag
-        label='https://qorus.example.com:8011/webhooks/paddle-notifications'
+        label='https://tools.example.com:8011/webhooks/paddle-notifications'
         maxWidth='30ch'
-        tooltip='https://qorus.example.com:8011/webhooks/paddle-notifications'
+        tooltip='https://tools.example.com:8011/webhooks/paddle-notifications'
       />
       <ReqoreTag labelKey='POST' label='/orders/{id}/fulfilments' maxWidth='24ch' />
       <ReqoreTag
         icon='LinkM'
-        label='https://qorus.example.com:8011/api/latest/services'
+        label='https://tools.example.com:8011/api/latest/services'
         rightIcon='ExternalLinkLine'
         maxWidth='28ch'
       />
       <ReqoreTag label='short' maxWidth='30ch' />
-      <ReqoreTag label='https://qorus.example.com:8011/very/long/wrapped' maxWidth='24ch' wrap />
+      <ReqoreTag label='https://tools.example.com:8011/very/long/wrapped' maxWidth='24ch' wrap />
     </ReqoreTagGroup>
   ),
   parameters: {
@@ -713,30 +712,30 @@ export const MaxWidthTruncateMiddle: Story = {
       {/* Same host, different webhook — the tail is the only thing telling them
           apart, so dropping it would render both identically. */}
       <ReqoreTag
-        label='https://qorus.example.com:8011/webhooks/paddle-notifications'
+        label='https://tools.example.com:8011/webhooks/paddle-notifications'
         maxWidth='34ch'
         truncate='middle'
       />
       <ReqoreTag
-        label='https://qorus.example.com:8011/webhooks/stripe-notifications'
+        label='https://tools.example.com:8011/webhooks/stripe-notifications'
         maxWidth='34ch'
         truncate='middle'
       />
       {/* The same two with the default end truncation, for contrast: both read the
           same, which is what this option exists to avoid. */}
       <ReqoreTag
-        label='https://qorus.example.com:8011/webhooks/paddle-notifications'
+        label='https://tools.example.com:8011/webhooks/paddle-notifications'
         maxWidth='34ch'
       />
       <ReqoreTag
-        label='https://qorus.example.com:8011/webhooks/stripe-notifications'
+        label='https://tools.example.com:8011/webhooks/stripe-notifications'
         maxWidth='34ch'
       />
       {/* With a label key beside it — the key is fixed, so the label gets whatever is
           left, which is the case a consumer hits first. */}
       <ReqoreTag
         labelKey='POST'
-        label='https://qorus.example.com:8011/webhooks/paddle-notifications'
+        label='https://tools.example.com:8011/webhooks/paddle-notifications'
         maxWidth='34ch'
         truncate='middle'
       />
@@ -767,7 +766,7 @@ export const MaxWidthTruncateMiddle: Story = {
 
     // Nothing is thrown away: the DOM still holds the whole value.
     expect(`${paddleHead.textContent}${paddleTail.textContent}`).toBe(
-      'https://qorus.example.com:8011/webhooks/paddle-notifications'
+      'https://tools.example.com:8011/webhooks/paddle-notifications'
     );
 
     // The head is what actually shortens...

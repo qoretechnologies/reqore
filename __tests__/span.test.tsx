@@ -6,7 +6,7 @@ const renderSpan = (props: Record<string, unknown>) =>
     <ReqoreUIProvider>
       <ReqoreLayoutContent>
         <ReqoreContent>
-          <ReqoreSpan {...props}>svc-qorus-saas-10-svc-qorus-saas-2</ReqoreSpan>
+          <ReqoreSpan {...props}>svc-store-cloud-10-svc-store-cloud-2</ReqoreSpan>
         </ReqoreContent>
       </ReqoreLayoutContent>
     </ReqoreUIProvider>
@@ -41,7 +41,7 @@ test('Ellipsizes a bounded <Span /> only when asked to', () => {
       <ReqoreLayoutContent>
         <ReqoreContent>
           <ReqoreSpan maxWidth='20ch' effect={{ noWrap: true }}>
-            svc-qorus-saas-10-svc-qorus-saas-2
+            svc-store-cloud-10-svc-store-cloud-2
           </ReqoreSpan>
         </ReqoreContent>
       </ReqoreLayoutContent>

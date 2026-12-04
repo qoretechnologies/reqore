@@ -75,8 +75,8 @@ const MANY_ITEMS: IReqoreNavRailItem[] = [
  *  against a branded surface. */
 const THEMED_ITEMS: IReqoreNavRailItem[] = [
   {
-    id: 'qonsole',
-    label: 'Qonsole',
+    id: 'console',
+    label: 'Console',
     icon: 'Chat3Line',
     effect: {
       gradient: { colors: { 0: '#7b3ff2', 50: '#b83fd6', 100: '#ff5db1' }, direction: 'to bottom right' },
@@ -213,8 +213,8 @@ const logo = (bg: string, letter: string) =>
  *  forwards any extra `ReqoreButton` prop to a mark. */
 const IMAGE_ITEMS: IReqoreNavRailItem[] = [
   {
-    id: 'qogs',
-    label: 'Qogs',
+    id: 'flows',
+    label: 'Flows',
     iconImage: logo('#7b3ff2', 'Q'),
     items: [
       { id: 'flows', label: 'Flows', icon: 'FlowChart' },
@@ -230,12 +230,12 @@ const IMAGE_ITEMS: IReqoreNavRailItem[] = [
  *  `iconImage`, and `props` reaches any other `ReqoreButton` prop (marks ARE
  *  buttons) — here a `badge` on Reports. */
 export const ImageMarks: Story = {
-  args: { items: IMAGE_ITEMS, position: 'static', defaultActiveId: 'qogs' },
+  args: { items: IMAGE_ITEMS, position: 'static', defaultActiveId: 'flows' },
   parameters: {
     docs: {
       description: {
         story:
-          'A mark renders an image instead of a font icon via `iconImage` (Qogs / Apps show logo images from `data:` URIs), and `props` forwards any extra `ReqoreButton` prop onto a mark — here a `badge` on Reports. Marks ARE `ReqoreButton`s, so anything the button accepts is reachable; the rail keeps its own shape, selection, tooltip and active effect.',
+          'A mark renders an image instead of a font icon via `iconImage` (the first two marks show logo images from `data:` URIs), and `props` forwards any extra `ReqoreButton` prop onto a mark — here a `badge` on Reports. Marks ARE `ReqoreButton`s, so anything the button accepts is reachable; the rail keeps its own shape, selection, tooltip and active effect.',
       },
     },
   },
@@ -486,7 +486,7 @@ export const Collapsed: Story = {
 };
 
 /** OVERFLOW MENU — the collapsed `⋮` opens a floating menu of the hidden items.
- *  This story opens it (play) so the flyout is captured in every Qlip build. */
+ *  This story opens it (play) so the flyout is captured in every visual build. */
 export const OverflowMenu: Story = {
   args: {
     items: ITEMS,

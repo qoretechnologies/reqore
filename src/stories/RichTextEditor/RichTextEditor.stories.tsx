@@ -103,7 +103,7 @@ export const WithDefaultValue: Story = {
  * that made the editor impossible to type into at all: the chip covers the
  * control, and clicking it did nothing.
  *
- * Reported against a Qorus test assertion's `Value`, where it made a path
+ * Reported against a test assertion's `Value`, where it made a path
  * deeper than any offered candidate — the case a rich-text control exists for —
  * impossible to write by hand.
  *
@@ -236,7 +236,7 @@ export const WithCustomTags: Story = {
             label: 'Item With Metadata',
             metadata: {
               image:
-                'https://avatars.githubusercontent.com/u/44835090?s=400&u=371120ce0755102d2e432f11ad9aa0378c871b45&v=4',
+                'https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png',
               labelKey: 'Qore',
             },
             children: [{ text: '' }],
@@ -321,7 +321,7 @@ export const WithCustomTags: Story = {
             value: '$data:{id:3}',
             metadata: {
               image:
-                'https://avatars.githubusercontent.com/u/44835090?s=400&u=371120ce0755102d2e432f11ad9aa0378c871b45&v=4',
+                'https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png',
               labelKey: 'Qore',
             },
           },
@@ -384,7 +384,7 @@ const CHIP_SAYS_NO_SIZE = (): IReqoreTagProps => ({ intent: 'info' });
 /**
  * A chip that says its own size is that size; one that does not is a size less than its editor. The editor's
  * size used to win: a chip that has to be `small` for a finger to press it was `tiny` in a `small` editor, its
- * label taller than its box (reqraft's reference chips, qorus#646).
+ * label taller than its box (a reference chip).
  */
 export const AChipKeepsTheSizeItAsksFor: Story = {
   parameters: {
@@ -800,7 +800,7 @@ export const UpdatesFromOutside: Story = {
 /**
  * Two clicks, then typing, on a value that already holds a tag.
  *
- * Reported from the Qorus IDE's assertion `Value` field: the row holds a
+ * Reported from an app's assertion `Value` field: the row holds a
  * `$.result` reference, the author clicks once to focus and again to put the
  * cursor after the template, and the control is then frozen — nothing types,
  * and the template does not go away either.
@@ -971,7 +971,7 @@ export const TabFromTheTextDoesNotStopOnItsChip: Story = {
     docs: {
       description: {
         story:
-          'Tab from the text leaves the editor; it does not stop on a chip inside it. The editor is the tab stop and a chip is reached with the caret. A chip that was a tab stop of its own took the focus from the text, and what was typed next was lost (qorus#646).',
+          'Tab from the text leaves the editor; it does not stop on a chip inside it. The editor is the tab stop and a chip is reached with the caret. A chip that was a tab stop of its own took the focus from the text, and what was typed next was lost.',
       },
     },
   },

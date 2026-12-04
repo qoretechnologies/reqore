@@ -13,7 +13,7 @@ const STACK = [
   '    at p',
   '    at O2 (http://localhost:63315/node_modules/.vite/vitest/f843/deps/chunk-UZI45VCO.js?v=b120c02b:1094:7)',
   '    at p',
-  '    at QorusTable (http://localhost:63315/src/components/QorusTable/index.tsx:147:3)',
+  '    at ExampleTable (http://localhost:63315/src/components/ExampleTable/index.tsx:147:3)',
   '    at http://localhost:63315/src/views/interfaces/aiCollection/CrawlHistoryPanel.tsx:23:6',
   '    at InterfaceDeletionGuard (http://localhost:63315/src/views/interfaces/_shared/InterfaceDeletionGuard.tsx:29:3)',
   '    at http://localhost:63315/src/views/PageWrapper.tsx:158:5',
@@ -30,7 +30,7 @@ const NESTED_PARAGRAPH = [
 
 const CRAWL_WARNING = [
   'Warning: validateDOMNesting(...): <p> cannot appear as a descendant of <p>.',
-  'at QorusTable (src/components/QorusTable/index.tsx:147:3)',
+  'at ExampleTable (src/components/ExampleTable/index.tsx:147:3)',
   'at src/views/interfaces/aiCollection/CrawlHistoryPanel.tsx:23:6',
   'at InterfaceDeletionGuard (src/views/interfaces/_shared/InterfaceDeletionGuard.tsx:29:3)',
   'at src/views/PageWrapper.tsx:158:5',
@@ -88,7 +88,7 @@ describe("React's warnings", () => {
     ).toBe(
       'Warning: Each child in a list should have a unique "key" prop. Check the render method of `MapperCreator`. ' +
         'See https://reactjs.org/link/warning-keys for more information.\n    ' +
-        'at QorusTable (src/components/QorusTable/index.tsx:147:3)\n    ' +
+        'at ExampleTable (src/components/ExampleTable/index.tsx:147:3)\n    ' +
         'at src/views/interfaces/aiCollection/CrawlHistoryPanel.tsx:23:6\n    ' +
         'at InterfaceDeletionGuard (src/views/interfaces/_shared/InterfaceDeletionGuard.tsx:29:3)\n    ' +
         'at src/views/PageWrapper.tsx:158:5'

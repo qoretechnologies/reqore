@@ -1111,9 +1111,9 @@ export const FormAttributesMobile: Story = {
 const PICKED_STEP = {
   icon: 'DatabaseLine',
   rightIcon: 'ArrowDownSLine',
-  label: 'omquser',
+  label: 'storedb',
   description:
-    'The Qorus system datasource: workflow, service and job state, and every order with its data',
+    'The sample orders datasource: workflow, service and job state, and every order with its data',
 } as const;
 
 /**
@@ -1164,7 +1164,7 @@ export const FixedButtonStaysInsideItsContainer: Story = {
     docs: {
       description: {
         story:
-          "Renders fixed buttons (they do not stretch) in a 346px card: a picked step, omquser with its description, alone and in a group of its own in a wrapped row; a short Apply; and the step with its own maxWidth of 200px. Neither long one is wider than the card: each is the card's width, its description on as many lines as it takes. Apply keeps its own width, and the 200px one its own limit.",
+          "Renders fixed buttons (they do not stretch) in a 346px card: a picked step, storedb with its description, alone and in a group of its own in a wrapped row; a short Apply; and the step with its own maxWidth of 200px. Neither long one is wider than the card: each is the card's width, its description on as many lines as it takes. Apply keeps its own width, and the 200px one its own limit.",
       },
     },
   },

@@ -394,10 +394,10 @@ export const WithBackgroundBlur: Story = {
   },
 };
 
-/* `responsiveLayout` is qorus-ide's bottom-sheet behaviour moved into the
-   library, so the stories pin down what the IDE gets back: WHERE it switches
+/* `responsiveLayout` is a host app's bottom-sheet behaviour moved into the
+   library, so the stories pin down what that app gets back: WHERE it switches
    (900px, not the provider's 480px), HOW TALL the sheet is (90vh, like every
-   IDE drawer today) and what each knob changes. Every story shares one set of
+   drawer it had) and what each knob changes. Every story shares one set of
    drawer args; only the viewport and the `responsiveLayout` config differ. */
 const SHEET_ARGS = {
   responsiveLayout: true,
@@ -417,7 +417,7 @@ const PHONE_VIEWPORT = {
  * `PHONE_VIEWPORT` for a story whose frame after the play shows nothing of the feature — the
  * page with the sheet gone, or a sheet at rest that `ResponsiveSheetMobile` already captures.
  * The play still runs at phone width (the Storybook `viewport` parameter sizes the page before
- * it); only the Qlip capture is skipped, so no empty or duplicate snapshot is produced.
+ * it); only the visual capture is skipped, so no empty or duplicate snapshot is produced.
  */
 const PHONE_VIEWPORT_UNCAPTURED = {
   ...PHONE_VIEWPORT,
@@ -497,7 +497,7 @@ export const ResponsiveSheetBelowBreakpoint: Story = {
     docs: {
       description: {
         story:
-          'The same drawer in an 800px window: wider than the provider’s 480px mobile breakpoint, narrower than the 900px sheet breakpoint (`DRAWER_SHEET_BREAKPOINT`, the number qorus-ide uses for all of its drawers). It is still a sheet — a 720px panel would leave 80px of page here, which is no page at all.',
+          'The same drawer in an 800px window: wider than the provider’s 480px mobile breakpoint, narrower than the 900px sheet breakpoint (`DRAWER_SHEET_BREAKPOINT`). It is still a sheet — a 720px panel would leave 80px of page here, which is no page at all.',
       },
     },
   },
@@ -822,7 +822,7 @@ export const SheetSwipeInProgress: Story = {
     docs: {
       description: {
         story:
-          'A phone-width sheet caught mid-swipe: its title bar has been dragged down by 30% of its height and is still held, so the sheet sits that far below its edge with the page showing above it, the root carries `.reqore-drawer-dragging`, and nothing is animating. The one swipe story Qlip captures — the others end on a closed sheet or a sheet at rest.',
+          'A phone-width sheet caught mid-swipe: its title bar has been dragged down by 30% of its height and is still held, so the sheet sits that far below its edge with the page showing above it, the root carries `.reqore-drawer-dragging`, and nothing is animating. The one swipe story the visual tests capture — the others end on a closed sheet or a sheet at rest.',
       },
     },
   },

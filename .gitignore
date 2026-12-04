@@ -10,5 +10,10 @@ docs/api
 *.tgz
 qlip/
 
-# Local cache of the instruction-files repo path (per-dev, not committed)
+# Local path to shared contributor instructions
 .instruction-files-path
+
+# Local build and package-manager diagnostics
+/build-storybook.log
+/debug-storybook.log
+/yarn-error.log

@@ -431,8 +431,8 @@ const KEY_COLUMN = 'fit-content(min(34%, 220px))';
 const KEY_VALUE_GAP_PX = 8;
 
 /**
- * How far a stacked row's value is indented under its key: the indent toolkit-react's FormEngine
- * gives a value under its label on a phone (COMPACT_STACKED_VALUE_INDENT), so the two read alike.
+ * How far a stacked row's value is indented under its key: a small inset groups the value with its key
+ * when they occupy separate lines on a phone.
  */
 const STACKED_VALUE_INDENT_PX = 12;
 
@@ -472,7 +472,7 @@ const TableShell = styled.div<
   overflow: hidden;
   /* Nested containers get a *darker* tint — visual depth comes from
      the surface itself stepping down a notch for every level of
-     nesting, the same pattern the IDE uses. The container's right /
+     nesting. The container's right /
      top / bottom borders are a near-invisible neutral; the LEFT edge
      carries a 2px theme-tinted accent so every group (root *and*
      nested) reads as an indented chunk with a clear left rail. */
@@ -650,7 +650,7 @@ const ValueCell = styled.div<IStyledThemeProps & { $complex?: boolean; $stackedS
 
   /* A stacked row (a narrow record) draws its value on a line of its own under the key, at the
      left and indented under it (STACKED_VALUE_INDENT_PX), so it reads as the key's: the layout
-     a form takes on a phone (toolkit-react's FormEngine). A parsed nested record keeps its own
+     a form takes on a phone. A parsed nested record keeps its own
      inset above. */
   ${({ $stackedScalar }) =>
     $stackedScalar &&
@@ -723,8 +723,8 @@ const ArrayItem = styled.div<IStyledThemeProps>`
   align-items: start;
   gap: 8px;
   /* More left padding than the other three sides so the item index
-     and contents read as visually inset under the parent — mirrors
-     the IDE pattern of "nested = inset". */
+     and contents read as visually inset under the parent — the
+     pattern of "nested = inset". */
   padding: ${({ $size }) => PADDING_FROM_SIZE[$size]}px
     ${({ $size }) => PADDING_FROM_SIZE[$size]}px
     ${({ $size }) => PADDING_FROM_SIZE[$size]}px
@@ -869,7 +869,7 @@ const PreservedDetails = memo(
       scrollTargetRef.current = findScrollTarget(summary);
     }, []);
 
-    // the host is told once, from the click: an updater is React's to run, twice in StrictMode (qorus#646)
+    // the host is told once, from the click: an updater is React's to run, twice in StrictMode
     const toggle = useCallback(() => {
       preserveScroll();
       const next = !open;

@@ -10,8 +10,8 @@
 
 Contributions are always welcome. Before contributing please read the
 [code of conduct](CODE_OF_CONDUCT.md) &
-[search the issue tracker](https://github.com/qoretechnologies/qorus-ui/issues) your issue may have already been discussed or fixed in `master`. To contribute,
-[fork](https://help.github.com/articles/fork-a-repo/) QorusToolkit, commit your changes,
+[search the issue tracker](https://github.com/qoretechnologies/reqore/issues) your issue may have already been discussed or fixed in `master`. To contribute,
+[fork](https://help.github.com/articles/fork-a-repo/) ReQore, commit your changes,
 & [send a pull request](https://help.github.com/articles/using-pull-requests/).
 
 We put together a set of guidelines for contributing to Qore Technologies and it's packages, which are hosted in the [Qore Technologies Organization](https://github.com/qoretechnologies/reqore) on GitHub. The provided guidelines are not rules but recommendations. Use your best judgement, and feel free to propose changes to this document with a pull request.
@@ -39,7 +39,7 @@ In short, when you submit code changes, your submissions are understood to be un
 
 ## Report bugs using Github's issues
 
-We use GitHub issues to track public bugs. Report a bug by opening a new issue on <code>github.com/qoretechnologies/qorus-ui/issues</code> it's that easy!
+We use GitHub issues to track public bugs. Report a bug by opening a new issue on <code>github.com/qoretechnologies/reqore/issues</code> it's that easy!
 
 ## Write bug reports with detail, background, and sample code
 

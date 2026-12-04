@@ -1290,7 +1290,7 @@ export const ImageAsIconLinkAsHeader: Story = {
 
   args: {
     iconImage:
-      'https://avatars.githubusercontent.com/u/44835090?s=400&u=371120ce0755102d2e432f11ad9aa0378c871b45&v=4',
+      'https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png',
     iconProps: {
       size: '30px',
     },
@@ -2112,7 +2112,6 @@ export const HoverActionReachableWithoutHover: Story = {
     // rest on a hovering pointer, so the capture is a plain panel with nothing
     // to review — noise on the dashboard. The play test below is the real
     // coverage and still runs in CI; only the screenshot is skipped.
-    // (Requested by Foxhoundn on qlip build #174.)
     qlip: { skip: true },
     docs: {
       description: {
@@ -2158,7 +2157,7 @@ export const HoverActionReachableWithoutHover: Story = {
  *  title and the text under it compete for the same column. Shared by all four columns so their
  *  heights compare. */
 const PANEL_DESCRIPTION =
-  'Share this Qog with your team and publish it to the marketplace so anyone can install it.';
+  'Share this flow with your team and publish it to the marketplace so anyone can install it.';
 
 export const FitLabelComparison: Story = {
   parameters: {
@@ -2181,7 +2180,7 @@ export const FitLabelComparison: Story = {
             <div key={w} style={{ width: `${w}px` }}>
               <ReqorePanel
                 {...(variant.below ? { descriptionPosition: 'below' as const } : {})}
-                label='Publish this Qog to the Template Marketplace'
+                label='Publish this flow to the Template Marketplace'
                 description={PANEL_DESCRIPTION}
                 icon='Upload2Line'
                 collapsible
@@ -2210,7 +2209,7 @@ export const DescriptionExpandsOnClick: Story = {
   render: () => (
     <div style={{ width: '300px' }}>
       <ReqorePanel
-        label='Publish this Qog'
+        label='Publish this flow'
         description={`${PANEL_DESCRIPTION} Anyone in the organisation can then find it in the marketplace, preview the flow, and install it into their own instance with one click.`}
         icon='Upload2Line'
         collapsible

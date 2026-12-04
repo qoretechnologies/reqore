@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-ReQore is a **themeable React component library** for the Qorus platform. It provides 40+ UI components (Button, Table, Modal, Drawer, etc.) that share a unified design system with consistent theming, sizing, and effect systems.
+ReQore is a **themeable React component library**. It provides 40+ UI components (Button, Table, Modal, Drawer, etc.) that share a unified design system with consistent theming, sizing, and effect systems.
 
 **Key Facts:**
 
@@ -220,4 +220,4 @@ const StyledButton = styled.button<IReqoreButtonStyle>`
 - **Storybook:** Run `yarn storybook` for interactive component playground
 - **Docusaurus:** Run `yarn docs:dev` for user guides + API docs
 - **TypeDoc:** `yarn docs:api` generates API reference from JSDoc comments
-- **Inline:** Use JSDoc comments on public props/methods for IDE tooltips
+- **Inline:** Use JSDoc comments on public props/methods for editor tooltips

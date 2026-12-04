@@ -151,7 +151,7 @@ export const Basic: Story = {
   },
 };
 
-/** The rail the Qorus marketing site's page editor floats at the bottom of the page. */
+/** A rail that a page editor floats at the bottom of the page. */
 export const EditorBar: Story = {
   parameters: {
     docs: {
@@ -428,7 +428,7 @@ export const Working: Story = {
     <div style={{ padding: 40 }}>
       <ReqoreButtonRail aria-label='Working' data-testid='working' {...args} effect={WORKING_EFFECT as never}>
         <ReqoreButton icon='StopCircleLine' minimal effect={{ color: '#a45fae', weight: 'thick' }} description='Changing the pricing page…'>
-          Qorus is building your request
+          The assistant is building your request
         </ReqoreButton>
       </ReqoreButtonRail>
     </div>
@@ -442,7 +442,7 @@ export const Working: Story = {
     // Both glows and the rail's own lift, in one shadow.
     await expect(style.boxShadow).toMatch(/-14px 6px 34px/);
     await expect(style.boxShadow).toMatch(/14px 6px 34px/);
-    await expect(within(canvasElement).getByText('Qorus is building your request')).toBeVisible();
+    await expect(within(canvasElement).getByText('The assistant is building your request')).toBeVisible();
   },
 };
 
