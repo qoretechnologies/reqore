@@ -1,5 +1,6 @@
 import { animated, useTransition } from '@react-spring/web';
-import { SPRING_CONFIG } from '../../constants/animations';
+import { settledTransition, SPRING_CONFIG } from '../../constants/animations';
+import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
 import { SIZE_TO_PX } from '../../constants/sizes';
 import styled, { omitStyleProps } from '../../helpers/styled';
 import { IReqoreButtonProps } from '../Button';
@@ -14,6 +15,13 @@ export interface IReqoreInputClearButtonProps extends IReqoreButtonProps {
   /** What it is called, for a screen reader and a test: `Clear` unless given. */
   label?: string;
 }
+
+/** How the clear button appears and goes: out of a blur, to half strength (full under the pointer). */
+const CLEAR_BUTTON_TRANSITION = {
+  from: { opacity: 0, filter: 'blur(10px)' },
+  enter: { opacity: 0.5, filter: 'blur(0px)' },
+  leave: { opacity: 0, filter: 'blur(10px)' },
+};
 
 export const StyledInputClearButton = styled(ReqoreIcon).withConfig({
   shouldForwardProp: omitStyleProps('hasRightIcon', 'show', 'rightOffset'),
@@ -39,10 +47,10 @@ const ReqoreInputClearButton = ({
   label = 'Clear',
   ...rest
 }: IReqoreInputClearButtonProps) => {
+  // Under reduced motion the button is where it rests from its first frame, and goes at once.
+  const reducedMotion = usePrefersReducedMotion();
   const transitions = useTransition(show && enabled, {
-    from: { opacity: 0, filter: 'blur(10px)' },
-    enter: { opacity: 0.5, filter: 'blur(0px)' },
-    leave: { opacity: 0, filter: 'blur(10px)' },
+    ...settledTransition(CLEAR_BUTTON_TRANSITION, reducedMotion),
     config: SPRING_CONFIG,
   });
 
