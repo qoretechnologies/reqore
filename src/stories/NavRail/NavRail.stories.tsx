@@ -1,6 +1,6 @@
 import { StoryObj } from '@storybook/react';
 import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
-import { ReactNode, useRef } from 'react';
+import { ReactNode, useRef, useState } from 'react';
 import ReqoreNavRail, {
   IReqoreNavRailItem,
   IReqoreNavRailProps,
@@ -15,6 +15,7 @@ import {
 } from '../../index';
 import { StoryMeta } from '../utils';
 
+import { ThemedSurfaceComparison } from '../utils/themedSurface';
 const meta = {
   title: 'Navigation/Nav Rail',
   component: ReqoreNavRail,
@@ -75,8 +76,8 @@ const MANY_ITEMS: IReqoreNavRailItem[] = [
  *  against a branded surface. */
 const THEMED_ITEMS: IReqoreNavRailItem[] = [
   {
-    id: 'qonsole',
-    label: 'Qonsole',
+    id: 'console',
+    label: 'Console',
     icon: 'Chat3Line',
     effect: {
       gradient: { colors: { 0: '#7b3ff2', 50: '#b83fd6', 100: '#ff5db1' }, direction: 'to bottom right' },
@@ -136,6 +137,7 @@ const Backdrop = ({
     }}
   >
     <div
+      key={scrollId}
       ref={scrollRef}
       id={scrollId}
       style={{ position: 'absolute', inset: 0, overflow: 'auto', padding: '18px 72px' }}
@@ -214,7 +216,7 @@ const logo = (bg: string, letter: string) =>
 const IMAGE_ITEMS: IReqoreNavRailItem[] = [
   {
     id: 'qogs',
-    label: 'Qogs',
+    label: 'Flows',
     iconImage: logo('#7b3ff2', 'Q'),
     items: [
       { id: 'flows', label: 'Flows', icon: 'FlowChart' },
@@ -235,7 +237,7 @@ export const ImageMarks: Story = {
     docs: {
       description: {
         story:
-          'A mark renders an image instead of a font icon via `iconImage` (Qogs / Apps show logo images from `data:` URIs), and `props` forwards any extra `ReqoreButton` prop onto a mark — here a `badge` on Reports. Marks ARE `ReqoreButton`s, so anything the button accepts is reachable; the rail keeps its own shape, selection, tooltip and active effect.',
+          'A mark renders an image instead of a font icon via `iconImage` (the first two marks show logo images from `data:` URIs), and `props` forwards any extra `ReqoreButton` prop onto a mark — here a `badge` on Reports. Marks ARE `ReqoreButton`s, so anything the button accepts is reachable; the rail keeps its own shape, selection, tooltip and active effect.',
       },
     },
   },
@@ -370,6 +372,55 @@ export const Effects: Story = {
   },
 };
 
+/** ACTIVE GROUP — the active page's group has its own quiet surface and hairline, apart from its solid marks. */
+export const ActiveGroupApartFromItsMarks: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders two rails on a dark surface. In the first, `activeEffect` paints the active group and its marks alike. In the second, `activeGroupEffect` gives the group a faint white wash and `activeGroupRing` a light hairline, so the active page and its current section stand out as solid near-white marks with dark icons.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreUIProvider theme={{ main: '#121212' }}>
+      <div style={{ padding: 24, background: '#0e0e10', minHeight: 380, display: 'flex', gap: 48 }}>
+        {[false, true].map((apart) => (
+          <ReqoreNavRail
+            key={String(apart)}
+            items={THEMED_ITEMS}
+            defaultActiveId='autohub'
+            defaultActiveSubId='sec-health'
+            position='static'
+            intent='muted'
+            activeEffect={{
+              gradient: { colors: { 0: '#f2f2f5', 100: '#f2f2f5' }, direction: 'to bottom' },
+              color: '#141418',
+            }}
+            {...(apart
+              ? {
+                  activeGroupEffect: {
+                    gradient: {
+                      colors: { 0: '#ffffff0f', 100: '#ffffff0f' },
+                      direction: 'to bottom',
+                    },
+                  },
+                  activeGroupRing: '#ffffff29',
+                }
+              : {})}
+            data-apart={apart}
+          />
+        ))}
+      </div>
+    </ReqoreUIProvider>
+  ),
+  play: async ({ canvasElement }) => {
+    await waitFor(() =>
+      expect(canvasElement.querySelectorAll('[aria-current="page"]')).toHaveLength(2)
+    );
+  },
+};
+
 /** FLAT & RAISED — `flat` drops the border, `raised` adds the 3D inset. */
 export const FlatAndRaised: Story = {
   parameters: {
@@ -486,7 +537,7 @@ export const Collapsed: Story = {
 };
 
 /** OVERFLOW MENU — the collapsed `⋮` opens a floating menu of the hidden items.
- *  This story opens it (play) so the flyout is captured in every Qlip build. */
+ *  This story opens it (play) so the flyout is captured in every visual build. */
 export const OverflowMenu: Story = {
   args: {
     items: ITEMS,
@@ -624,6 +675,53 @@ export const Mobile: Story = {
     scroller.scrollTop = 120;
     fireEvent.scroll(scroller);
     await waitFor(() => expect(getComputedStyle(nav).opacity).toBe('1'));
+  },
+};
+
+export const SwitchScrollContainer: Story = {
+  args: Mobile.args,
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Scroll the page to reveal the navigation rail. Switching pages hides it until the new page scrolls.',
+      },
+    },
+  },
+  render: (args: IReqoreNavRailProps) => {
+    const [secondPage, setSecondPage] = useState(false);
+    const first = useRef<HTMLDivElement>(null);
+    const second = useRef<HTMLDivElement>(null);
+    const scrollRef = secondPage ? second : first;
+    return (
+      <ReqoreControlGroup vertical style={{ width: 390, maxWidth: '100%', margin: '0 auto' }}>
+        <ReqoreButton onClick={() => setSecondPage((value) => !value)}>
+          {secondPage ? 'Previous page' : 'Next page'}
+        </ReqoreButton>
+        <Backdrop
+          width={390}
+          height={560}
+          scrollRef={scrollRef}
+          scrollId={secondPage ? 'next-page' : 'first-page'}
+        >
+          <ReqoreNavRail {...args} scrollContainer={scrollRef} />
+        </Backdrop>
+      </ReqoreControlGroup>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const nav = canvas.getByRole('navigation');
+    fireEvent.scroll(canvasElement.querySelector('#first-page')!);
+    await waitFor(() => expect(getComputedStyle(nav).opacity).toBe('1'));
+    await userEvent.click(canvas.getByRole('button', { name: 'Next page' }));
+    await waitFor(() => expect(getComputedStyle(nav).opacity).toBe('0'));
+    const nextPage = canvasElement.querySelector('#next-page')!;
+    fireEvent.scroll(nextPage);
+    await waitFor(() => expect(getComputedStyle(nav).opacity).toBe('1'));
+    const frame = nextPage.getBoundingClientRect();
+    await expect(nav.getBoundingClientRect().left).toBeGreaterThanOrEqual(frame.left);
+    await expect(nav.getBoundingClientRect().right).toBeLessThanOrEqual(frame.right);
   },
 };
 
@@ -1196,5 +1294,31 @@ export const RaisedGlow: Story = {
     <Backdrop>
       <ReqoreNavRail {...args} />
     </Backdrop>
+  ),
+};
+
+export const ThemedPanelSurface: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a navigation rail on the default and on the themed surface: with `theme.panel` set the rail sits on the panel surface, edged with the hairline.',
+      },
+    },
+  },
+  render: () => (
+    <ThemedSurfaceComparison>
+      <div style={{ height: 260 }}>
+        <ReqoreNavRail
+          activeId='dashboard'
+          position='static'
+          items={[
+            { id: 'dashboard', label: 'Dashboard', icon: 'DashboardLine' },
+            { id: 'workflows', label: 'Workflows', icon: 'GitBranchLine' },
+            { id: 'services', label: 'Services', icon: 'ServerLine' },
+          ]}
+        />
+      </div>
+    </ThemedSurfaceComparison>
   ),
 };

@@ -114,6 +114,54 @@ test('maxItems caps the visible primary marks and folds the rest into the ⋮ me
   expect(screen.getByRole('button', { name: 'More items' })).toBeInTheDocument();
 });
 
+test('Changing the scroll container hides the rail until its new container scrolls', () => {
+  const first = { current: document.createElement('div') };
+  const second = { current: document.createElement('div') };
+  const rail = (scrollContainer: typeof first) => (
+    <ReqoreUIProvider>
+      <ReqoreNavRail items={ITEMS} revealOnScroll scrollContainer={scrollContainer} />
+    </ReqoreUIProvider>
+  );
+  const { rerender } = render(rail(first));
+  const nav = screen.getByRole('navigation');
+  fireEvent.scroll(first.current);
+  expect(nav).toHaveStyle({ opacity: '1' });
+  rerender(rail(second));
+  expect(nav).toHaveStyle({ opacity: '0' });
+  fireEvent.scroll(first.current);
+  expect(nav).toHaveStyle({ opacity: '0' });
+  fireEvent.scroll(second.current);
+  expect(nav).toHaveStyle({ opacity: '1' });
+});
+
+test('An open overflow menu keeps the rail shown until its own trigger is removed', () => {
+  const manySections = Array.from({ length: 10 }, (_, i) => ({ id: String(i), label: String(i) }));
+  const items = [{ ...ITEMS[0], items: manySections }, ...ITEMS.slice(1)];
+  const rail = (maxHeight?: number, maxItems?: number) => (
+    <ReqoreUIProvider>
+      <ReqoreNavRail
+        items={items}
+        defaultActiveId='dashboard'
+        maxHeight={maxHeight}
+        maxItems={maxItems}
+        idleReveal
+        idleOpacity={0.25}
+      />
+    </ReqoreUIProvider>
+  );
+  const { rerender } = render(rail(180, 1));
+  const nav = screen.getByRole('navigation');
+  fireEvent.click(screen.getByRole('button', { name: 'More items' }));
+  expect(nav).toHaveStyle({ opacity: '1' });
+  // Only the closed sections menu disappears as the height budget grows.
+  rerender(rail(2000, 1));
+  expect(screen.queryByRole('button', { name: 'More sections' })).not.toBeInTheDocument();
+  expect(nav).toHaveStyle({ opacity: '1' });
+  // All destinations now fit, so the open menu disappears as well.
+  rerender(rail(2000));
+  expect(nav).toHaveStyle({ opacity: '0.25' });
+});
+
 test('maxItems keeps the active mark visible by windowing around it', () => {
   // Active 'settings' (index 2) is outside the first two — the window slides so
   // it stays visible and an earlier mark folds away instead.
@@ -556,7 +604,7 @@ test('The ⋮ trigger is a direct child of its column, not boxed in a popover wr
   // popover is told the trigger is a Reqore component it wraps it in a span
   // with overflow:hidden — which becomes the flex child in the trigger's place,
   // so a labelled (fluid) trigger has nothing to stretch inside and the mark's
-  // raised shadow is clipped. Qlip build #253 caught the first.
+  // raised shadow is clipped. A visual review caught the first.
   const { unmount } = renderRail(
     <ReqoreNavRail items={ITEMS} defaultActiveId='dashboard' maxItems={2} showLabels />
   );
@@ -641,4 +689,51 @@ test('The nav carries class hooks for the labelled and expanded states', () => {
 
   fireEvent.click(screen.getByRole('button', { name: 'Show all items' }));
   expect(nav()).toHaveClass('reqore-nav-rail-expanded');
+});
+
+test('The active group takes its own surface and hairline, apart from its active marks', () => {
+  const groupStyle = (props: Partial<React.ComponentProps<typeof ReqoreNavRail>>) => {
+    const { unmount } = renderRail(
+      <ReqoreNavRail
+        items={ITEMS}
+        defaultActiveId='dashboard'
+        activeEffect={{ gradient: { colors: { 0: '#ffffff', 100: '#ffffff' }, direction: 'to bottom' } }}
+        {...props}
+      />
+    );
+    const group = screen.getByRole('group', { name: 'Dashboard sections' });
+    const style = getComputedStyle(group);
+    const read = { background: style.background + style.backgroundImage, shadow: style.boxShadow };
+    unmount();
+    return read;
+  };
+
+  const shared = groupStyle({});
+  const own = groupStyle({
+    activeGroupEffect: { gradient: { colors: { 0: '#1f1f24', 100: '#1f1f24' }, direction: 'to bottom' } },
+    activeGroupRing: '#5a5a66',
+  });
+  // the group's own surface, not the marks' white
+  expect(own.background).not.toBe(shared.background);
+  // its own hairline, not the intent's tint
+  expect(own.shadow).not.toBe(shared.shadow);
+});
+
+test('An active mark painted by activeEffect takes that paint, not the intent fill', () => {
+  const markStyle = (props: Partial<React.ComponentProps<typeof ReqoreNavRail>>) => {
+    const { unmount } = renderRail(
+      <ReqoreNavRail items={ITEMS} defaultActiveId='dashboard' intent='muted' {...props} />
+    );
+    const mark = document.querySelector('[aria-current="page"]') as HTMLElement;
+    const style = getComputedStyle(mark);
+    const read = style.background + style.backgroundImage + style.backgroundColor;
+    unmount();
+    return read;
+  };
+
+  const intentOnly = markStyle({});
+  const painted = markStyle({
+    activeEffect: { gradient: { colors: { 0: '#ececf0', 100: '#ececf0' }, direction: 'to bottom' } },
+  });
+  expect(painted).not.toBe(intentOnly);
 });

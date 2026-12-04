@@ -19,7 +19,12 @@ import {
   TSizes,
 } from '../../constants/sizes';
 import { IReqoreTheme, TReqoreIntent } from '../../constants/theme';
-import { changeLightness, getColorFromMaybeString, getMainBackgroundColor } from '../../helpers/colors';
+import {
+  changeLightness,
+  getColorFromMaybeString,
+  getMainBackgroundColor,
+  getThemePanelSurface,
+} from '../../helpers/colors';
 import { createHoverGate, watchHoverGate } from '../../helpers/hoveringPointer';
 import { scheduleOnTimer } from '../../helpers/schedule';
 import styled, { omitStyleProps } from '../../helpers/styled';
@@ -42,12 +47,13 @@ import {
 import { IReqoreIconName } from '../../types/icons';
 import ReqoreButton, { IReqoreButtonProps } from '../Button';
 import ReqoreControlGroup from '../ControlGroup';
-import { IReqoreEffect, StyledEffect, TReqoreHexColor, withGlow } from '../Effect';
+import { IReqoreEffect, StyledEffect, TReqoreEffectColor, TReqoreHexColor, withGlow } from '../Effect';
 import ReqoreMenu from '../Menu';
 import ReqoreMenuItem, { TReqoreMenuItemEventHandler } from '../Menu/item';
 import { ReqorePopover } from '../Popover';
 import { ReqoreVerticalSpacer } from '../Spacer';
 import ReqoreThemeProvider from '../../containers/ThemeProvider';
+import { smoothScrollBehavior } from '../../hooks/usePrefersReducedMotion';
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
@@ -231,6 +237,11 @@ export interface IReqoreNavRailProps
    *  (e.g. a coordinated gradient to pair with the rail's own `effect`). Falls
    *  back to the intent tint when omitted. */
   activeEffect?: IReqoreEffect;
+  /** The active page's group container's own surface, when it should differ from its active marks (a quiet
+   *  wash around a solid selected mark). Falls back to `activeEffect`. */
+  activeGroupEffect?: IReqoreEffect;
+  /** The hairline around the active page's group container. Falls back to the active intent's tint. */
+  activeGroupRing?: TReqoreEffectColor;
   /** Rendered above the items (e.g. an open-sidebar control or a logo). A
    *  function receives the rail's slot state — `labelled`, `expanded`, `size` —
    *  so the control can match the marks (their size; a labelled pill while the
@@ -317,14 +328,23 @@ const NavRailSurface = styled(StyledEffect)<ISurfaceStyle>`
   interpolate-size: allow-keywords;
   transition: width 0.2s ease-out;
 
+  /* With theme.panel named, the rail is one more panel-like surface: the panel surface and
+     its hairline. Otherwise it is derived from main as before. */
   background-color: ${({ theme, $transparent, $opacity, $bgLightness }) =>
     $transparent
       ? 'transparent'
-      : rgba(changeLightness(getMainBackgroundColor(theme), $bgLightness), $opacity)};
+      : rgba(
+          getThemePanelSurface(theme)?.main ??
+            changeLightness(getMainBackgroundColor(theme), $bgLightness),
+          $opacity
+        )};
   border: ${({ $flat, theme, $borderLightness }) =>
     $flat
       ? 'none'
-      : `1px solid ${rgba(changeLightness(getMainBackgroundColor(theme), $borderLightness), 0.7)}`};
+      : `1px solid ${
+          getThemePanelSurface(theme)?.border ??
+          rgba(changeLightness(getMainBackgroundColor(theme), $borderLightness), 0.7)
+        }`};
   ${({ $blur, $opacity }) =>
     $blur && $opacity < 1 &&
     css`
@@ -873,6 +893,8 @@ export const ReqoreNavRail = memo(
     intent,
     effect,
     activeEffect,
+    activeGroupEffect,
+    activeGroupRing,
     flat = false,
     minimal,
     transparent,
@@ -904,6 +926,9 @@ export const ReqoreNavRail = memo(
     const subSize = getOneLessSize(size);
     const tipSide: 'left' | 'right' = position === 'right' ? 'left' : 'right';
     const activeIntent: TReqoreIntent = intent ?? 'info';
+    // An active mark painted by `activeEffect`'s own gradient takes no fill intent: a fill intent drops the effect's
+    // gradient, so the mark drew the intent's colour instead of the paint it was given. Its own `intent` still wins.
+    const activeMarkIntent: TReqoreIntent | undefined = activeEffect?.gradient ? undefined : activeIntent;
     const isTransparent = !!(transparent || minimal);
     const isFlat = !!(flat || minimal);
 
@@ -943,14 +968,12 @@ export const ReqoreNavRail = memo(
 
     const [hovered, setHovered] = useState(false);
     const [scrolling, setScrolling] = useState(false);
-    const [openMenus, setOpenMenus] = useState(0);
-    const onMenuToggle = useCallback(
-      (open: boolean) => setOpenMenus((c) => Math.max(0, c + (open ? 1 : -1))),
-      []
-    );
+    const [itemsMenuOpen, setItemsMenuOpen] = useState(false);
+    const [sectionsMenuOpen, setSectionsMenuOpen] = useState(false);
+    const menuOpen = itemsMenuOpen || sectionsMenuOpen;
     // Read by the native pointer handlers below, which are bound once.
     const hoveredRef = useRef(false);
-    const openMenusRef = useRef(0);
+    const menuOpenRef = useRef(false);
 
     const railRef = useRef<HTMLDivElement>(null);
     const budgetOn = !!floating || typeof maxHeight === 'number';
@@ -989,8 +1012,8 @@ export const ReqoreNavRail = memo(
         if (idleReveal) setHovered(false);
         // While a flyout opened from the rail is up the pointer is in the menu,
         // and narrowing the rail would move the menu's anchor: keep the labels
-        // until the menu closes (see the effect on `openMenus`).
-        if (hoverLabels && openMenusRef.current === 0) setDwellLabels(false);
+        // until the menu closes (see the effect on `menuOpen`).
+        if (hoverLabels && !menuOpenRef.current) setDwellLabels(false);
       };
       el.addEventListener('mouseenter', enter);
       el.addEventListener('mouseleave', leave);
@@ -1005,9 +1028,9 @@ export const ReqoreNavRail = memo(
     // The last menu closing with the pointer already gone is the deferred
     // "leave" from above.
     useEffect(() => {
-      openMenusRef.current = openMenus;
-      if (openMenus === 0 && !hoveredRef.current) setDwellLabels(false);
-    }, [openMenus]);
+      menuOpenRef.current = menuOpen;
+      if (!menuOpen && !hoveredRef.current) setDwellLabels(false);
+    }, [menuOpen]);
 
     // Budget marks to the height; sections get ~40% (min 2), pages the rest.
     const markH = SIZE_TO_PX[size] + GAP_FROM_SIZE[size];
@@ -1068,7 +1091,7 @@ export const ReqoreNavRail = memo(
         if (sub.scrollTargetId) {
           document
             .getElementById(sub.scrollTargetId)
-            ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            ?.scrollIntoView({ behavior: smoothScrollBehavior(), block: 'start' });
         }
         if (activeSubId === undefined) setInternalSubId(sub.id);
         sub.onClick?.();
@@ -1137,6 +1160,7 @@ export const ReqoreNavRail = memo(
       return () => {
         target.removeEventListener('scroll', onScroll);
         clearTimeout(timer);
+        setScrolling(false);
       };
     }, [revealOnScroll, scrollContainer, scrollHideDelay]);
 
@@ -1155,9 +1179,9 @@ export const ReqoreNavRail = memo(
 
     const revealMode = !!idleReveal || !!revealOnScroll;
     const shown = revealOnScroll
-      ? scrolling || openMenus > 0
+      ? scrolling || menuOpen
       : idleReveal
-        ? hovered || openMenus > 0
+        ? hovered || menuOpen
         : true;
     const restOpacity = revealOnScroll ? 0 : idleOpacity;
 
@@ -1205,7 +1229,7 @@ export const ReqoreNavRail = memo(
           // A per-item effect (a "special" mark) wins and always paints; else the
           // active mark takes the shared activeEffect, inactive marks none.
           effect={item.effect ?? (active ? activeEffect : undefined)}
-          intent={active ? item.intent ?? activeIntent : item.intent}
+          intent={active ? item.intent ?? activeMarkIntent : item.intent}
           className='reqore-nav-rail-item'
           ariaCurrent={active ? 'page' : undefined}
           tipSide={tipSide}
@@ -1251,7 +1275,7 @@ export const ReqoreNavRail = memo(
           active={active}
           labelled={labelled}
           effect={active ? activeEffect : undefined}
-          intent={active ? sub.intent ?? activeIntent : sub.intent}
+          intent={active ? sub.intent ?? activeMarkIntent : sub.intent}
           className='reqore-nav-rail-subitem'
           ariaCurrent={active ? 'location' : undefined}
           tipSide={tipSide}
@@ -1274,7 +1298,7 @@ export const ReqoreNavRail = memo(
       return (
         <ActiveGroupSurface
           as='div'
-          effect={activeEffect as IReqoreEffect}
+          effect={(activeGroupEffect ?? activeEffect) as IReqoreEffect}
           key={item.id}
           role='group'
           aria-label={`${item.label} ${activeGroupAriaLabelSuffix}`}
@@ -1284,8 +1308,10 @@ export const ReqoreNavRail = memo(
           $padBottom={2}
           $radiusTop={pill ? Math.round(SIZE_TO_PX[size] / 2) : radius}
           $radiusBottom={pill ? Math.round(SIZE_TO_PX[subSize] / 2) : radius}
-          $ring={rgba(groupColor, 0.42)}
-          $tint={activeEffect?.gradient ? undefined : rgba(groupColor, 0.16)}
+          $ring={
+            activeGroupRing ? getColorFromMaybeString(theme, activeGroupRing) : rgba(groupColor, 0.42)
+          }
+          $tint={(activeGroupEffect ?? activeEffect)?.gradient ? undefined : rgba(groupColor, 0.16)}
           $labelled={labelled}
         >
           {renderItem(item)}
@@ -1310,7 +1336,7 @@ export const ReqoreNavRail = memo(
               tooltipSuffix={overflowTooltipSuffix}
               labelled={labelled}
               onSelect={onSubSelect}
-              onOpenChange={onMenuToggle}
+              onOpenChange={setSectionsMenuOpen}
             />
           ) : null}
         </ActiveGroupSurface>
@@ -1392,7 +1418,7 @@ export const ReqoreNavRail = memo(
                       tooltipSuffix={overflowTooltipSuffix}
                       labelled={labelled}
                       onSelect={onItemSelect}
-                      onOpenChange={onMenuToggle}
+                      onOpenChange={setItemsMenuOpen}
                     />
                   ) : null}
                 </ReqoreControlGroup>

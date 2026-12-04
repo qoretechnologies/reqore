@@ -1,9 +1,10 @@
 import { StoryFn, StoryObj } from '@storybook/react';
-import { useState } from 'react';
-import { expect, userEvent, waitFor } from 'storybook/test';
+import { useRef, useState } from 'react';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { IReqoreFadeScrollerProps } from '../../components/FadeScroller';
 import { DEFAULT_INTENTS, TReqoreIntent } from '../../constants/theme';
 import {
+  ReqoreButton,
   ReqoreControlGroup,
   ReqoreFadeScroller,
   ReqoreP,
@@ -178,6 +179,48 @@ export const Default: Story = {
     await expect(scroller!.scrollWidth).toBeGreaterThan(scroller!.clientWidth);
     // and it is one line, not a wrapped block
     await expect(getComputedStyle(scroller!).flexWrap).toBe('nowrap');
+  },
+};
+
+const ScrollToLastCard = (props: IReqoreFadeScrollerProps) => {
+  const viewport = useRef<HTMLDivElement>(null);
+  return (
+    <NarrowWrapper>
+      <ReqoreControlGroup vertical>
+        <ReqoreFadeScroller {...props} contentRef={viewport}>
+          <KpiCards />
+        </ReqoreFadeScroller>
+        <ReqoreButton
+          onClick={() => viewport.current?.scrollTo({ left: viewport.current.scrollWidth })}
+        >
+          Show last card
+        </ReqoreButton>
+      </ReqoreControlGroup>
+    </NarrowWrapper>
+  );
+};
+
+export const WithContentRef: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'The Show last card button scrolls the row through its contentRef. The final card comes fully into view.',
+      },
+    },
+  },
+  render: (args) => <ScrollToLastCard {...args} data-testid='card-rail' />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const rail = canvas.getByTestId('card-rail');
+    const last = canvas.getByText('In flight');
+    expect(last.getBoundingClientRect().right).toBeGreaterThan(rail.getBoundingClientRect().right);
+    await userEvent.click(canvas.getByRole('button', { name: 'Show last card' }));
+    await waitFor(() =>
+      expect(last.getBoundingClientRect().right).toBeLessThanOrEqual(
+        rail.getBoundingClientRect().right
+      )
+    );
   },
 };
 
@@ -427,7 +470,7 @@ export const CustomTheme: Story = {
 /** Every component takes a tooltip. */
 export const Tooltip: Story = {
   parameters: {
-    // Tooltip only becomes visible on hover — the static Qlip capture would
+    // Tooltip only becomes visible on hover — the static snapshot would
     // just re-photograph the Default story's overflowing row, so opt this
     // story out of visual regression.
     qlip: { skip: true },

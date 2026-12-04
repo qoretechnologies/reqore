@@ -32,6 +32,8 @@ export interface IReqoreFadeScrollerProps
     IWithReqoreTooltip {
   /** The row's contents. Laid out horizontally and never wrapped. */
   children: ReactNode;
+  /** Ref to the element that scrolls. Use it to read the visible width or set scrollLeft. */
+  contentRef?: React.Ref<HTMLDivElement>;
   /**
    * Gap between children, on the standard size scale.
    * @default normal
@@ -332,6 +334,7 @@ export const ReqoreFadeScroller = memo(
     (
       {
         children,
+        contentRef,
         gapSize = 'normal',
         verticalAlign = 'center',
         rigid = true,
@@ -352,7 +355,8 @@ export const ReqoreFadeScroller = memo(
       ref
     ) => {
       const theme = useReqoreTheme('main', customTheme, intent, undefined, inheritCustomTheme);
-      const scrollRef = useRef<HTMLDivElement>(null);
+      const { targetRef: scrollRef, setRef: setScrollRef } =
+        useCombinedRefs<HTMLDivElement>(contentRef);
       const trackRef = useRef<HTMLDivElement>(null);
       const groupRef = useRef<HTMLDivElement>(null);
       const { targetRef, setRef } = useCombinedRefs<HTMLDivElement>(ref);
@@ -507,7 +511,7 @@ export const ReqoreFadeScroller = memo(
         >
           <StyledFadeScrollerContent
             {...dragHandlers}
-            ref={scrollRef}
+            ref={setScrollRef}
             className='reqore-fade-scroller-content'
             $gap={GAP_FROM_SIZE[gapSize]}
             $verticalAlign={verticalAlign}

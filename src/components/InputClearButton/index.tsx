@@ -1,8 +1,9 @@
 import { animated, useTransition } from '@react-spring/web';
+import { memo } from 'react';
 import { settledTransition, SPRING_CONFIG } from '../../constants/animations';
-import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
 import { SIZE_TO_PX } from '../../constants/sizes';
 import styled, { omitStyleProps } from '../../helpers/styled';
+import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
 import { IReqoreButtonProps } from '../Button';
 import ReqoreIcon from '../Icon';
 
@@ -75,4 +76,4 @@ const ReqoreInputClearButton = ({
   );
 };
 
-export default ReqoreInputClearButton;
+export default memo(ReqoreInputClearButton);

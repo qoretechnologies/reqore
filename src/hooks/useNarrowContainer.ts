@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { readContentBox } from './useMeasuredSize';
 
 /**
  * Default width below which a row's actions wrap under its label.
@@ -49,7 +50,7 @@ export const useNarrowContainer = <T extends HTMLElement = HTMLDivElement>(
   const [isNarrow, setIsNarrow] = useState(false);
   /* Whether the container is a phone's width or narrower (NARROW_CONTAINER_BREAKPOINT_PX, Reqore's phone
      breakpoint), whatever `breakpoint` is: where a lone or stacked control spans its row, on a phone or in a
-     container as narrow as one on any screen (qorus#646, David and Foxhoundn: Fitts's law). */
+     container as narrow as one on any screen (Fitts's law). */
   const [isPhoneWidth, setIsPhoneWidth] = useState(false);
   const read = (width: number) => {
     setIsNarrow(width > 0 && width <= breakpoint);
@@ -64,13 +65,7 @@ export const useNarrowContainer = <T extends HTMLElement = HTMLDivElement>(
     }
 
     // The content box, as the observer reports it: the client width less the padding.
-    const style = getComputedStyle(node);
-    const width =
-      node.clientWidth -
-      (parseFloat(style.paddingLeft) || 0) -
-      (parseFloat(style.paddingRight) || 0);
-
-    read(width);
+    read(readContentBox(node).width);
   }, [breakpoint]);
 
   useEffect(() => {

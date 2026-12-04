@@ -149,6 +149,41 @@ export const StyledPopover = styled.span`
  */
 export const DEFERRED_CLOSE_DELAY = 50;
 
+/* Each open popover's surface, with the trigger it was opened from. A popover opened from inside
+   another (a dropdown in a click-to-close panel) draws its surface in a portal of its own, outside
+   the panel's, so a click on one of its rows reached the panel's document click as a click outside
+   it, and the panel closed under the row it had just opened. */
+const POPPER_TRIGGERS = new WeakMap<Element, Element>();
+
+/**
+ * Whether `target` is inside `popper`, or inside a popover opened from inside it, at any depth: from
+ * the surface `target` is on, to the trigger that opened it, until one is inside `popper`.
+ */
+export const isInsidePopover = (
+  popper: Element | null | undefined,
+  target: EventTarget | null
+): boolean => {
+  if (!popper || !(target instanceof Node)) {
+    return false;
+  }
+  let node: Node | null = target;
+  const seen = new Set<Node>();
+  while (node && !seen.has(node)) {
+    seen.add(node);
+    if (popper.contains(node)) {
+      return true;
+    }
+    let element: Element | null = node instanceof Element ? node : node.parentElement;
+    let trigger: Element | undefined;
+    while (element && !trigger) {
+      trigger = POPPER_TRIGGERS.get(element);
+      element = element.parentElement;
+    }
+    node = trigger ?? null;
+  }
+  return false;
+};
+
 const startEvents = {
   hover: 'mouseenter',
   hoverStay: 'mouseenter',
@@ -464,8 +499,8 @@ export const ReqorePopover = memo(
            pointer being elsewhere is not news about it, and closing on that
            reading takes it down on the first mouse movement anywhere on the
            page. Three of reqore's own stories lost their auto-opened popovers
-           to exactly that, and two live surfaces do the same thing: the Qorus
-           IDE's FSM error tooltip, and reqraft's LSP hover documentation, whose
+           to exactly that, and two live surfaces do the same thing: a state
+           machine editor's error tooltip, and reqraft's LSP hover documentation, whose
            anchor is a 1x1 `pointer-events: none` span and therefore a trigger
            the pointer can never be on.
 
@@ -558,8 +593,8 @@ export const ReqorePopover = memo(
 
       const handleClick = useCallback(
         (event: MouseEvent) => {
-          const clickedInsidePopover =
-            popperRef?.current && popperRef.current.contains(event.target);
+          // a popover opened from inside this one (a dropdown in it) is inside it too
+          const clickedInsidePopover = isInsidePopover(popperRef?.current, event.target);
           const clickedInsideTarget = componentRef?.contains(event.target as Node);
 
           // Special handling for hover handler with keepOpenOnHover
@@ -683,8 +718,14 @@ export const ReqorePopover = memo(
         onToggleChange?.(false);
       });
 
+      const triggerRef = useRef<Element | null>(null);
+      triggerRef.current = componentRef;
       const handlePopperUpdate = useCallback((internalPopperRef) => {
         popperRef.current = internalPopperRef.current;
+        // the surface remembers its trigger, so a popover this one is opened inside knows it is its own
+        if (internalPopperRef.current && triggerRef.current) {
+          POPPER_TRIGGERS.set(internalPopperRef.current, triggerRef.current);
+        }
       }, []);
 
       const handleTargetMouseEnter = useCallback(
@@ -756,6 +797,14 @@ export const ReqorePopover = memo(
         attemptClose();
       }, [attemptClose]);
 
+      // Rebinding listeners for new content or callbacks keeps a pending hover on the same
+      // trigger. Cancel it when its trigger, interaction mode or content availability changes.
+      const hasContent = !!content;
+      useEffect(
+        () => cancelTimeout,
+        [componentRef, handler, keepOpenOnHover, hasContent, cancelTimeout]
+      );
+
       useEffect(() => {
         let stopHoverGate: (() => void) | undefined;
         const bindsStart = !keepOpenOnHover || !startsOnHover;
@@ -807,8 +856,6 @@ export const ReqorePopover = memo(
         }
 
         return () => {
-          cancelTimeout();
-
           document.removeEventListener('click', handleClick, true);
           document.removeEventListener('keydown', handleKeyDown, true);
 

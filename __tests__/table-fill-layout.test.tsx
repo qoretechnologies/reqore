@@ -4,30 +4,17 @@ import tableData from '../src/mock/tableData';
 
 const measuredElements: Element[] = [];
 
-vi.mock('react-use', async (importOriginal) => {
-  const original = await importOriginal<typeof import('react-use')>();
-
-  return {
-    ...original,
-    useMeasure: () => [
-      (element: Element | null) => {
-        if (element) {
-          measuredElements.push(element);
-        }
-      },
-      {
-        x: 0,
-        y: 0,
-        width: 800,
-        height: 400,
-        top: 0,
-        left: 0,
-        bottom: 400,
-        right: 800,
-      },
-    ],
-  };
-});
+// The table measures its wrapper with `useMeasuredSize`: record what it measures, 800×400.
+vi.mock('../src/hooks/useMeasuredSize', () => ({
+  useMeasuredSize: () => [
+    (element: Element | null) => {
+      if (element) {
+        measuredElements.push(element);
+      }
+    },
+    { width: 800, height: 400 },
+  ],
+}));
 
 beforeEach(() => {
   measuredElements.length = 0;
