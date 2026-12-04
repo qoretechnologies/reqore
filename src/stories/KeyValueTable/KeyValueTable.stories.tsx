@@ -246,7 +246,7 @@ export const DefaultFilter: Story = {
   },
   args: {
     filterable: true,
-    filter: 'Mach',
+    filter: 'Exam',
   },
 };
 
