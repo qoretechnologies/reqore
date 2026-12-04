@@ -1264,6 +1264,59 @@ export const Exportable: Story = {
   },
 };
 
+export const SelectAllSelectsThePage: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story: 'Selects the ten rows on the first page. The selection summary offers a separate action to select all thirty rows.',
+      },
+    },
+  },
+  args: {
+    columns: [
+      { dataId: 'name', header: { label: 'Name' }, grow: 1 },
+      { dataId: 'group', header: { label: 'Group' }, grow: 1 },
+    ],
+    data: Array.from({ length: 30 }, (_, i) => ({
+      _selectId: i + 1,
+      name: `Item ${i + 1}`,
+      group: i % 2 ? 'Inventory' : 'Purchasing',
+    })),
+    selectable: true,
+    paging: { itemsPerPage: 10, showPagesAs: 'buttons' },
+    onSelectedChange: fn(),
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() => expect(canvasElement.querySelectorAll('.reqore-table-row')).toHaveLength(10));
+    await userEvent.click(canvasElement.querySelector('.reqore-table-header-cell')!);
+    await expect(await canvas.findByText('All 10 on this page are selected.')).toBeVisible();
+    await expect(canvas.getByRole('button', { name: 'Select all 30' })).toBeVisible();
+    await expect(args.onSelectedChange).toHaveBeenLastCalledWith([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  },
+};
+
+export const SelectAllAcrossPages: Story = {
+  ...SelectAllSelectsThePage,
+  parameters: {
+    docs: {
+      description: {
+        story: 'Selects every row across three pages using the explicit action. The summary confirms that all thirty are selected and offers to clear the selection.',
+      },
+    },
+  },
+  play: async (context) => {
+    await SelectAllSelectsThePage.play!(context);
+    const canvas = within(context.canvasElement);
+    await userEvent.click(canvas.getByRole('button', { name: 'Select all 30' }));
+    await expect(await canvas.findByText('All 30 are selected.')).toBeVisible();
+    await expect(canvas.getByRole('button', { name: 'Clear selection' })).toBeVisible();
+    await expect(context.args.onSelectedChange).toHaveBeenLastCalledWith(
+      Array.from({ length: 30 }, (_, i) => i + 1)
+    );
+  },
+};
+
 export const FillParent: Story = {
   parameters: {
     docs: {

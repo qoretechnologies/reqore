@@ -1,4 +1,4 @@
-import { fireEvent, render } from '@testing-library/react';
+import { fireEvent, render, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { act } from 'react-dom/test-utils';
 import { ReqoreLayoutContent, ReqoreTable, ReqoreUIProvider } from '../src';
@@ -1677,4 +1677,93 @@ test('<Table /> keeps a sort in charge without the opt-in', () => {
   settleFilter();
 
   expect(renderedNames()[0]).toBe('Untelegrammed');
+});
+
+// Bulk selection is scoped to the visible page until the user explicitly selects all filtered rows.
+describe('<Table /> select-all with paging', () => {
+  const renderPaged = (selected: number[] | undefined, fn: (ids: unknown[]) => void, props: Partial<IReqoreTableProps> = {}) =>
+    render(
+      <ReqoreUIProvider>
+        <ReqoreLayoutContent>
+          <ReqoreTable
+            columns={selectionColumns}
+            data={selectionRows(6)}
+            selectable
+            selected={selected}
+            onSelectedChange={fn}
+            paging={{ itemsPerPage: 2, showPagesAs: 'buttons' }}
+            {...props}
+          />
+        </ReqoreLayoutContent>
+      </ReqoreUIProvider>
+    );
+  const headerToggle = () => document.querySelectorAll('.reqore-table-header-cell')[0]!;
+
+  test('selects the rows of the page on screen, not every page', async () => {
+    const fn = vi.fn();
+    renderPaged(undefined, fn);
+    // the page is known once it has been drawn
+    await waitFor(() => expect(document.querySelectorAll('.reqore-table-row').length).toBe(2));
+    fireEvent.click(headerToggle());
+    await waitFor(() => expect(fn).toHaveBeenLastCalledWith([1, 2]));
+  });
+
+  test("keeps what is selected on other pages, and deselects only the page's rows", async () => {
+    const fn = vi.fn();
+    const { unmount } = renderPaged([5], fn);
+    await waitFor(() => expect(document.querySelectorAll('.reqore-table-row').length).toBe(2));
+    fireEvent.click(headerToggle());
+    await waitFor(() => expect(fn).toHaveBeenLastCalledWith([5, 1, 2]));
+    unmount();
+
+    // the page's rows all selected: the header deselects them, and only them
+    fn.mockClear();
+    renderPaged([5, 1, 2], fn);
+    await waitFor(() => expect(document.querySelectorAll('.reqore-table-row').length).toBe(2));
+    fireEvent.click(headerToggle());
+    await waitFor(() => expect(fn).toHaveBeenLastCalledWith([5]));
+  });
+
+  test('offers an explicit action for the filtered selectable rows and clears the selection', async () => {
+    const fn = vi.fn();
+    const view = renderPaged(undefined, fn, {
+      filter: 'match',
+      data: [
+        { _selectId: 0, name: 'match one' },
+        { _selectId: 1, name: 'match two' },
+        { _selectId: 2, name: 'match three' },
+        { _selectId: 3, name: 'unrelated' },
+        { _selectId: 4, name: 'match disabled', _disabled: true },
+        { name: 'match without identity' },
+      ],
+    });
+    expect(view.queryByRole('button', { name: 'Select all 3' })).toBeNull();
+    fireEvent.click(headerToggle());
+    expect(await view.findByText('All 2 on this page are selected.')).toBeTruthy();
+    expect(fn).toHaveBeenLastCalledWith([0, 1]);
+    fireEvent.click(view.getByRole('button', { name: 'Select all 3' }));
+    expect(await view.findByText('All 3 are selected.')).toBeTruthy();
+    expect(fn).toHaveBeenLastCalledWith([0, 1, 2]);
+    fireEvent.click(view.getByRole('button', { name: 'Clear selection' }));
+    expect(fn).toHaveBeenLastCalledWith([]);
+    expect(view.queryByText('All 3 are selected.')).toBeNull();
+  });
+
+  test('can restrict selection to pages and does not offer a redundant action on a single page', () => {
+    const pageOnly = renderPaged([1, 2], vi.fn(), { selectAllAcrossPages: false });
+    expect(pageOnly.getByText('All 2 on this page are selected.')).toBeTruthy();
+    expect(pageOnly.queryByRole('button', { name: 'Select all 6' })).toBeNull();
+    pageOnly.unmount();
+    const single = renderPaged([1, 2], vi.fn(), { data: selectionRows(2) });
+    expect(single.queryByRole('button', { name: 'Select all 2' })).toBeNull();
+    expect(single.queryByRole('button', { name: 'Clear selection' })).toBeNull();
+  });
+
+  test('reverses the selection of the page only, with the meta key held', async () => {
+    const fn = vi.fn();
+    renderPaged([1, 6], fn);
+    await waitFor(() => expect(document.querySelectorAll('.reqore-table-row').length).toBe(2));
+    fireEvent.click(headerToggle(), { metaKey: true });
+    await waitFor(() => expect(fn).toHaveBeenLastCalledWith([6, 2]));
+  });
 });

@@ -312,8 +312,8 @@ const ReqoreTableRow = memo(
     index,
   }: IReqoreTableRowProps) => {
     const isSelected =
-      data[index]._selectId &&
-      selected.find((selectId) => selectId.toString() === data[index]._selectId.toString());
+      data[index]._selectId != null &&
+      selected.some((selectId) => selectId.toString() === data[index]._selectId.toString());
     // Consumer-supplied per-row attributes. Merge className / style so
     // Reqore's baseline "reqore-table-row" class + the react-window
     // absolute-position style survive; `interactive` is Reqore's own and is
@@ -630,7 +630,7 @@ const ReqoreTableRow = memo(
                     } else if (onRowClick) {
                       e.stopPropagation();
                       onRowClick(data[index]);
-                    } else if (selectable && data[index]._selectId) {
+                    } else if (selectable && data[index]._selectId != null) {
                       // Otherwise select the row if selectable
                       onSelectClick(data[index]._selectId!);
                     }
