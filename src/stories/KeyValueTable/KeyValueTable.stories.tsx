@@ -1,5 +1,5 @@
 import { StoryObj } from '@storybook/react';
-import { fireEvent, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 import { noop } from 'lodash';
 import ReqoreIcon from '../../components/Icon';
 import { IReqoreKeyValueTableProps, ReqoreKeyValueTable } from '../../components/KeyValueTable';
@@ -240,13 +240,25 @@ export const DefaultFilter: Story = {
     docs: {
       description: {
         story:
-          'Renders KeyValueTable with a default filter applied.',
+          'Opens with “example” in the filter and shows the matching email, website, and company.',
       },
     },
   },
   args: {
     filterable: true,
-    filter: 'Mach',
+    filter: 'example',
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => {
+      const rows = canvasElement.querySelectorAll('.reqore-table-row');
+      expect(rows).toHaveLength(3);
+      const values = Array.from(rows, (row) => row.textContent);
+      expect(values).toEqual(expect.arrayContaining([
+        expect.stringContaining('alex@example.com'),
+        expect.stringContaining('https://example.com'),
+        expect.stringContaining('Example Studio'),
+      ]));
+    });
   },
 };
 
