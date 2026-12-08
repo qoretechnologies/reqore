@@ -521,7 +521,7 @@ export const WithChildItems: Story = {
         description: 'I have children',
         leftIconProps: {
           image:
-            'https://avatars.githubusercontent.com/u/44835090?s=400&u=371120ce0755102d2e432f11ad9aa0378c871b45&v=4',
+            'https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png',
         },
         rightIcon: 'MenuLine',
         rightIconColor: 'info:lighten:2',
@@ -823,7 +823,7 @@ export const ItemIsAutomaticallySelected: Story = {
         description: 'I have children',
         leftIconProps: {
           image:
-            'https://avatars.githubusercontent.com/u/44835090?s=400&u=371120ce0755102d2e432f11ad9aa0378c871b45&v=4',
+            'https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png',
         },
         rightIcon: 'MenuLine',
         rightIconColor: 'info:lighten:2',
@@ -892,7 +892,7 @@ export const ItemIsNotAutomaticallySelectedWhenDisabled: Story = {
         disabled: true,
         leftIconProps: {
           image:
-            'https://avatars.githubusercontent.com/u/44835090?s=400&u=371120ce0755102d2e432f11ad9aa0378c871b45&v=4',
+            'https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png',
         },
         rightIcon: 'MenuLine',
         rightIconColor: 'info:lighten:2',
@@ -956,7 +956,7 @@ export const ItemIsNotAutomaticallySelectedWhenSubItemsAreEmpty: Story = {
         description: 'I have children',
         leftIconProps: {
           image:
-            'https://avatars.githubusercontent.com/u/44835090?s=400&u=371120ce0755102d2e432f11ad9aa0378c871b45&v=4',
+            'https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png',
         },
         rightIcon: 'MenuLine',
         rightIconColor: 'info:lighten:2',
@@ -1430,7 +1430,7 @@ export const OnlyTheOpenLevelHearsTheKeys: Story = {
     docs: {
       description: {
         story:
-          'Renders a list opened from a text field, which keeps the focus while the list is used. "Group" is opened with a click, then ↓ and Enter pick its first row: only that row is picked. Before, the level above heard the keys too, and Enter also picked the row it had highlighted ("Inner 1 | Plain") (qorus#646).',
+          'Renders a list opened from a text field, which keeps the focus while the list is used. "Group" is opened with a click, then ↓ and Enter pick its first row: only that row is picked. Before, the level above heard the keys too, and Enter also picked the row it had highlighted ("Inner 1 | Plain").',
       },
     },
   },
@@ -1496,7 +1496,7 @@ export const AnOpenedLevelSaysAndRanksAsTheListDoes: Story = {
     docs: {
       description: {
         story:
-          'Renders a list in German that ranks its matches by relevance and names its rows for a screen reader (`listId`), with a group of connections. Opened, the group is the same list: its search says "2 Einträge durchsuchen", "telegram" puts Telegram first, the highlighted row has its id, and a search that finds nothing says "Nichts gefunden". Before, an opened level dropped the five options it was not handed, and said "Search 2 items..." and "No items found" (qorus#646).',
+          'Renders a list in German that ranks its matches by relevance and names its rows for a screen reader (`listId`), with a group of connections. Opened, the group is the same list: its search says "2 Einträge durchsuchen", "telegram" puts Telegram first, the highlighted row has its id, and a search that finds nothing says "Nichts gefunden". Before, an opened level dropped the five options it was not handed, and said "Search 2 items..." and "No items found".',
       },
     },
   },

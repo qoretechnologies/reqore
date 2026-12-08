@@ -181,7 +181,7 @@ const ReqoreProvider: React.FC<IReqoreNotifications> = memo(({ children, options
    * Takes a modal off the Escape stack. With `onRemove` it is Escape asking the modal to close: only the top-most
    * one answers, and it is closed - after the confirmation, when it asks for one - by calling `onRemove` from the
    * key or the confirmation, never from a state updater. An updater runs while React renders this provider, so
-   * the host's own state was set during another component's render (React warned, qorus#646). Without it the modal
+   * the host's own state was set during another component's render (React warned). Without it the modal
    * is going: it leaves the stack wherever it is in it, where only the top-most used to.
    */
   const removeEscClosableModal = useCallback(

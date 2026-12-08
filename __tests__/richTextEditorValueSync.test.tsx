@@ -16,7 +16,7 @@ import {
  * The comparison ran in a passive effect, which the browser runs after painting - and, under load, after
  * the next key. A value that matched the document when it was rendered was compared with a document that
  * had a key more by then, read as a value from outside, and put in place of the document: the key was lost
- * and the caret went to the end (reqraft's With Markdown Docs typed "arr.for" and got "arr.fr" in CI).
+ * and the caret went to the end (an editor typed "arr.for" and got "arr.fr" in CI).
  */
 const doc = (text: string) => [{ type: 'paragraph' as const, children: [{ text }] }];
 const textOf = (editor: TReqoreRichTextEditorRef) => Editor.string(editor as never, []);

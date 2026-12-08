@@ -973,8 +973,8 @@ const ReqoreTable = ({
   // A finger needs a bigger button than a mouse: the column, and the rows, make room for one.
   const touch = useReqoreProperty('isHoverCapable') === false;
   /* A folded column is as wide as what its cells draw: the square for a menu or an icon, and a row's
-     one action with no icon its words - its short label, or its label - whole in their button
-     (qorus#646). Measured over the table's rows, not the ones on screen, so the width holds as they
+     one action with no icon its words - its short label, or its label - whole in their button.
+     Measured over the table's rows, not the ones on screen, so the width holds as they
      scroll and page. */
   const { widths: foldedTextWidths, probe: foldedActionsProbe } = useFoldedActionWidths(
     _internalColumns,

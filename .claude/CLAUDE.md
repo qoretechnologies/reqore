@@ -5,34 +5,13 @@
 
 ## Shared Qore rules (READ FIRST)
 
-The two `@`-imports above load the shared rules from the **instruction-files**
-repo: the org-wide baseline (`CLAUDE.md`) and the frontend ruleset
-(`stacks/frontend/FRONTEND.md`) — git safety, commit conventions, CI
-monitoring, `/audit`, the Reqore-first rule, the Storybook + Qlip visual-change
-flow, story descriptions, and more. Those files point on to
-`stacks/frontend/BRAND_DESIGN.md` for brand / UI-design decisions (read it
-before building any visual surface). **Everything below this section is
-specific to ReQore.**
+The imports above load the organization-wide baseline and the frontend rules. They cover git safety, commit conventions, CI monitoring, audits, component selection, Storybook, visual review and story descriptions. Read the brand guide linked by the frontend rules before building any visual surface.
 
-**If the imports above did not load** — you don't see the shared rules because
-this repo is cloned somewhere other than `~/Projects/instruction-files` — find
-the shared repo before doing any frontend work:
-
-1. Check for a gitignored **`.instruction-files-path`** file at this repo's
-   root. If it exists, read the path `P` from it, then read `P/CLAUDE.md` and
-   `P/stacks/frontend/FRONTEND.md` (+ `P/stacks/frontend/BRAND_DESIGN.md` for
-   UI work) and follow them.
-2. Otherwise locate the `instruction-files` repo on disk (try
-   `~/Projects/instruction-files`, then your other project roots). If found at
-   `P`, write `P` into `.instruction-files-path` (create it — it's gitignored)
-   so future sessions skip the search, then read the files above.
-3. If it isn't cloned anywhere, **STOP and ask the user to clone it**:
-   `git clone git@github.com:qoretechnologies/instruction-files.git ~/Projects/instruction-files`
-   Do not proceed with frontend work until the shared rules are loaded.
+If the imports are unavailable, check the repository's gitignored `.instruction-files-path` for the shared checkout. Otherwise locate the checkout under your project roots and cache its absolute path in that file. Load the two imported files from that checkout and the linked brand guide for UI work. If the repository is unavailable, stop and ask the maintainer to provide the shared checkout before frontend work.
 
 # ReQore — project-specific rules
 
-ReQore is a **themeable React component library** for the Qorus platform. It provides
+ReQore is a **themeable React component library**. It provides
 40+ UI components (Button, Table, Modal, Drawer, etc.) sharing one design system with
 consistent theming, sizing, and effect systems. **reqore is the UI primitive library
 itself** — rules here are about how to build and publish reqore's own components.
@@ -156,7 +135,7 @@ an existing version).
 **Once per PR, not per commit.** The rule is about the version at MERGE TIME, not per push
 to the PR branch. `publish.yml`'s release job fires on push to `develop`, so intermediate versions
 on a feature branch never publish. Bump ONCE — at the first commit of the PR or when
-opening it — and then LEAVE `package.json` alone through follow-up commits (Qlip feedback
+opening it — and then LEAVE `package.json` alone through follow-up commits (visual feedback
 fixes, review responses, iteration on the same branch). Re-bump ONLY when both of these
 are true:
 
@@ -179,13 +158,10 @@ publishes stay in that one file and it keeps its name (renaming it stops publish
 publisher on npmjs.com names the new file). What the package ships is `package.json`'s `files` allowlist (`dist`,
 the `testing` stub, README, LICENSE): nothing else in the checkout reaches npm.
 
-**What happens after the publish.** `publish.yml`'s release job ends by telling the consumers
-(qorus-ide and toolkit-react) about the version with a `library-release` dispatch. Each
-answers with a `deps/reqore` PR that takes it, merges itself when its CI is green and Qlip
-saw no snapshot change, and comments the outcome on the PR behind the release. A consumer
+**What happens after the publish.** `publish.yml`'s release job ends by telling the configured consumers about the version with a `library-release` dispatch. Each
+answers with a `deps/reqore` PR that takes it, merges itself when its CI is green and visual review found no snapshot change, and comments the outcome on the PR behind the release. A consumer
 PR that stays open is a visual change in this release that someone has to review there.
-The dispatch needs the `qorus-github-bot` App secrets (`QORUS_BOT_APP_ID`,
-`QORUS_BOT_APP_PRIVATE_KEY`); when it fails the release is still fine, and the consumer's
+The dispatch needs the release app ID and private key configured for the workflow; when it fails the release is still fine, and the consumer's
 workflow can be run by hand.
 
 ### Testing Patterns
@@ -243,9 +219,9 @@ workflow can be run by hand.
   synchronously (react-popper's `forceUpdate` renders with `flushSync`). Defer that change to the next
   frame (`requestAnimationFrame`, once per frame), or measure without changing the layout.
 
-### Verifying a visual fix locally with Qlip — reqore mechanics
+### Verifying a visual fix locally with the snapshot runner — reqore mechanics
 
-(The principle — capture the story locally and Read the PNG before claiming a Qlip-flagged
+(The principle — capture the story locally and Read the PNG before claiming a flagged
 snapshot is fixed — is the frontend baseline. These are reqore's specific mechanics and
 guardrails.)
 
@@ -264,12 +240,12 @@ the previous capture directory — identical hashes mean the render did not chan
   build the whole team then sees in review (the token was hardcoded here until July 2026 and
   local runs posted four unwanted builds in one session).
 - **Check for the upload line.** qlip prints
-  `[qlip] uploaded build <id> … → https://qlip.qoretechnologies.com` when it publishes. If a
+  `[qlip] uploaded build <id> … → <server-url>` when it publishes. If a
   local run prints that, the gate is broken — stop and fix it before continuing.
 - **NEVER run `yarn vitest run` with no `--project`** — it includes the storybook project
   and captures the whole ~870-snapshot suite (and uploads it if the gate is broken). Use
   `yarn test` (`--project unit`) for unit tests; one story file at a time for stories.
-- **Delete the previous capture directory BEFORE re-capturing.** Qlip names files
+- **Delete the previous capture directory BEFORE re-capturing.** The runner names files
   `<StoryId>.png`; a renamed/deleted/skipped story leaves its old PNG behind and will
   mislead you into reviewing a render that is no longer produced.
 
@@ -382,4 +358,4 @@ const StyledButton = styled.button<IReqoreButtonStyle>`
 - **Storybook:** `yarn storybook` for the interactive playground.
 - **Docusaurus:** `yarn docs:dev` for user guides + API docs.
 - **TypeDoc:** `yarn docs:api` generates API reference from JSDoc comments.
-- **Inline:** JSDoc comments on public props/methods for IDE tooltips.
+- **Inline:** JSDoc comments on public props/methods for editor tooltips.

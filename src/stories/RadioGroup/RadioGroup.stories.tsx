@@ -153,7 +153,7 @@ const Template: StoryFn<IReqoreRadioGroupProps> = (args: IReqoreRadioGroupProps)
             },
           },
           image:
-            'https://avatars.githubusercontent.com/u/44835090?s=400&u=371120ce0755102d2e432f11ad9aa0378c871b45&v=4',
+            'https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png',
         },
         {
           divider: true,

@@ -734,7 +734,7 @@ export const EscClosingDisabled: Story = {
 /**
  * A modal cannot be dragged into a sliver.
  *
- * Reported against reqraft's "Select from items" picker, dragged to roughly
+ * Reported against a searchable picker, dragged to roughly
  * 45px wide by 600px tall: the search box, the list and the close button were
  * all still there, stacked in a column nobody could read. The floor on both
  * axes was 40px, and `minSize` — the documented way to raise it — reached edge

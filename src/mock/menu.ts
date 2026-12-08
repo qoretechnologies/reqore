@@ -1,4 +1,4 @@
-export const qorusSidebarItems = {
+export const exampleSidebarItems = {
   Menu: {
     title: 'Menu',
     items: [

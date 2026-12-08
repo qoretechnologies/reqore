@@ -354,7 +354,7 @@ export const Multi: Story = {
 };
 
 /**
- * The value a select item stands for is not always a string. A Qorus form's
+ * The value a select item stands for is not always a string. A form's
  * "hash allowed value" is a whole structure, and the item is one preset the
  * operator can pick — the label is the readable part, the hash is the payload.
  */
@@ -378,7 +378,7 @@ export const StructuredValues: Story = {
     docs: {
       description: {
         story:
-          'Renders Select over items whose values are hashes rather than strings — the shape a Qorus form uses for a hash allowed value. The chosen item shows its label, and the structure it carries stays out of the rendered element.',
+          'Renders Select over items whose values are hashes rather than strings — the shape a form might use for a hash allowed value. The chosen item shows its label, and the structure it carries stays out of the rendered element.',
       },
     },
   },

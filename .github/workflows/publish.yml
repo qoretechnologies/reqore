@@ -111,7 +111,18 @@ jobs:
       # review, and merges itself when nothing changed visually (its library-release.yml). A failure here is a
       # warning, not a failed release: the package is already on npm, and a consumer's workflow can be run by hand
       # (Actions -> Library release -> Run workflow).
+      - name: Read configured release recipients
+        id: recipients
+        env:
+          RELEASE_CONSUMERS: ${{ secrets.RELEASE_CONSUMERS }}
+        run: |
+          if [ -n "$RELEASE_CONSUMERS" ]; then
+            IFS=, read -ra consumers <<< "$RELEASE_CONSUMERS"
+            for consumer in "${consumers[@]}"; do echo "::add-mask::$consumer"; done
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Mint a token for the consumers
+        if: steps.recipients.outputs.configured == 'true'
         id: bot
         continue-on-error: true
         uses: actions/create-github-app-token@v3
@@ -119,15 +130,17 @@ jobs:
           app-id: ${{ secrets.QORUS_BOT_APP_ID }}
           private-key: ${{ secrets.QORUS_BOT_APP_PRIVATE_KEY }}
           owner: qoretechnologies
-          repositories: qorus-ide,toolkit-react
+          repositories: ${{ secrets.RELEASE_CONSUMERS }}
       - name: Tell the consumers a release exists
         if: steps.bot.outcome == 'success'
         continue-on-error: true
         env:
+          RELEASE_CONSUMERS: ${{ secrets.RELEASE_CONSUMERS }}
           GH_TOKEN: ${{ steps.bot.outputs.token }}
           VERSION: ${{ steps.save_release_version.outputs.version }}
         run: |
-          for consumer in qorus-ide toolkit-react; do
+          IFS=, read -ra consumers <<< "$RELEASE_CONSUMERS"
+          for consumer in "${consumers[@]}"; do
             jq -cn --arg version "$VERSION" --arg sha "$GITHUB_SHA" --arg repository "$GITHUB_REPOSITORY" \
               '{event_type: "library-release", client_payload: {package: "@qoretechnologies/reqore", version: $version, repository: $repository, sha: $sha}}' \
             | gh api "repos/qoretechnologies/$consumer/dispatches" --input - \

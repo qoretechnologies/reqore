@@ -14,7 +14,7 @@ import {
  * consume onto the rendered element, so passing the whole item put the item's
  * own data on the DOM node. `value` is a real HTML attribute, so React kept it
  * — and a structured value has no string form, so it arrived as
- * `value="[object Object]"`. Qorus forms hit this with every hash allowed
+ * `value="[object Object]"`. Forms can hit this with every hash allowed
  * value: the operator's DOM showed the fact that an object exists, where its
  * contents should be.
  */

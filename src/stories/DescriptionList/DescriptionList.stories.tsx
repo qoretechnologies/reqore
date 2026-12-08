@@ -189,7 +189,7 @@ export const RowWithoutLabel: Story = {
   args: {
     label: 'Identity',
     items: [
-      { key: 'name', label: 'Name', content: 'qorus-docs' },
+      { key: 'name', label: 'Name', content: 'example-docs' },
       { key: 'id', label: 'ID', content: '#42' },
       {
         key: 'note',
@@ -496,7 +496,7 @@ const mixedItems: IReqoreDescriptionListProps['items'] = [
       />
     ),
   },
-  { key: 'owner', label: 'Owner', content: 'nick.m@acme.io' },
+  { key: 'owner', label: 'Owner', content: 'owner@example.com' },
   { key: 'scope', label: 'Scope', content: 'account:1' },
   {
     key: 'links',

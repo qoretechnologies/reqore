@@ -249,7 +249,7 @@ const StyledCheckbox = styled.div.withConfig({
   padding: 0px;
   transition: all 0.2s ease-out;
 
-  /* A label that wraps (qorus#646) makes the checkbox as high as the lines it takes, at least one; and the
+  /* A label that wraps makes the checkbox as high as the lines it takes, at least one; and the
      checkbox gives way to the room it is in rather than keep its label on one line, so it is never wider than
      its container, and shrinks in a row. */
   ${({ size, $wrapLabel }) =>
@@ -518,7 +518,7 @@ const Checkbox = forwardRef<HTMLDivElement, IReqoreCheckboxProps>(
     };
 
     /* The groups the label is in keep the width of its one line unless told to give way: a group that is not
-       fluid does not shrink. A label that wraps is let wrap in the room the checkbox has (qorus#646). */
+       fluid does not shrink. A label that wraps is let wrap in the room the checkbox has. */
     const labelGroupStyle = wrapLabel ? WRAPPING_LABEL_GROUP_STYLE : undefined;
 
     const { Component, props } = useComponentTooltip(

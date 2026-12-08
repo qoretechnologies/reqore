@@ -1,4 +1,4 @@
-// A wrapped control group never lets a child be wider than itself (qorus#646). Its children had no cap: a child
+// A wrapped control group never lets a child be wider than itself. Its children had no cap: a child
 // as wide as content that does not wrap - a select saying its value and description, or a group holding one - stayed
 // that wide, and a data provider's path ran 487-712px wide in a 346px card on a phone. The browser stories
 // (Form/Control Group · Wrapped Group Keeps A Long Button Inside, and On A Phone) measure the layout; these check
@@ -31,7 +31,7 @@ const WRAPPED_ROW = (
   <ReqoreControlGroup fluid wrap className='wrapped'>
     <ReqoreButton fixed label='Datasource' />
     <ReqoreControlGroup fluid={false} className='step'>
-      <ReqoreButton fluid label='omquser' description='The Qorus system datasource' />
+      <ReqoreButton fluid label='storedb' description='The sample orders datasource' />
     </ReqoreControlGroup>
     <ReqorePanel label='A card in the row'>Its content</ReqorePanel>
   </ReqoreControlGroup>
@@ -58,7 +58,7 @@ test('a group that does not wrap does not cap its children', () => {
     <ReqoreControlGroup fluid className='one-line'>
       <ReqoreButton fixed label='Datasource' />
       <ReqoreControlGroup fluid={false}>
-        <ReqoreButton fluid label='omquser' description='The Qorus system datasource' />
+        <ReqoreButton fluid label='storedb' description='The sample orders datasource' />
       </ReqoreControlGroup>
     </ReqoreControlGroup>
   );
@@ -74,10 +74,10 @@ test("a nested group's children are capped by the nested group only when it wrap
   const { container } = inLayout(
     <ReqoreControlGroup fluid wrap>
       <ReqoreControlGroup fluid={false} className='step'>
-        <ReqoreButton fluid label='omquser' description='The Qorus system datasource' />
+        <ReqoreButton fluid label='storedb' description='The sample orders datasource' />
       </ReqoreControlGroup>
       <ReqoreControlGroup fluid={false} wrap className='wrapped-step'>
-        <ReqoreButton fluid label='bb_local' description='A table of business data' />
+        <ReqoreButton fluid label='sale_log' description='A table of business data' />
       </ReqoreControlGroup>
     </ReqoreControlGroup>
   );

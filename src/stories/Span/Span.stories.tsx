@@ -181,13 +181,13 @@ export const MaxWidth: Story = {
     <>
       {/* The bound alone: the span stops growing, but the text still spills. */}
       <ReqoreSpan maxWidth='20ch' className='bound-only'>
-        svc-qorus-saas-10-svc-qorus-saas-2
+        svc-store-cloud-10-svc-store-cloud-2
       </ReqoreSpan>
       <ReqoreVerticalSpacer height={10} />
       {/* The pair: a bound plus the effect that says what happens to text which does
           not fit. This is the combination that replaces a styled wrapper. */}
       <ReqoreSpan maxWidth='20ch' effect={{ noWrap: true }} className='bound-and-nowrap'>
-        svc-qorus-saas-10-svc-qorus-saas-2
+        svc-store-cloud-10-svc-store-cloud-2
       </ReqoreSpan>
       <ReqoreVerticalSpacer height={10} />
       {/* Shorter than the bound: untouched, not padded out to it. */}

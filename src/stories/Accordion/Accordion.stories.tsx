@@ -24,9 +24,7 @@ type Story = StoryObj<typeof meta>;
 const basicItems: IReqoreAccordionItem[] = [
   {
     label: 'What is ReQore?',
-    content:
-      'ReQore is a highly theme-able and modular UI library for React, ' +
-      'designed for the Qorus platform.',
+    content: 'ReQore is a themeable, modular UI library for React.',
   },
   {
     label: 'How do I install it?',

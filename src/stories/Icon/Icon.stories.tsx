@@ -89,60 +89,60 @@ export const Basic: Story = {
         <br />
         <ReqorePanel label='Image' flat minimal>
           <ReqoreIcon
-            image='https://avatars.githubusercontent.com/u/44835090?s=400&u=371120ce0755102d2e432f11ad9aa0378c871b45&v=4'
+            image='https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png'
             size='20px'
             margin='both'
           />
           <ReqoreIcon
-            image='https://avatars.githubusercontent.com/u/44835090?s=400&u=371120ce0755102d2e432f11ad9aa0378c871b45&v=4'
+            image='https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png'
             size='40px'
             rounded
             margin='both'
           />
           <ReqoreIcon
-            image='https://avatars.githubusercontent.com/u/44835090?s=400&u=371120ce0755102d2e432f11ad9aa0378c871b45&v=4'
+            image='https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png'
             size='30px'
             effect={{ sepia: true }}
             margin='both'
           />
           <ReqoreIcon
-            image='https://avatars.githubusercontent.com/u/44835090?s=400&u=371120ce0755102d2e432f11ad9aa0378c871b45&v=4'
+            image='https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png'
             size='40px'
             effect={{ grayscale: true }}
             margin='both'
           />
           <ReqoreIcon
-            image='https://avatars.githubusercontent.com/u/44835090?s=400&u=371120ce0755102d2e432f11ad9aa0378c871b45&v=4'
+            image='https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png'
             size='70px'
             effect={{ blur: 1 }}
             margin='both'
           />
           <ReqoreIcon
-            image='https://avatars.githubusercontent.com/u/44835090?s=400&u=371120ce0755102d2e432f11ad9aa0378c871b45&v=4'
+            image='https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png'
             size='40px'
             effect={{ contrast: 150 }}
             margin='both'
           />
           <ReqoreIcon
-            image='https://avatars.githubusercontent.com/u/44835090?s=400&u=371120ce0755102d2e432f11ad9aa0378c871b45&v=4'
+            image='https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png'
             size='40px'
             effect={{ invert: true }}
             margin='both'
           />
           <ReqoreIcon
-            image='https://avatars.githubusercontent.com/u/44835090?s=400&u=371120ce0755102d2e432f11ad9aa0378c871b45&v=4'
+            image='https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png'
             size='40px'
             effect={{ opacity: 0.5 }}
             margin='both'
           />
           <ReqoreIcon
-            image='https://avatars.githubusercontent.com/u/44835090?s=400&u=371120ce0755102d2e432f11ad9aa0378c871b45&v=4'
+            image='https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png'
             size='40px'
             effect={{ saturate: 150 }}
             margin='both'
           />
           <ReqoreIcon
-            image='https://avatars.githubusercontent.com/u/44835090?s=400&u=371120ce0755102d2e432f11ad9aa0378c871b45&v=4'
+            image='https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png'
             size='40px'
             rotation={180}
             margin='both'
@@ -159,7 +159,7 @@ export const Basic: Story = {
           <div>
             Left Margin
             <ReqoreIcon
-              image='https://avatars.githubusercontent.com/u/44835090?s=400&u=371120ce0755102d2e432f11ad9aa0378c871b45&v=4'
+              image='https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png'
               size='20px'
               rounded
               margin='left'
@@ -280,7 +280,7 @@ export const GlobalGlowingIconsInheritedColor: Story = {
           </ReqoreControlGroup>
           {/* Images are never haloed by the global default. */}
           <ReqoreIcon
-            image='https://avatars.githubusercontent.com/u/44835090?s=400&u=371120ce0755102d2e432f11ad9aa0378c871b45&v=4'
+            image='https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png'
             size='huge'
             intent='info'
           />
