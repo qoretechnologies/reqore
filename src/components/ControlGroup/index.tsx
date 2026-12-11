@@ -12,6 +12,7 @@ import React, {
 import { useMount, useUnmount } from 'react-use';
 import { css } from 'styled-components';
 import { ReqoreButton, ReqoreDrawer } from '../..';
+import { reqoreMedia } from '../../constants/breakpoints';
 import { CONTROL_GROUP_COLLAPSE_VARIABLE } from '../../constants/controlGroup';
 import { GAP_FROM_SIZE, RADIUS_FROM_SIZE, TSizes } from '../../constants/sizes';
 import { IReqoreTheme } from '../../constants/theme';
@@ -177,9 +178,14 @@ export const StyledReqoreControlGroup = styled(StyledEffect).withConfig({
         border-radius: 0;
         position: relative;
 
-        &:hover,
         &:focus-within {
           z-index: 1;
+        }
+
+        @media ${reqoreMedia.hover} {
+          &:hover {
+            z-index: 1;
+          }
         }
       }
     `;
@@ -201,6 +207,9 @@ export const StyledReqoreControlGroup = styled(StyledEffect).withConfig({
  * with their own defaults, where an absent key and an undefined one are the
  * same thing.
  */
+/** A group folded to its "⋯" alone keeps that button's width: one object, for the memoised group. */
+const FOLDED_AWAY_STYLE: React.CSSProperties = { minWidth: 'max-content' };
+
 const definedOnly = <T extends Record<string, any>>(props: T): Partial<T> => {
   const rv: Partial<T> = {};
   for (const key of Object.keys(props) as (keyof T)[]) {
@@ -303,7 +312,9 @@ const ReqoreControlGroup = memo(
     const checkIfOverflowing = useCallback(() => {
       return (
         ref.current &&
-        ref.current.clientWidth > 40 &&
+        // At 40px too: a panel floors its folding group there, and a group at its floor that
+        // stopped measuring kept what it had not folded yet, cut off by the group's edge.
+        ref.current.clientWidth >= 40 &&
         !vertical &&
         responsive &&
         ref.current.scrollWidth > ref.current.clientWidth
@@ -674,6 +685,10 @@ const ReqoreControlGroup = memo(
       ]
     );
 
+    // Everything that can fold has: only the "⋯" is left in the row.
+    const foldedAway =
+      !!responsive && !vertical && !!overflowingChildren && overflowingChildren >= foldable.length;
+
     // Get the overflown children
     const overflownChildren = useMemo(
       () => (overflowingChildren ? foldable.slice(0, overflowingChildren) : []),
@@ -688,6 +703,7 @@ const ReqoreControlGroup = memo(
               foldable.slice(overflowingChildren),
               <ReqoreButton
                 key='control-group-menu'
+                className='reqore-control-group-overflow'
                 icon='MenuLine'
                 customTheme={customTheme}
                 tooltip={{
@@ -740,6 +756,9 @@ const ReqoreControlGroup = memo(
           style={{
             overflowX: responsive ? 'auto' : undefined,
             ...rest.style,
+            // Folded to its "⋯" alone, the group is at least that button's width: there is nothing
+            // left to fold, and a group squeezed narrower cut the button off (a page head on a phone).
+            ...(foldedAway ? FOLDED_AWAY_STYLE : {}),
           }}
           size={size}
           gapSize={gapSize}

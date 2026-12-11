@@ -12,6 +12,7 @@ import {
 import { ReqoreButton, ReqoreControlGroup, ReqoreIcon } from '../..';
 import { SIZE_TO_PX, TSizes } from '../../constants/sizes';
 import { IReqoreTheme, TReqoreIntent } from '../../constants/theme';
+import { getFocusRingColor } from '../../helpers/colors';
 import styled, { omitStyleProps } from '../../helpers/styled';
 import { IReqoreTooltip } from '../../types/global';
 import { IReqoreIconName } from '../../types/icons';
@@ -25,9 +26,12 @@ import { useEffect, useRef } from 'react';
 import { IReqoreCustomTableBodyCell, ReqoreTableBodyCell } from './cell';
 import {
   calculatePinOffsets,
+  columnGroupBoxCss,
   getColumnRenderedWidth,
-  getReorderedLeaves,
   getRowExpandId,
+  getRowLayout,
+  IReqoreTableColumnGroupBox,
+  IReqoreTableRowLayoutItem,
   getTotalColumnsWidth,
   IColumnPinInfo,
   isActionsMenuWidth,
@@ -78,6 +82,8 @@ export interface IReqoreTableRowOptions {
   selected: (string | number)[];
   onRowClick?: IReqoreTableRowClick;
   striped?: boolean;
+  /** See `IReqoreTableProps.pinnedSurface`. */
+  pinnedSurface?: TReqoreHexColor;
   selectedRowIntent?: TReqoreIntent;
   size?: TSizes;
   flat?: boolean;
@@ -150,6 +156,9 @@ export interface IReqoreTableRowStyle {
  * `clip` is not a scroll container, so they stick to the body, which is what
  * scrolls.
  */
+/** A number cell's figure: upright, and in tabular figures where the font has them (`content: 'number'`). */
+const NUMBER_CELL_STYLE: React.CSSProperties = { fontStyle: 'normal', fontVariantNumeric: 'tabular-nums' };
+
 const StyledTableRowGroup = styled.div`
   display: flex;
   flex-flow: column;
@@ -228,6 +237,32 @@ export const StyledTableRow = styled.div.withConfig({
         `
       : ''}
   `}
+
+  /* A row that opens is a tab stop; the keyboard's ring is drawn inside its edge, where the scroll
+     area clipping the rows cannot cut it off. It is a layer over the row, above its pinned cells:
+     they stick over the row with a surface of their own, and an outline, drawn under them, framed
+     the row in lines that stopped short of a pinned actions column. */
+  position: relative;
+  &:focus-visible {
+    outline: none;
+  }
+  &:focus-visible::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border: 2px solid ${({ theme }) => getFocusRingColor(theme)};
+    pointer-events: none;
+    /* above a pinned cell (2) */
+    z-index: 3;
+  }
+`;
+
+/** A group's cells in a row, in the same box as the group's header. */
+const StyledTableCellGroup = styled.div.withConfig({
+  shouldForwardProp: omitStyleProps('width', 'minWidth', 'maxWidth', 'grow'),
+})<IReqoreTableColumnGroupBox>`
+  display: flex;
+  ${(box) => columnGroupBoxCss(box)}
 `;
 
 export interface IReqoreTableCellStyle {
@@ -246,12 +281,15 @@ export interface IReqoreTableCellStyle {
   selectedIntent?: TReqoreIntent;
   even?: boolean;
   striped?: boolean;
+  pinnedSurface?: TReqoreHexColor;
   padded?: IReqoreTableColumn['cell']['padded'];
   wrap?: boolean;
   pin?: 'left' | 'right';
   pinOffset?: number;
   pinEdge?: boolean;
   maxHeight?: number;
+  /** The table's last row, drawn without a line under it: the table's edge is the line there. */
+  last?: boolean;
 }
 
 interface IReqoreTableCellContentProps extends IReqoreTableRowData {
@@ -289,6 +327,7 @@ const ReqoreTableRow = memo(
       selected,
       onRowClick,
       striped,
+      pinnedSurface,
       size,
       selectedRowIntent,
       flat,
@@ -312,8 +351,8 @@ const ReqoreTableRow = memo(
     index,
   }: IReqoreTableRowProps) => {
     const isSelected =
-      data[index]._selectId &&
-      selected.find((selectId) => selectId.toString() === data[index]._selectId.toString());
+      data[index]._selectId != null &&
+      selected.some((selectId) => selectId.toString() === data[index]._selectId.toString());
     // Consumer-supplied per-row attributes. Merge className / style so
     // Reqore's baseline "reqore-table-row" class + the react-window
     // absolute-position style survive; `interactive` is Reqore's own and is
@@ -328,8 +367,14 @@ const ReqoreTableRow = memo(
     const CellComponent = cellComponent || ReqoreTableBodyCell;
     const RowComponent = rowComponent || StyledTableRow;
 
-    const pinOffsets = useMemo(() => calculatePinOffsets(columns), [columns]);
-    const totalColumnsWidth = useMemo(() => getTotalColumnsWidth(columns), [columns]);
+    const pinOffsets = useMemo(
+      () => calculatePinOffsets(columns, tableWidth),
+      [columns, tableWidth]
+    );
+    const totalColumnsWidth = useMemo(
+      () => getTotalColumnsWidth(columns, tableWidth),
+      [columns, tableWidth]
+    );
     const rowWrap = useMemo(() => {
       if (wrap) {
         return true;
@@ -362,8 +407,10 @@ const ReqoreTableRow = memo(
               fluid
               style={{ height: '100%' }}
               rounded={false}
+              className='reqore-table-cell-actions'
             >
-              {(actions ?? cell.actions(data)).map(({ label, shortLabel, ...action }, index) => {
+              {(actions ?? cell.actions(data)).map(
+                ({ label, shortLabel, destructive: _destructive, ...action }, index) => {
                 /* An action's label is drawn in its button, as a button's is. Only where the
                    column is folded (a narrow table, a row with one action) does an action with an
                    icon show the icon alone, in the menu button's square: its label is then its
@@ -465,12 +512,14 @@ const ReqoreTableRow = memo(
                 </ReqoreP>
               );
             case 'number':
+              /* A figure is upright, its digits each as wide as the next (tabular figures, where the font has
+                 them), so a column of numbers lines up where its column aligns it. It was drawn in italics. */
               return (
                 <ReqoreP
-                  className='reqore-table-text'
+                  className='reqore-table-text reqore-table-number'
                   intent={intent as TReqoreIntent}
                   size={size}
-                  effect={{ italic: true }}
+                  style={NUMBER_CELL_STYLE}
                 >
                   {datum}
                 </ReqoreP>
@@ -497,10 +546,7 @@ const ReqoreTableRow = memo(
       []
     );
 
-    const reorderedLeaves = useMemo(
-      () => getReorderedLeaves(columns, tableWidth),
-      [columns, tableWidth]
-    );
+    const rowLayout = useMemo(() => getRowLayout(columns, tableWidth), [columns, tableWidth]);
 
     /* What this row can do about expansion.
        `renderExpandedRow` returning nothing means "this row has nothing more to
@@ -565,87 +611,121 @@ const ReqoreTableRow = memo(
     };
 
     const renderCells = useCallback(
-      () =>
-        reorderedLeaves.map(
-          (column) => {
-            const { minWidth, maxWidth, grow, dataId, cell, align, intent } = column;
-            const datum = get(data[index], dataId);
+      () => {
+        const renderCell = (column: IReqoreTableColumn) => {
+          const { minWidth, maxWidth, grow, dataId, cell, align, intent } = column;
+          const datum = get(data[index], dataId);
 
-            // Build the tooltip
-            const tooltip: IReqoreTooltip = cell?.tooltip
-              ? typeof cell?.tooltip(datum) !== 'object'
-                ? {
-                    content: cell.tooltip(datum) as string,
+          // Build the tooltip
+          const tooltip: IReqoreTooltip = cell?.tooltip
+            ? typeof cell?.tooltip(datum) !== 'object'
+              ? {
+                  content: cell.tooltip(datum) as string,
+                }
+              : (cell.tooltip(datum) as IReqoreTooltip)
+            : {};
+
+          const pinInfo: IColumnPinInfo | undefined = pinOffsets[dataId];
+          const cellWrap = cell?.wrap ?? wrap;
+          const cellMaxHeight =
+            cell?.maxHeight ?? data[index]._maxHeight ?? maxCellHeight;
+
+          return (
+            <CellComponent
+              key={dataId}
+              {...({
+                width: getColumnRenderedWidth(column),
+                minWidth,
+                maxWidth,
+                grow,
+                align,
+                size,
+                striped,
+                pinnedSurface,
+                tooltip,
+                padded: cell?.padded ?? (cell?.actions ? 'none' : undefined),
+                disabled: data[index]._disabled,
+                /* A selected row is marked as a whole, in the selection colour (the wrapper's
+                   \`data-reqore-table-row-selected\` rules), not by tinting each cell in an intent:
+                   a cell's words took the colour readable on \`selectedRowIntent\`, so a theme whose
+                   \`muted\` is light drew dark words on a grey wash, and one whose \`muted\` is dark
+                   drew nothing anyone could see. */
+                selected: false,
+                selectedIntent: undefined,
+                flat,
+                // a divider separates two rows; under the last one it doubled the edge of a
+                // bordered table. An expanded row keeps it: it divides the row from its detail.
+                last: index === data.length - 1 && !isExpanded,
+                wrap: cellWrap,
+                maxHeight: cellMaxHeight,
+                expandHeightButtonProps,
+                pin: pinInfo?.pin,
+                pinOffset: pinInfo?.offset,
+                pinEdge: pinInfo?.isEdge,
+                even: index % 2 === 0 ? true : false,
+                intent: cell?.intent || data[index]._intent || intent,
+                interactive: (!!cell?.onClick || !!onRowClick || canExpand) && !isStatic,
+                interactiveCell: !!cell?.onClick && !isStatic,
+                onClick: (e: React.MouseEvent<HTMLDivElement>) => {
+                  if (isStatic) {
+                    return;
                   }
-                : (cell.tooltip(datum) as IReqoreTooltip)
-              : {};
+                  if (cell?.onClick) {
+                    e.stopPropagation();
+                    cell.onClick(data[index]);
+                  } else if (canExpand) {
+                    /* The whole row is the expander. A caret alone is a small
+                       target for the commonest thing to want from a row that
+                       has more to say, and the row already reads as one
+                       object. A row with nothing to expand falls through to
+                       whatever the table would otherwise do with the click. */
+                    e.stopPropagation();
+                    onExpandClick?.(expandId);
+                  } else if (onRowClick) {
+                    e.stopPropagation();
+                    onRowClick(data[index]);
+                  } else if (selectable && data[index]._selectId != null) {
+                    // Otherwise select the row if selectable
+                    onSelectClick(data[index]._selectId!);
+                  }
+                },
+                className: 'reqore-table-cell',
+                'data-reqore-table-column-id': dataId,
+              } as IReqoreTableCellStyle)}
+            >
+              {renderCellContent(column)}
+            </CellComponent>
+          );
+        };
+        // A group's cells are drawn in the box its header is (see `columnGroupBoxCss`). A custom
+        // `rowComponent` lays its cells out itself, so it gets them one after another: the group's
+        // box held its cells to the columns' widths and broke an inline row's line around them.
+        const renderItems = (items: IReqoreTableRowLayoutItem[]): React.ReactNode[] =>
+          items.flatMap<React.ReactNode>((item, position) => {
+            if (!item.items) {
+              return [renderCell(item.column)];
+            }
 
-            const pinInfo: IColumnPinInfo | undefined = pinOffsets[dataId];
-            const cellWrap = cell?.wrap ?? wrap;
-            const cellMaxHeight =
-              cell?.maxHeight ?? data[index]._maxHeight ?? maxCellHeight;
+            if (rowComponent) {
+              return renderItems(item.items);
+            }
 
-            return (
-              <CellComponent
-                key={dataId}
-                {...({
-                  width: getColumnRenderedWidth(column),
-                  minWidth,
-                  maxWidth,
-                  grow,
-                  align,
-                  size,
-                  striped,
-                  tooltip,
-                  padded: cell?.padded ?? (cell?.actions ? 'none' : undefined),
-                  disabled: data[index]._disabled,
-                  selected: !!isSelected,
-                  selectedIntent: selectedRowIntent,
-                  flat,
-                  wrap: cellWrap,
-                  maxHeight: cellMaxHeight,
-                  expandHeightButtonProps,
-                  pin: pinInfo?.pin,
-                  pinOffset: pinInfo?.offset,
-                  pinEdge: pinInfo?.isEdge,
-                  even: index % 2 === 0 ? true : false,
-                  intent: cell?.intent || data[index]._intent || intent,
-                  interactive: (!!cell?.onClick || !!onRowClick) && !isStatic,
-                  interactiveCell: !!cell?.onClick && !isStatic,
-                  onClick: (e: React.MouseEvent<HTMLDivElement>) => {
-                    if (isStatic) {
-                      return;
-                    }
-                    if (cell?.onClick) {
-                      e.stopPropagation();
-                      cell.onClick(data[index]);
-                    } else if (canExpand) {
-                      /* The whole row is the expander. A caret alone is a small
-                         target for the commonest thing to want from a row that
-                         has more to say, and the row already reads as one
-                         object. A row with nothing to expand falls through to
-                         whatever the table would otherwise do with the click. */
-                      e.stopPropagation();
-                      onExpandClick?.(expandId);
-                    } else if (onRowClick) {
-                      e.stopPropagation();
-                      onRowClick(data[index]);
-                    } else if (selectable && data[index]._selectId) {
-                      // Otherwise select the row if selectable
-                      onSelectClick(data[index]._selectId!);
-                    }
-                  },
-                  className: 'reqore-table-cell',
-                  'data-reqore-table-column-id': dataId,
-                } as IReqoreTableCellStyle)}
+            return [
+              <StyledTableCellGroup
+                key={`group-${item.column.dataId ?? position}`}
+                className='reqore-table-cell-group'
+                data-reqore-table-column-group-id={item.column.dataId}
+                {...item.box!}
               >
-                {renderCellContent(column)}
-              </CellComponent>
-            );
-          }
-        ),
+                {renderItems(item.items)}
+              </StyledTableCellGroup>,
+            ];
+          });
+
+        return renderItems(rowLayout);
+      },
       [
-        reorderedLeaves,
+        rowLayout,
         data,
         index,
         isSelected,
@@ -657,6 +737,7 @@ const ReqoreTableRow = memo(
         expandHeightButtonProps,
         size,
         striped,
+        pinnedSurface,
         selectedRowIntent,
         flat,
         CellComponent,
@@ -668,6 +749,8 @@ const ReqoreTableRow = memo(
         isStatic,
         tableWidth,
         rowActionsMenuLabel,
+        isExpanded,
+        rowComponent,
       ]
     );
 
@@ -682,9 +765,32 @@ const ReqoreTableRow = memo(
       ...consumerAttrs
     } = consumerRowProps ?? {};
 
+    /* A row that opens or expands on a click opens on Enter or Space too, and is a tab stop: no list
+       row could be opened from the keyboard, and only the scroll area took focus. Keys pressed in a
+       cell's own controls (its buttons, a checkbox) stay theirs. A caller's own `tabIndex` or
+       `onKeyDown` (`getRowProps`) wins. */
+    const rowActivates = (!!onRowClick || canExpand) && !data[index]._disabled && !isStatic;
+    const handleRowKeyDown = useCallback(
+      (event: React.KeyboardEvent<HTMLDivElement>) => {
+        if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) {
+          return;
+        }
+        event.preventDefault();
+        if (canExpand) {
+          onExpandClick?.(expandId);
+        } else {
+          onRowClick?.(data[index]);
+        }
+      },
+      [canExpand, onExpandClick, expandId, onRowClick, data, index]
+    );
+
     const row = (
       <RowComponent
+        tabIndex={rowActivates ? 0 : undefined}
+        onKeyDown={rowActivates ? handleRowKeyDown : undefined}
         {...consumerAttrs}
+        data-reqore-table-row-selected={isSelected ? '' : undefined}
         style={renderExpandedRow ? undefined : mergedStyle}
         className={mergedClassName}
         interactive={(!!onRowClick || canExpand) && !data[index]._disabled && !isStatic}

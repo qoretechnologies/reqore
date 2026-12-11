@@ -62,6 +62,15 @@ export interface IReqoreEmptyStateProps
   raised?: boolean;
 }
 
+// A title that wraps keeps every line centred; each action is centred on its own.
+const TITLE_STYLE: React.CSSProperties = { textAlign: 'center' };
+const ACTIONS_STYLE: React.CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+  alignItems: 'center',
+  maxWidth: '100%',
+};
+
 export const ReqoreEmptyState = memo(
   forwardRef<HTMLDivElement, IReqoreEmptyStateProps>(
     (
@@ -153,7 +162,12 @@ export const ReqoreEmptyState = memo(
               />
             )}
             {title && (
-              <ReqoreHeading size={getOneHigherSize(size)} className='reqore-empty-state-title'>
+              <ReqoreHeading
+                size={getOneHigherSize(size)}
+                className='reqore-empty-state-title'
+                // A title that wraps (a narrow screen) keeps every line centred, like the description.
+                style={TITLE_STYLE}
+              >
                 {title}
               </ReqoreHeading>
             )}
@@ -170,7 +184,13 @@ export const ReqoreEmptyState = memo(
               ) : (
                 <div className='reqore-empty-state-description'>{description}</div>
               ))}
-            {actions && <div className='reqore-empty-state-actions'>{actions}</div>}
+            {actions && (
+              // A column that centres each action on its own: a block would leave a button on the
+              // left edge whenever the box is wider than the button (a wider sibling, a narrow screen).
+              <div className='reqore-empty-state-actions' style={ACTIONS_STYLE}>
+                {actions}
+              </div>
+            )}
           </ReqoreControlGroup>
         </ReqorePanel>
       );

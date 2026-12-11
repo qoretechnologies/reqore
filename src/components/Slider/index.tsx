@@ -151,6 +151,8 @@ const StyledRoot = styled(Slider.Root).withConfig({
   }
 `;
 
+/* The value beside the thumb. Positioned out of the thumb, so it is never held to the
+   thumb's width: it is fixed (no max-width: 100%), and its number is shown whole. */
 const StyledCurrentValue = styled(ReqoreTag)`
   position: absolute;
   ${({ position, isAboveThreshold, isBelowThreshold }) =>
@@ -349,6 +351,7 @@ export const ReqoreSlider = memo(
                       position={currentValuePosition}
                       label={isRange ? value[0] : value}
                       isBelowThreshold={displayCurrentValueOverThumb || isMinValueBelowThreshold}
+                      fixed
                       {...currentMinLabelProps}
                     />
                   )}
@@ -365,6 +368,7 @@ export const ReqoreSlider = memo(
                         position={currentValuePosition}
                         isAboveThreshold={displayCurrentValueOverThumb || isMaxValueAboveThreshold}
                         label={value[1]}
+                        fixed
                         {...currentMaxLabelProps}
                       />
                     )}

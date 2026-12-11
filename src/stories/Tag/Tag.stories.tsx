@@ -3,7 +3,8 @@ import { expect, waitFor } from 'storybook/test';
 import { noop } from 'lodash';
 import { IReqoreTagProps } from '../../components/Tag';
 import { IReqoreTagGroup } from '../../components/Tag/group';
-import { ReqoreTag, ReqoreTagGroup, ReqoreVerticalSpacer } from '../../index';
+import { ReqoreP, ReqoreTag, ReqoreTagGroup, ReqoreVerticalSpacer } from '../../index';
+import { withViewport } from '../utils/viewport';
 import { StoryMeta } from '../utils';
 import { ALL_SIZES, RadiusSizeArg, SizeArg, argManager } from '../utils/args';
 
@@ -1096,5 +1097,107 @@ export const TextMobile: Story = {
     for (const tag of Array.from(document.querySelectorAll('.appearance-matrix .reqore-tag'))) {
       expect(tag.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
     }
+  },
+};
+
+export const ALongLabelInANarrowBoxEndsInAnEllipsis: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders tags given no cap in a 180px box. A label longer than the box keeps its start and ends in an ellipsis, with or without an icon, which keeps its size; a short label keeps its natural width.',
+      },
+    },
+  },
+  render: () => (
+    <div
+      className='narrow-tag-box'
+      style={{ width: 180, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}
+    >
+      <ReqoreTag label='Critical · payment provider unreachable for 14 minutes' />
+      <ReqoreTag
+        icon='AlarmWarningLine'
+        intent='danger'
+        label='Critical · payment provider unreachable for 14 minutes'
+      />
+      <ReqoreTag label='Healthy' />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const tags = await waitFor(() => {
+      const found = canvasElement.querySelectorAll<HTMLElement>('.narrow-tag-box .reqore-tag');
+      expect(found.length).toBe(3);
+      return Array.from(found);
+    });
+    const box = canvasElement.querySelector<HTMLElement>('.narrow-tag-box')!.getBoundingClientRect();
+
+    for (const tag of tags.slice(0, 2)) {
+      const tagBox = tag.getBoundingClientRect();
+      const words = tag.querySelector('.reqore-tag-label') as HTMLElement;
+      expect(tagBox.right, 'the tag stays in its box').toBeLessThanOrEqual(box.right + 0.5);
+      expect(getComputedStyle(words).textOverflow).toBe('ellipsis');
+      expect(words.scrollWidth, 'the label is longer than the box').toBeGreaterThan(words.clientWidth);
+      const wordsBox = words.getBoundingClientRect();
+      // cut at its end only: a centred overflow cut it at both ends and hid its first word
+      expect(wordsBox.left, 'the first word is inside the tag').toBeGreaterThanOrEqual(tagBox.left - 0.5);
+      expect(wordsBox.right, 'the words end inside the tag').toBeLessThanOrEqual(tagBox.right + 0.5);
+    }
+
+    // the icon keeps its size beside the shortened label
+    const icon = tags[1].querySelector<HTMLElement>('.reqore-icon')!;
+    expect(icon.getBoundingClientRect().width).toBeGreaterThan(8);
+
+    // a short label is whole, at its natural width
+    const short = tags[2].querySelector('.reqore-tag-label') as HTMLElement;
+    expect(short.scrollWidth).toBeLessThanOrEqual(short.clientWidth);
+    expect(tags[2].getBoundingClientRect().width).toBeLessThan(box.width / 2);
+  },
+};
+
+export const ATagInASentenceFlowsLikeText: Story = {
+  parameters: {
+    qlip: { viewport: { width: 390, height: 844 } },
+    docs: {
+      description: {
+        story:
+          'A tag inside a sentence on a phone (390 px), as a template reference reads in prose: with `inline` it flows with the text, starting on the line where the text before it ends and wrapping across lines as a word does, each piece with its own edge and fill. Without it the tag was an unbreakable box: the text before it, the tag and the text after it took a line each.',
+      },
+    },
+  },
+  render: () => (
+    <div style={{ width: 'min(330px, 100%)' }}>
+      <ReqoreP className='sentence'>
+        The key is order-
+        <ReqoreTag
+          className='inline-tag'
+          inline
+          size='small'
+          icon='PriceTag3Line'
+          label='Receive order › Customer › Shipping address › Postal code'
+        />
+        -suffix, as the step names it.
+      </ReqoreP>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await withViewport(390, 844, async () => {
+      const tag = await waitFor(() => {
+        const element = canvasElement.querySelector<HTMLElement>('.inline-tag');
+        expect(element).toBeTruthy();
+        return element!;
+      });
+      const sentence = canvasElement.querySelector<HTMLElement>('.sentence')!;
+      const pieces = Array.from(tag.getClientRects());
+      // it wraps with the text: more than one piece
+      await expect(pieces.length, 'the tag wraps across lines').toBeGreaterThan(1);
+      // and starts on the first line, where "The key is order-" ends
+      const firstLine = sentence.getClientRects()[0] ?? sentence.getBoundingClientRect();
+      await expect(
+        Math.abs(pieces[0].top - firstLine.top) < 8,
+        'the tag starts on the line of the text before it'
+      ).toBe(true);
+      // its whole label is there, never cut
+      await expect(tag.textContent).toContain('Postal code');
+    });
   },
 };

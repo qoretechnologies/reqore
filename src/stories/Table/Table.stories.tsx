@@ -17,6 +17,7 @@ import { TReqorePaginationType } from '../../constants/paging';
 import { SIZES, SIZE_TO_PX, TEXT_FROM_SIZE, TOUCH_TARGET_PX } from '../../constants/sizes';
 import { sleep } from '../../helpers/utils';
 import {
+  ReqoreButton,
   ReqoreControlGroup,
   ReqorePanel,
   ReqoreH3,
@@ -31,7 +32,10 @@ import {
 import tableData from '../../mock/tableData';
 import { StoryMeta } from '../utils';
 import { CustomIntentArg, FlatArg, IntentArg, SizeArg, argManager } from '../utils/args';
-import { expectTableContentWithinItsRows } from '../utils/tableGeometry';
+import {
+  expectSetWidthColumnsAtTheirWidth,
+  expectTableContentWithinItsRows,
+} from '../utils/tableGeometry';
 import {
   expectControlsInside,
   expectWordsWhole,
@@ -51,9 +55,11 @@ import {
 } from '../utils/stickyStacking';
 import { buttonSays } from '../utils/buttonSays';
 import { requiredElement } from '../utils/required';
+import { withMouse } from '../utils/mouse';
 import { PHONE_STORY, withTouchScreen } from '../utils/touchScreen';
 import { withViewport } from '../utils/viewport';
 
+import { ThemedSurfaceComparison } from '../utils/themedSurface';
 const { createArg } = argManager<IReqoreTableProps>();
 
 /* What each row's three actions do: the stories that use them check the one picked ran, and no other. */
@@ -454,24 +460,207 @@ const meta = {
     ...IntentArg,
     ...CustomIntentArg('selectedRowIntent'),
   },
+  // Every story, after its play: a column given a width keeps it. The columns come from args; a story
+  // that draws its own table names them in `parameters.setWidths`, and one that checks its tables
+  // itself (one table per size) sets it to false.
+  afterEach: async ({ args, canvasElement, parameters }) => {
+    if (parameters.setWidths === false) {
+      return;
+    }
+    await expectSetWidthColumnsAtTheirWidth(canvasElement, parameters.setWidths ?? args);
+  },
 } as StoryMeta<typeof ReqoreTable>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+const cellBackground = (row: Element, column: string) =>
+  getComputedStyle(
+    requiredElement(`[data-reqore-table-column-id='${column}']`, `the ${column} cell`, row)
+  ).backgroundColor;
+
+const bodyRows = (root: ParentNode) =>
+  Array.from(root.querySelectorAll<HTMLElement>('.reqore-table-body .reqore-table-row'));
+
+/** A column given a width is drawn at it, its header cell and every body cell, to the pixel: no header or value widens it. */
+const expectColumnAtItsWidth = (canvasElement: HTMLElement, dataId: string, width: number) => {
+  const cells = Array.from(
+    canvasElement.querySelectorAll<HTMLElement>(`[data-reqore-table-column-id='${dataId}']`)
+  );
+  // the header cell and at least one body cell
+  expect(cells.length).toBeGreaterThan(1);
+  for (const cell of cells) {
+    expect(Math.abs(cell.getBoundingClientRect().width - width), `a ${dataId} cell is ${width}px`).toBeLessThanOrEqual(1);
+  }
+};
+
+/** The selection column holds its buttons whole, in the header and in every row: none is cut by its cell. */
+const expectSelectionWhole = (canvasElement: HTMLElement) => {
+  const cells = Array.from(
+    canvasElement.querySelectorAll<HTMLElement>("[data-reqore-table-column-id='selectbox']")
+  );
+  // the header cell and at least one row's
+  expect(cells.length).toBeGreaterThan(1);
+  for (const cell of cells) {
+    const button = cell.querySelector<HTMLElement>('.reqore-button');
+    expect(button, 'a selection cell holds its button').toBeTruthy();
+    const cellBox = cell.getBoundingClientRect();
+    const buttonBox = button!.getBoundingClientRect();
+    expect(buttonBox.left, 'the selection button starts inside its cell').toBeGreaterThanOrEqual(cellBox.left - 0.5);
+    expect(buttonBox.right, 'the selection button ends inside its cell').toBeLessThanOrEqual(cellBox.right + 0.5);
+  }
+};
+
+/** Every column's header cell sits over its cells: the same left edge and the same width as the top row's cell. */
+const expectHeadersOverTheirCells = (canvasElement: HTMLElement) => {
+  const [row] = bodyRows(canvasElement);
+  expect(row, 'a row is drawn').toBeTruthy();
+  const headers = Array.from(
+    canvasElement.querySelectorAll<HTMLElement>('.reqore-table-header-wrapper [data-reqore-table-column-id]')
+  );
+  expect(headers.length).toBeGreaterThan(1);
+  for (const header of headers) {
+    const dataId = header.getAttribute('data-reqore-table-column-id');
+    const cell = row.querySelector<HTMLElement>(`.reqore-table-cell[data-reqore-table-column-id='${dataId}']`);
+    expect(cell, `the ${dataId} column has a cell`).toBeTruthy();
+    const headerBox = header.getBoundingClientRect();
+    const cellBox = cell!.getBoundingClientRect();
+    expect(Math.abs(headerBox.left - cellBox.left), `the ${dataId} header starts over its cells`).toBeLessThanOrEqual(1);
+    expect(Math.abs(headerBox.width - cellBox.width), `the ${dataId} header is as wide as its cells`).toBeLessThanOrEqual(1);
+  }
+};
+
+/**
+ * A header its column's width cuts ends in an ellipsis; hovering it shows its whole words (`tooltip`), and a tap or
+ * a click opens its menu, titled with them, so a finger reaches them too.
+ */
+const expectHeaderCutWithItsWordsInTheTooltip = async (
+  canvasElement: HTMLElement,
+  dataId: string,
+  tooltip: string
+) => {
+  const header = requiredElement(
+    `.reqore-table-header-wrapper [data-reqore-table-column-id='${dataId}']`,
+    `the ${dataId} header`,
+    canvasElement
+  );
+  const button = requiredElement('.reqore-table-header-cell', `the ${dataId} header button`, header);
+  const words = requiredElement('.reqore-button-text-content', `the ${dataId} header words`, button);
+  expect(getComputedStyle(words).textOverflow).toBe('ellipsis');
+  expect(words.scrollWidth, 'the header words are cut').toBeGreaterThan(words.clientWidth);
+  // the button stays inside its cell: the cell is not stretched to hold it
+  expect(button.getBoundingClientRect().right).toBeLessThanOrEqual(header.getBoundingClientRect().right + 0.5);
+  await userEvent.hover(button);
+  await waitFor(() =>
+    expect(document.querySelector('.reqore-popover-content')).toHaveTextContent(tooltip)
+  );
+  await userEvent.unhover(button);
+  await userEvent.click(button);
+  const wholeWords = tooltip.split(': ')[0];
+  await waitFor(() =>
+    expect(
+      Array.from(document.querySelectorAll('.reqore-popover-content .reqore-menu-divider')).map(
+        (divider) => divider.textContent
+      )
+    ).toContain(wholeWords)
+  );
+  await userEvent.keyboard('{Escape}');
+  await waitFor(() => expect(document.querySelector('.reqore-popover-content .reqore-menu-divider')).toBeNull());
+  // the picture shows the header at rest: not under the pointer, its words not scrolled, no focus ring
+  await userEvent.unhover(button);
+  button.blur();
+  await waitFor(() => expect(words.scrollLeft).toBe(0));
+};
+
+/**
+ * A row under the mouse lights the cells that take a click, each in its own colour, and no
+ * other: its ID, address and group cells look like those of the row after it. One clickable
+ * cell in the danger intent once lit every cell of the hovered row red.
+ */
+const expectHoverLightsOnlyClickableCells = async (canvasElement: HTMLElement) => {
+  await waitFor(() => expect(bodyRows(canvasElement).length).toBeGreaterThan(2));
+  const [hovered, next] = bodyRows(canvasElement);
+  const ageAtRest = cellBackground(hovered, 'age');
+  await withMouse(async (mouse) => {
+    if (!mouse.real) {
+      return;
+    }
+    await mouse.restOn(requiredElement("[data-reqore-table-column-id='id']", 'the ID cell', hovered));
+    await waitFor(() => expect(cellBackground(hovered, 'age')).not.toBe(ageAtRest));
+    for (const column of ['id', 'address', 'group']) {
+      expect(cellBackground(hovered, column)).toBe(cellBackground(next, column));
+    }
+  });
+};
 
 export const Basic: Story = {
   parameters: {
     docs: {
       description: {
         story:
-          'Renders Table in its default configuration.',
+          'Renders Table in its default configuration, captured with no row hovered. The play rests the mouse on a row and checks that only its clickable age cell lights, in its own colour, then moves the mouse away.',
       },
     },
   },
   args: {
     showHelp: true,
   },
-  play: async ({ canvasElement }) => expectTableContentWithinItsRows(canvasElement),
+  play: async ({ canvasElement }) => {
+    await expectTableContentWithinItsRows(canvasElement);
+    await expectHoverLightsOnlyClickableCells(canvasElement);
+  },
+};
+
+const WIDE_ONLY_COLUMNS: IReqoreTableColumn[] = [
+  { dataId: 'id', header: { label: 'ID' }, width: 60 },
+  { dataId: 'firstName', header: { label: 'First name' }, grow: 1 },
+  // drawn only where the table is at least 400px wide
+  { dataId: 'lastName', header: { label: 'Last name' }, grow: 1, hideBelowWidth: 400 },
+];
+
+const WideOnlyColumnOnMount = () => {
+  const [shown, setShown] = useState(false);
+  return (
+    <div style={{ width: 720 }}>
+      <ReqoreButton className='show-the-table' onClick={() => setShown(true)}>
+        Show the table
+      </ReqoreButton>
+      {shown ? <ReqoreTable columns={WIDE_ONLY_COLUMNS} data={slice(tableData.data, 0, 3)} /> : null}
+    </div>
+  );
+};
+
+export const ColumnsForItsWidthFromTheFirstFrame: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story: `Renders a 720px table, mounted by a click, whose "Last name" column is drawn only where the table is
+          at least 400px wide (\`hideBelowWidth\`). It has that column from its first frame: the play reads the headers in
+          the first animation frame after the click, before that frame is painted.`,
+      },
+    },
+    // Interaction-only: the play is the guard; `Basic` pictures a table with every column.
+    qlip: { skip: true },
+    setWidths: { columns: WIDE_ONLY_COLUMNS },
+  },
+  render: () => <WideOnlyColumnOnMount />,
+  play: async ({ canvasElement }) => {
+    // Read the headers in the next animation frame's callback: it runs before that frame's resize
+    // observations are delivered and before it is painted, so it sees what the first frame draws.
+    fireEvent.click(canvasElement.querySelector<HTMLElement>('.show-the-table')!);
+    const firstHeaders = new Promise<(string | undefined)[]>((resolve) =>
+      requestAnimationFrame(() =>
+        resolve(
+          Array.from(canvasElement.querySelectorAll<HTMLElement>('.reqore-table-header-cell')).map(
+            (cell) => cell.textContent?.trim()
+          )
+        )
+      )
+    );
+    expect(await firstHeaders, 'the first frame draws the wide-only column').toEqual(
+      expect.arrayContaining(['ID', 'First name', 'Last name'])
+    );
+  },
 };
 
 export const ScrollChange: Story = {
@@ -517,6 +706,112 @@ export const ScrollChange: Story = {
     Object.defineProperty(body, 'scrollTop', { value: 0, configurable: true });
     fireEvent.scroll(body);
     await waitFor(() => expect(state()).toContain('Scrolled: no'));
+  },
+};
+
+export const ScrollToTopFloats: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'A table with no title and nothing in its toolbar draws no toolbar row: its headers come first. Scrolled down, a back-to-top button floats at the bottom right of the table, over its rows, and the rows do not move; pressing it scrolls to the top, and the button goes.',
+      },
+    },
+  },
+  args: {
+    height: 300,
+    label: undefined,
+  },
+  play: async ({ canvasElement }) => {
+    const table = await waitFor(() => {
+      const el = canvasElement.querySelector<HTMLElement>('.reqore-table');
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    const body = table.querySelector<HTMLElement>('.reqore-table-body')!;
+    const floating = () => table.querySelector<HTMLElement>('.reqore-table-scroll-top');
+    const titleBar = () => table.querySelector('.reqore-panel-title');
+    // at the top: no toolbar row and no button
+    expect(titleBar()).toBeNull();
+    expect(floating()).toBeNull();
+    const bodyTop = body.getBoundingClientRect().top;
+
+    // scrolled: the button floats at the table's bottom right, and still no row is added
+    body.scrollTo({ top: 400, behavior: 'instant' });
+    const button = await waitFor(() => {
+      expect(floating()).toBeTruthy();
+      return floating()!;
+    });
+    expect(titleBar()).toBeNull();
+    expect(body.getBoundingClientRect().top).toBe(bodyTop);
+    const box = table.getBoundingClientRect();
+    const at = button.getBoundingClientRect();
+    expect(box.right - at.right).toBeGreaterThan(4);
+    expect(box.right - at.right).toBeLessThan(24);
+    expect(box.bottom - at.bottom).toBeGreaterThan(4);
+    expect(box.bottom - at.bottom).toBeLessThan(24);
+
+    // pressed: back at the top, and the button is gone
+    await userEvent.click(within(button).getByRole('button'));
+    await waitFor(() => expect(body.scrollTop).toBe(0));
+    await waitFor(() => expect(floating()).toBeNull());
+  },
+};
+
+const SELECTION_ROWS = [
+  { _selectId: 'a', name: 'Order intake', team: 'Sales' },
+  { _selectId: 'b', name: 'Customer welcome', team: 'Marketing' },
+  { _selectId: 'c', name: 'Stock check', team: 'Warehouse' },
+];
+
+export const SelectedRows: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders three rows, the first and last selected, with the row actions resting at half strength until hovered. A selected row is marked in the selection colour: its checkbox filled, with a soft glow and at full strength, a wash of the colour from the row\'s left edge, and a 3px bar at the edge. The middle row is unmarked.',
+      },
+    },
+  },
+  args: {
+    columns: [
+      { dataId: 'name', header: { label: 'Name' }, grow: 2 },
+      { dataId: 'team', header: { label: 'Team' } },
+    ],
+    data: SELECTION_ROWS,
+    selectable: true,
+    selectionStyle: 'checkbox',
+    selected: ['a', 'c'],
+    actionsRevealOn: 'hover',
+    selectionColor: '#4d8dff',
+    height: undefined,
+    label: undefined,
+  },
+  play: async ({ canvasElement }) => {
+    const rows = await waitFor(() => {
+      const found = Array.from(
+        canvasElement.querySelectorAll<HTMLElement>('.reqore-table-body .reqore-table-row')
+      );
+      expect(found).toHaveLength(3);
+      return found;
+    });
+    const marked = rows.map((row) => row.hasAttribute('data-reqore-table-row-selected'));
+    expect(marked).toEqual([true, false, true]);
+    const checkCell = (row: HTMLElement) =>
+      row.querySelector<HTMLElement>("[data-reqore-table-column-id='selectbox']")!;
+    for (const row of [rows[0], rows[2]]) {
+      // the wash from the left, under the cells
+      expect(getComputedStyle(row, '::before').backgroundImage).toContain('linear-gradient');
+      // the bar and the wash's start in the pinned checkbox cell
+      expect(getComputedStyle(checkCell(row)).backgroundImage).toMatch(/linear-gradient.*linear-gradient/);
+      // the checkbox filled in the colour, with a glow, and never dimmed with the actions
+      const icon = checkCell(row).querySelector<HTMLElement>('.reqore-icon')!;
+      expect(getComputedStyle(icon).backgroundColor).toBe('rgb(77, 141, 255)');
+      expect(getComputedStyle(icon).boxShadow).not.toBe('none');
+      expect(getComputedStyle(checkCell(row).querySelector('.reqore-table-cell-actions')!).opacity).toBe('1');
+    }
+    // the unselected row carries none of it
+    expect(getComputedStyle(checkCell(rows[1])).backgroundImage).not.toMatch(/linear-gradient.*linear-gradient/);
   },
 };
 
@@ -598,8 +893,9 @@ export const GroupedColumns: Story = {
       canvasElement.querySelectorAll('.reqore-table-column-group')
     ) as HTMLElement[];
     const headerRow = groups[0].parentElement as HTMLElement;
+    // a group's cells are in a box of their own in the row, as its headers are in the header
     const rowCells = Array.from(
-      canvasElement.querySelector('.reqore-table-row')?.children ?? []
+      canvasElement.querySelector('.reqore-table-row')?.querySelectorAll('.reqore-table-cell') ?? []
     ) as HTMLElement[];
     const leafHeaders: HTMLElement[] = [];
 
@@ -685,7 +981,8 @@ export const CompactCenteredRuntimeColumns: Story = {
         dataId: 'open',
         align: 'center',
         header: { icon: 'ExternalLinkLine', tooltip: 'Open details' },
-        width: 25,
+        // a set width is the width: the room its header's icon button and the cell's icon need
+        width: 40,
         resizable: false,
         cell: {
           content: () => <ReqoreIcon icon='ExternalLinkLine' size='tiny' />,
@@ -1011,7 +1308,7 @@ export const EmptyData: Story = {
     docs: {
       description: {
         story:
-          'Renders Table with no data so the empty state is visible.',
+          'A table with no rows, nothing searched or filtered: it says "Nothing here yet." and nothing about a search, which nobody made. Its action is still shown.',
       },
     },
   },
@@ -1026,6 +1323,14 @@ export const EmptyData: Story = {
     fill: true,
     actions: [{ icon: 'AddLine', intent: 'info', label: 'Should be shown!', minimal: true }],
   },
+  play: async ({ canvasElement }) => {
+    await waitFor(() =>
+      expect(canvasElement.querySelector('.reqore-table-empty')?.textContent?.trim()).toBe(
+        'Nothing here yet.'
+      )
+    );
+    expect(canvasElement.querySelector('.reqore-table-empty-searched')).toBeNull();
+  },
 };
 
 export const NoDataMessage: Story = {
@@ -1033,13 +1338,25 @@ export const NoDataMessage: Story = {
     docs: {
       description: {
         story:
-          'Renders Table with a custom no-data message.',
+          'A table searched for "asjkghakshgjkashg", which no row holds: a search hid every row, so it says "Nothing to show. Try another search, or fewer filters.", names the search it was given and offers Clear filters.',
       },
     },
   },
   args: {
     filterable: true,
     filter: 'asjkghakshgjkashg',
+  },
+  play: async ({ canvasElement }) => {
+    const empty = () => canvasElement.querySelector<HTMLElement>('.reqore-table-empty');
+    await waitFor(() =>
+      expect(empty()?.textContent).toContain(
+        'Nothing to show. Try another search, or fewer filters.'
+      )
+    );
+    expect(canvasElement.querySelector('.reqore-table-empty-searched')).toBeTruthy();
+    // the search that emptied it, and the way back
+    expect(empty()!.textContent).toContain('“asjkghakshgjkashg”');
+    expect(within(empty()!).getByRole('button', { name: /Clear filters/ })).toBeTruthy();
   },
 };
 
@@ -1062,7 +1379,7 @@ export const AllFiltersActive: Story = {
     docs: {
       description: {
         story:
-          'Renders Table with every filter turned on to prove all filter states render together.',
+          'Renders Table with every filter turned on to prove all filter states render together. The age column is given 100px under the header "Really long age header": it is drawn at 100px, header and cells, its header ends in an ellipsis, hovering it shows the whole header before the column\'s own tooltip, and clicking it opens its menu titled with the whole header.',
       },
     },
   },
@@ -1071,6 +1388,15 @@ export const AllFiltersActive: Story = {
     filter: 'Road',
     columns: defaultColumnsWithFilters,
   },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(bodyRows(canvasElement).length).toBeGreaterThan(0));
+    await waitFor(() => expectColumnAtItsWidth(canvasElement, 'age', 100));
+    await expectHeaderCutWithItsWordsInTheTooltip(
+      canvasElement,
+      'age',
+      'Really long age header: Custom age tooltip'
+    );
+  },
 };
 
 export const HiddenColumns: Story = {
@@ -1078,13 +1404,18 @@ export const HiddenColumns: Story = {
     docs: {
       description: {
         story:
-          'Renders Table with some columns hidden.',
+          'Renders Table with some columns hidden. Every header sits over its column\'s cells, in the grouped columns too.',
       },
     },
   },
   args: {
     showColumnsOptions: true,
     columns: defaultColumnsWithHiddenColumns,
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(bodyRows(canvasElement).length).toBeGreaterThan(0));
+    // First Name reaches its 500px cap here: its spare width goes to the same columns in the header and the rows
+    await waitFor(() => expectHeadersOverTheirCells(canvasElement));
   },
 };
 
@@ -1093,7 +1424,7 @@ export const PinnedColumns: Story = {
     docs: {
       description: {
         story:
-          'Renders Table with pinned columns.',
+          'Renders Table with pinned columns. Every header sits over its column\'s cells, in the grouped columns too.',
       },
     },
   },
@@ -1103,7 +1434,10 @@ export const PinnedColumns: Story = {
     filterable: true,
     showHelp: true,
   },
-  play: async ({ canvasElement }) => expectTableContentWithinItsRows(canvasElement),
+  play: async ({ canvasElement }) => {
+    await expectTableContentWithinItsRows(canvasElement);
+    await waitFor(() => expectHeadersOverTheirCells(canvasElement));
+  },
 };
 
 /* A pinned column at each side, and more columns between them than the box shows. */
@@ -1176,13 +1510,18 @@ export const Selectable: Story = {
     docs: {
       description: {
         story:
-          'Renders Table with selection enabled.',
+          'Renders Table with selection enabled. Each row\'s selection button is whole in its cell, and the select-all button in the header sits over them.',
       },
     },
   },
   args: {
     selectable: true,
     striped: true,
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(bodyRows(canvasElement).length).toBeGreaterThan(0));
+    await waitFor(() => expectSelectionWhole(canvasElement));
+    await waitFor(() => expectHeadersOverTheirCells(canvasElement));
   },
 };
 
@@ -1264,6 +1603,191 @@ export const Exportable: Story = {
   },
 };
 
+/** The alpha of an element's background colour (`rgba(…, a)`; `rgb(…)` is opaque). */
+const backgroundAlpha = (element: Element) => {
+  const parts = getComputedStyle(element).backgroundColor.match(/\(([^)]+)\)/)?.[1].split(',') ?? [];
+  return parts.length === 4 ? Number(parts[3]) : 1;
+};
+
+/** The button sits beside the words, centred on their line. */
+const expectOnOneLine = (words: HTMLElement, button: HTMLElement) => {
+  const wordsBox = words.getBoundingClientRect();
+  const buttonBox = button.getBoundingClientRect();
+  expect(buttonBox.left).toBeGreaterThan(wordsBox.right - 1);
+  expect(
+    Math.abs((buttonBox.top + buttonBox.bottom) / 2 - (wordsBox.top + wordsBox.bottom) / 2)
+  ).toBeLessThan(2);
+};
+
+/** Taps the header checkbox on a phone, checks the summary line's narrow layout, and returns its button. */
+const tapToSelectThePage = async (
+  canvasElement: HTMLElement,
+  touch: Parameters<Parameters<typeof withTouchScreen>[0]>[0]
+) => {
+  const canvas = within(canvasElement);
+  await waitFor(() => expect(canvasElement.querySelectorAll('.reqore-table-row')).toHaveLength(10));
+  await touch.tap(canvasElement.querySelector('.reqore-table-header-cell') as HTMLElement);
+  const summary = await canvas.findByText('All 10 rows on this page are selected.');
+  await expect(summary).toBeVisible();
+  const button = canvas.getByRole('button', { name: 'Select all 30 rows' });
+  if (touch.narrowed) {
+    const bar = canvasElement.querySelector('.reqore-table-selection-bar') as HTMLElement;
+    const summaryBox = summary.getBoundingClientRect();
+    const buttonBox = button.getBoundingClientRect();
+    // the words and the button do not fit on one line, so the button wraps under the words ...
+    expect(buttonBox.top).toBeGreaterThanOrEqual(summaryBox.bottom - 1);
+    // ... at its own width, not the line's ...
+    expect(buttonBox.width).toBeLessThan(bar.getBoundingClientRect().width * 0.75);
+    // ... on the words' edge
+    expect(Math.abs(buttonBox.left - summaryBox.left)).toBeLessThan(1.5);
+  }
+  if (touch.real) {
+    // a finger's height
+    expect(button.getBoundingClientRect().height).toBeGreaterThanOrEqual(TOUCH_TARGET_PX);
+  }
+  return button;
+};
+
+export const SelectAllSelectsThePage: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders thirty rows, ten to a page, in a quiet list's look (no uppercase header, no header dividers). A click on the header checkbox selects the ten rows of the page; a quiet line on the table's top edge says so in secondary text and, on the same line, offers a minimal button to select all thirty rows.",
+      },
+    },
+  },
+  args: {
+    columns: [
+      { dataId: 'name', header: { label: 'Name' }, grow: 1 },
+      { dataId: 'group', header: { label: 'Group' }, grow: 1 },
+    ],
+    data: Array.from({ length: 30 }, (_, i) => ({
+      _selectId: i + 1,
+      name: `Item ${i + 1}`,
+      group: i % 2 ? 'Inventory' : 'Purchasing',
+    })),
+    selectable: true,
+    paging: { itemsPerPage: 10, showPagesAs: 'buttons' },
+    onSelectedChange: fn(),
+    // a quiet list's look
+    minimal: true,
+    headerEffect: { uppercase: false, spaced: 0 },
+    headerDividers: false,
+    selectionStyle: 'checkbox',
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() => expect(canvasElement.querySelectorAll('.reqore-table-row')).toHaveLength(10));
+    await userEvent.click(canvasElement.querySelector('.reqore-table-header-cell')!);
+    await expect(await canvas.findByText('All 10 rows on this page are selected.')).toBeVisible();
+    const selectAll = canvas.getByRole('button', { name: 'Select all 30 rows' });
+    await expect(selectAll).toBeVisible();
+    await expect(args.onSelectedChange).toHaveBeenLastCalledWith([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    // a quiet line right above the table: no band of its own, and the table keeps its corners
+    const bar = canvasElement.querySelector('.reqore-table-selection-bar')!;
+    const wrapper = canvasElement.querySelector('.reqore-table-wrapper')!;
+    expect(bar.nextElementSibling).toBe(wrapper);
+    expect(getComputedStyle(bar).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+    expect(getComputedStyle(wrapper).borderTopLeftRadius).toBe(
+      getComputedStyle(wrapper).borderBottomLeftRadius
+    );
+    // its action is a minimal button, neither outlined nor filled, beside the words
+    expect(getComputedStyle(selectAll).borderTopWidth).toBe('0px');
+    expect(backgroundAlpha(selectAll)).toBeLessThan(0.5);
+    expectOnOneLine(canvas.getByText('All 10 rows on this page are selected.'), selectAll);
+    // the click left the keyboard's focus on the header checkbox; the frame shows the table at rest
+    (document.activeElement as HTMLElement | null)?.blur();
+  },
+};
+
+export const SelectAllAcrossPages: Story = {
+  ...SelectAllSelectsThePage,
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders the same thirty rows after the page is selected and the bar's button is clicked: every row on the three pages is selected, and the bar says all thirty are, with a button to clear the selection.",
+      },
+    },
+  },
+  play: async (context) => {
+    await SelectAllSelectsThePage.play!(context);
+    const canvas = within(context.canvasElement);
+    await userEvent.click(canvas.getByRole('button', { name: 'Select all 30 rows' }));
+    await expect(await canvas.findByText('All 30 rows are selected.')).toBeVisible();
+    const clear = canvas.getByRole('button', { name: 'Clear selection' });
+    await expect(clear).toBeVisible();
+    // the same quiet button, beside the words
+    expect(getComputedStyle(clear).borderTopWidth).toBe('0px');
+    expectOnOneLine(canvas.getByText('All 30 rows are selected.'), clear);
+    // the click left the keyboard's focus on it; a pointer's click draws no ring, so the frame shows none
+    clear.blur();
+    await expect(context.args.onSelectedChange).toHaveBeenLastCalledWith(
+      Array.from({ length: 30 }, (_, i) => i + 1)
+    );
+  },
+};
+
+export const SelectAllOnAPhone: Story = {
+  ...SelectAllSelectsThePage,
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          "Renders the thirty rows on a phone (390 px) with a finger. A tap on the header checkbox selects the page's ten rows; the quiet line on the table's top edge says so, and as the words and the button do not fit on one line, the minimal button to select all thirty wraps under the words, at its own width and on their edge, a finger's height.",
+      },
+    },
+  },
+  render: (args) => (
+    <div style={{ padding: '0 16px', boxSizing: 'border-box' }}>
+      <ReqoreTable {...args} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await withTouchScreen(async (touch) => {
+      await tapToSelectThePage(canvasElement, touch);
+    });
+  },
+};
+
+export const SelectAllAcrossPagesOnAPhone: Story = {
+  ...SelectAllOnAPhone,
+  tags: ['touch'],
+  parameters: {
+    ...SelectAllOnAPhone.parameters,
+    docs: {
+      description: {
+        story:
+          'Renders the same phone after the page is selected and the button under the words is tapped: all thirty rows are selected, and "All 30 rows are selected." and the minimal Clear selection button fit on one line, so they share it.',
+      },
+    },
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await withTouchScreen(async (touch) => {
+      await touch.tap(await tapToSelectThePage(canvasElement, touch));
+      const summary = await canvas.findByText('All 30 rows are selected.');
+      await expect(summary).toBeVisible();
+      const clear = canvas.getByRole('button', { name: 'Clear selection' });
+      if (touch.narrowed) {
+        // the words and the button fit on one line here, so they keep to it
+        expectOnOneLine(summary, clear);
+      }
+      // the tap left the focus on it; the frame shows the line at rest
+      clear.blur();
+      // ...and a finger's hover, which draws no ring: a button's look under the pointer is a hovering pointer's
+      await waitFor(() => expect(getComputedStyle(clear).outlineStyle).toBe('none'));
+    });
+    await expect(args.onSelectedChange).toHaveBeenLastCalledWith(
+      Array.from({ length: 30 }, (_, i) => i + 1)
+    );
+  },
+};
+
 export const FillParent: Story = {
   parameters: {
     docs: {
@@ -1338,7 +1862,11 @@ export const Sizes: Story = {
     wrapperSize: 'big',
     selectable: true,
   },
-  play: async ({ canvasElement }) => expectTableContentWithinItsRows(canvasElement),
+  play: async ({ canvasElement }) => {
+    await expectTableContentWithinItsRows(canvasElement);
+    // the selection column is as wide as its button at every size
+    await waitFor(() => expectSelectionWhole(canvasElement));
+  },
 };
 
 export const DefaultPaging: Story = {
@@ -1420,7 +1948,7 @@ export const CustomCellsAndRows: Story = {
     docs: {
       description: {
         story:
-          'Renders Table with custom cell and row renderers.',
+          'Renders Table with custom cell and row renderers. The custom row gets its cells one after another and lays them out on one line, the ones under a group heading too.',
       },
     },
   },
@@ -1428,6 +1956,19 @@ export const CustomCellsAndRows: Story = {
     headerCellComponent: CustomHeaderCell,
     bodyCellComponent: CustomCell,
     rowComponent: CustomRow,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    // The first row's last name (under Name), address (no group) and occupation (under Data).
+    const [lastName] = await canvas.findAllByText('Zold');
+    const [address] = await canvas.findAllByText('5603 Almo Place');
+    const [occupation] = await canvas.findAllByText('Pharmacist');
+    const tops = [lastName, address, occupation].map((cell) => cell.getBoundingClientRect().top);
+
+    await expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(8);
+    // The custom row lays its cells out itself, so it gets them one after another, not in the
+    // box a group heading is drawn in: that box held them to the columns' widths.
+    await expect(canvasElement.querySelectorAll('.reqore-table-cell-group')).toHaveLength(0);
   },
 };
 
@@ -1909,6 +2450,70 @@ export const ExpandableRows: Story = {
   },
 };
 
+/** A table whose rows change height while it is mounted, as rows a page restyles at a wider width do. */
+const ROWS_THAT_CHANGE_HEIGHT_COLUMNS: IReqoreTableColumn[] = [
+  { dataId: 'firstName', header: { label: 'First name' }, width: 200 },
+  { dataId: 'occupation', header: { label: 'Occupation' }, grow: 1 },
+];
+
+const RowsThatChangeHeight = () => {
+  const [rowHeight, setRowHeight] = useState(56);
+
+  return (
+    <ReqoreControlGroup vertical fluid gapSize='big'>
+      <ReqoreButton fixed className='shorter-rows' onClick={() => setRowHeight(40)}>
+        Shorter rows
+      </ReqoreButton>
+      <ReqoreTable
+        label={`Rows ${rowHeight}px tall`}
+        rowHeight={rowHeight}
+        columns={ROWS_THAT_CHANGE_HEIGHT_COLUMNS}
+        data={slice(tableData.data, 0, 18)}
+        renderExpandedRow={(row: any) => <ReqoreP>{row.occupation}</ReqoreP>}
+      />
+    </ReqoreControlGroup>
+  );
+};
+
+export const ExpandableRowsChangeHeightWhileMounted: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'A table whose rows can open, sized to its 18 rows, mounted with rows 56px tall, then given 40px rows (Shorter rows), as a page that restyles its rows at a wider width does. The rows close up to 40px apart and the last row sits inside the body. The list used to keep the offsets it had worked out for 56px rows, so 40px rows sat 56px apart and the tail fell out of the body.',
+      },
+    },
+    setWidths: { columns: ROWS_THAT_CHANGE_HEIGHT_COLUMNS },
+  },
+  render: () => <RowsThatChangeHeight />,
+  play: async ({ canvasElement }) => {
+    const rowTops = () =>
+      Array.from(canvasElement.querySelectorAll<HTMLElement>('.reqore-table-row'))
+        .map((row) => row.getBoundingClientRect().top)
+        .sort((a, b) => a - b);
+    const gaps = () => {
+      const tops = rowTops();
+      return tops.slice(1, 6).map((top, index) => Math.round(top - tops[index]));
+    };
+
+    await waitFor(() => expect(rowTops().length).toBeGreaterThan(5));
+    await expect(gaps(), 'rows 56px apart at first').toEqual([56, 56, 56, 56, 56]);
+
+    await fireEvent.click(canvasElement.querySelector('.shorter-rows')!);
+
+    await waitFor(() =>
+      expect(canvasElement.textContent).toContain('Rows 40px tall')
+    );
+    await expect(gaps(), 'rows 40px apart once they are 40px tall').toEqual([40, 40, 40, 40, 40]);
+    // The body is as tall as its 18 rows, and the last of them is inside it, not past its end.
+    const body = canvasElement.querySelector<HTMLElement>('.reqore-table-body')!.getBoundingClientRect();
+    await waitFor(() => expect(rowTops().length).toBe(18));
+    await expect(Math.max(...rowTops()) + 40, 'the last row is inside the body').toBeLessThanOrEqual(
+      Math.ceil(body.bottom) + 1
+    );
+  },
+};
+
 /** One at a time — for detail heavy enough that two open at once is a scroll. */
 export const ExpandableRowsSingle: Story = {
   parameters: {
@@ -2073,6 +2678,26 @@ const expectPanelStaysInView = async (canvasElement: HTMLElement) => {
   fireEvent.scroll(body);
   await expect(body.scrollLeft).toBeGreaterThan(0);
 
+  // A disabled row's pinned cells stay opaque, so the columns scrolling under them do not show
+  // through: dimmed as a whole like the row's other cells (20%), a disabled row's text ran under
+  // its actions column. Their content is dimmed by their own paint laid over it (80%).
+  const disabledRows = [...body.querySelectorAll<HTMLElement>('.reqore-table-row')].filter((tableRow) =>
+    [...tableRow.querySelectorAll<HTMLElement>('[data-reqore-table-column-id]')].some(
+      (tableCell) => getComputedStyle(tableCell).opacity === '0.2'
+    )
+  );
+
+  await expect(disabledRows.length).toBeGreaterThan(0);
+
+  for (const disabledRow of disabledRows) {
+    for (const id of ['expander', 'actions']) {
+      const pinned = disabledRow.querySelector<HTMLElement>(`[data-reqore-table-column-id="${id}"]`)!;
+
+      await expect(getComputedStyle(pinned).opacity).toBe('1');
+      await expect(getComputedStyle(pinned, '::before').opacity).toBe('0.8');
+    }
+  }
+
   const visible = body.getBoundingClientRect();
   // The open row's pinned columns stayed pinned…
   near(cell('expander').getBoundingClientRect().left, visible.left);
@@ -2100,7 +2725,9 @@ export const ExpandableRowsNarrow: Story = {
           'row open, scrolled partway to the right. The open panel is exactly as wide as ' +
           'the table shows and stays in view while the columns move under it, so its text ' +
           'wraps to the width it is read at. The pinned expander column stays on the left ' +
-          'and the pinned actions column on the right, in the open row as in every other.',
+          'and the pinned actions column on the right, in the open row as in every other, ' +
+          'and on a disabled row they stay opaque, their content dimmed, so the columns ' +
+          'scrolling under them do not show through.',
       },
     },
   },
@@ -2128,7 +2755,8 @@ export const ExpandableRowsNarrowWrapped: Story = {
           'The same narrow table, open row and partway scroll as `Expandable Rows Narrow`, ' +
           'with `wrap` set, so cell text wraps and the body renders every row instead of a ' +
           'window of them. The open panel is again exactly as wide as the table shows and ' +
-          'stays in view, and the open row keeps its pinned columns at either edge.',
+          'stays in view, and the open row keeps its pinned columns at either edge, opaque on a ' +
+          'disabled row.',
       },
     },
   },
@@ -2363,6 +2991,8 @@ export const LongContentAtEverySize: Story = {
           'table converts through held only the middle five sizes.',
       },
     },
+    // seven tables, one per size: the play checks each column's width at its table's size
+    setWidths: false,
   },
   args: {
     columns: customContentColumns,
@@ -2378,7 +3008,7 @@ export const LongContentAtEverySize: Story = {
       ))}
     </div>
   ),
-  play: async ({ canvasElement }) => {
+  play: async ({ args, canvasElement }) => {
     const tables = await waitFor(() => {
       const found = Array.from(
         canvasElement.querySelectorAll<HTMLElement>('.reqore-table-wrapper')
@@ -2404,6 +3034,7 @@ export const LongContentAtEverySize: Story = {
       await expect(getComputedStyle(cell).fontSize, `cell font size at size "${size}"`).toBe(
         `${TEXT_FROM_SIZE[size]}px`
       );
+      expectSetWidthColumnsAtTheirWidth(tables[index], { ...args, size });
     }
 
     await expectTableContentWithinItsRows(canvasElement);
@@ -2746,7 +3377,7 @@ export const SearchFoldedOnATouchScreen: Story = {
     docs: {
       description: {
         story:
-          'Renders the card on a phone (390 px) with a finger: "Workflows" whole beside the search button. A tap on the button opens the search field across the toolbar; a tap on the rows while it is empty closes it, and the title is back.',
+          'Renders the card on a phone (390 px) with a finger: "Workflows" whole beside the search button. A tap on the button opens the search field across the toolbar; a tap on the rows while it is empty closes it, and the title is back. The row the finger touched is not left lit.',
       },
     },
   },
@@ -2760,6 +3391,11 @@ export const SearchFoldedOnATouchScreen: Story = {
       await touch.tap(card.querySelector('.reqore-table-body') ?? card.querySelector('.reqore-table-row')!);
       await expectSearchFolded(card);
     });
+    // A finger leaves no row lit: after the tap, each column looks the same in every row.
+    for (const column of ['id', 'address', 'age']) {
+      const looks = new Set(bodyRows(card).map((row) => cellBackground(row, column)));
+      expect(looks.size).toBe(1);
+    }
   },
 };
 
@@ -2817,7 +3453,7 @@ export const TitleWordWiderThanItsSpace: Story = {
     docs: {
       description: {
         story:
-          "Renders a searchable table in a 320px box whose title is one word wider than the space left beside its search button and more button: only then is the word broken, and it stays inside the title's box, as the controls stay inside the panel.",
+          "Renders a searchable table in a 320px box and in a 220px box, titled with one word wider than the space left beside its search button and more button. At 320px the word shrinks until it fits whole (a title keeps its words: it wraps, then shrinks, then is cut). At 220px it is too wide even at the smallest size a title takes, so only then is it broken, and it stays inside the title's box, as the controls stay inside the panel.",
       },
     },
   },
@@ -2827,22 +3463,40 @@ export const TitleWordWiderThanItsSpace: Story = {
     height: 400,
   },
   render: (args) => (
-    <div className='narrow-table-box' style={{ width: 320 }}>
-      <ReqoreTable {...args} />
-    </div>
+    <ReqoreControlGroup vertical gapSize='big'>
+      <div className='narrow-table-box' style={{ width: 320 }}>
+        <ReqoreTable {...args} />
+      </div>
+      <div className='narrower-table-box' style={{ width: 220 }}>
+        <ReqoreTable {...args} />
+      </div>
+    </ReqoreControlGroup>
   ),
   play: async ({ canvasElement }) => {
-    const box = canvasElement.querySelector('.narrow-table-box') as HTMLElement;
-    // narrow, the search is its button until it is used
-    await waitFor(() => expect(box.querySelector('.reqore-table-search-toggle')).toBeTruthy());
-    await expectControlsInside(box, box.querySelector('.reqore-panel-title') as HTMLElement);
-    const label = box.querySelector('.reqore-panel-title-label-box') as HTMLElement;
-    // broken, because it does not fit whole: not cut off at the box's edge
+    for (const selector of ['.narrow-table-box', '.narrower-table-box']) {
+      const box = canvasElement.querySelector(selector) as HTMLElement;
+      // narrow, the search is its button until it is used
+      await waitFor(() => expect(box.querySelector('.reqore-table-search-toggle')).toBeTruthy());
+      await expectControlsInside(box, box.querySelector('.reqore-panel-title') as HTMLElement);
+      const heading = box.querySelector('.reqore-panel-title-label-box .reqore-heading') as HTMLElement;
+      // never cut off at the box's edge
+      expect(heading.scrollWidth).toBeLessThanOrEqual(heading.clientWidth + 1);
+    }
+
+    const label = (selector: string) =>
+      canvasElement.querySelector(`${selector} .reqore-panel-title-label-box`) as HTMLElement;
+    const fontPx = (selector: string) =>
+      parseFloat(getComputedStyle(label(selector).querySelector('.reqore-heading') as HTMLElement).fontSize);
+
+    // 320px: whole, because it shrank to fit
+    await waitFor(() => expect(wordsBrokenAcrossLines(label('.narrow-table-box'))).toEqual([]));
+    // 220px: broken, because it does not fit whole even at the smallest size
     await waitFor(() =>
-      expect(wordsBrokenAcrossLines(label)).toEqual(['Supercalifragilisticexpialidocious'])
+      expect(wordsBrokenAcrossLines(label('.narrower-table-box'))).toEqual([
+        'Supercalifragilisticexpialidocious',
+      ])
     );
-    const heading = label.querySelector('.reqore-heading') as HTMLElement;
-    expect(heading.scrollWidth).toBeLessThanOrEqual(heading.clientWidth + 1);
+    expect(fontPx('.narrower-table-box')).toBeLessThanOrEqual(fontPx('.narrow-table-box'));
   },
 };
 
@@ -3242,6 +3896,78 @@ export const RowActionsMenuFromTheKeyboard: Story = {
   },
 };
 
+/* Three plain columns, so a row holds nothing of its own to tab to. */
+const KEYBOARD_COLUMNS: IReqoreTableColumn[] = [
+  { dataId: 'firstName', header: { label: 'First name' }, grow: 1 },
+  { dataId: 'lastName', header: { label: 'Last name' }, grow: 1 },
+  { dataId: 'address', header: { label: 'Address' }, grow: 2 },
+];
+
+export const RowsOpenFromTheKeyboard: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a table whose rows open on a click (`onRowClick`). Each row is a tab stop: Enter opens the focused row, Tab moves to the next row (past the second, which is disabled and opens on no click) and Space opens that one. The focused row draws the focus ring inside its edge, where the scroll area cannot cut it off, and the toolbar\'s icon buttons say what they are ("Show / hide columns", "More").',
+      },
+    },
+  },
+  args: {
+    columns: KEYBOARD_COLUMNS,
+    data: slice(tableData.data, 0, 4),
+    sort: undefined,
+    height: 300,
+    label: 'Customers',
+    exportable: true,
+    showColumnsOptions: true,
+    onRowClick: fn(),
+  },
+  render: (args) => (
+    <div style={{ width: 720 }}>
+      <ReqoreTable {...args} />
+    </div>
+  ),
+  play: async ({ canvasElement, args }) => {
+    const rows = await waitFor(() => {
+      const found = Array.from(canvasElement.querySelectorAll<HTMLElement>('.reqore-table-row'));
+
+      expect(found).toHaveLength(4);
+
+      return found;
+    });
+    const opened = () => (args.onRowClick as ReturnType<typeof fn>).mock.calls.map(([row]) => row);
+
+    // The second row is disabled (`_disabled`): it opens on no click, so it is no tab stop.
+    expect(rows.map((row) => row.getAttribute('tabindex'))).toEqual(['0', null, '0', '0']);
+
+    rows[0].focus();
+    await userEvent.keyboard('{Enter}');
+    expect(opened()).toHaveLength(1);
+    expect(rows[0].textContent).toContain(opened()[0].firstName);
+
+    await userEvent.tab();
+    expect(document.activeElement).toBe(rows[2]);
+    await userEvent.keyboard(' ');
+    expect(opened()).toHaveLength(2);
+    expect(rows[2].textContent).toContain(opened()[1].firstName);
+
+    // The ring sits inside the row, a layer over it: the scroll area around the rows would cut one
+    // drawn outside, and pinned cells would cover one drawn under them.
+    expect(rows[2].matches(':focus-visible')).toBe(true);
+    const ring = getComputedStyle(rows[2], '::after');
+    expect(ring.borderTopStyle).toBe('solid');
+    expect(ring.borderTopWidth).toBe('2px');
+    expect(ring.top).toBe('0px');
+    expect(ring.left).toBe('0px');
+
+    expect(canvasElement.querySelector('.reqore-table-columns-options')).toHaveAttribute(
+      'aria-label',
+      'Show / hide columns'
+    );
+    expect(canvasElement.querySelector('.reqore-table-more')).toHaveAttribute('aria-label', 'More');
+  },
+};
+
 export const RowActionsMenuOnATouchScreen: Story = {
   tags: ['touch'],
   globals: PHONE_STORY.globals,
@@ -3304,5 +4030,275 @@ export const RowActionsMenuOnATouchScreen: Story = {
         );
       }
     });
+  },
+};
+
+const THEMED_SURFACE_COLUMNS: IReqoreTableColumn[] = [
+  { dataId: 'area', header: { label: 'Area' }, pin: 'left', width: 200 },
+  { dataId: 'events', header: { label: 'Events' }, width: 120 },
+  { dataId: 'success', header: { label: 'Success' }, width: 120 },
+];
+
+export const ThemedPanelSurface: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a table with a pinned first column on the default and on the themed surface: with `theme.panel` set the rows and the pinned cells sit on the panel surface, their lines are the hairline, and the header cells take the themed button surface.',
+      },
+    },
+    setWidths: { columns: THEMED_SURFACE_COLUMNS },
+  },
+  render: () => (
+    <ThemedSurfaceComparison>
+      <ReqoreTable
+        label='Business areas'
+        columns={THEMED_SURFACE_COLUMNS}
+        data={[
+          { area: 'Order Management', events: 4820, success: '96.9%' },
+          { area: 'Payment Processing', events: 1812, success: '91.3%' },
+          { area: 'Inventory Management', events: 1190, success: '99.2%' },
+        ]}
+      />
+    </ThemedSurfaceComparison>
+  ),
+};
+
+const NUMBER_CELL_COLUMNS: IReqoreTableColumn[] = [
+  { dataId: 'file', header: { label: 'File' }, width: 200 },
+  { dataId: 'covered', header: { label: 'Covered' }, cell: { content: 'number' }, width: 100, align: 'right' },
+  { dataId: 'lines', header: { label: 'Lines' }, cell: { content: 'number' }, width: 100, align: 'right' },
+];
+
+export const ANumberCellIsUpright: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a coverage table whose Covered and Lines columns are number cells (`cell: { content: "number" }`), right-aligned. Each figure is upright and in tabular figures, so the digits line up down the column; it was drawn in italics.',
+      },
+    },
+    setWidths: { columns: NUMBER_CELL_COLUMNS },
+  },
+  render: () => (
+    <div style={{ width: 480 }}>
+      <ReqoreTable
+        className='number-cells'
+        label='Coverage'
+        columns={NUMBER_CELL_COLUMNS}
+        data={[
+          { _id: 1, file: 'orders.ts', covered: 128, lines: 140 },
+          { _id: 2, file: 'payments.ts', covered: 96, lines: 111 },
+          { _id: 3, file: 'stock.ts', covered: 1204, lines: 1310 },
+        ]}
+      />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const figures = await waitFor(() => {
+      const found = canvasElement.querySelectorAll<HTMLElement>(
+        '.number-cells .reqore-table-number'
+      );
+      expect(found).toHaveLength(6);
+      return [...found];
+    });
+    for (const figure of figures) {
+      const style = getComputedStyle(figure);
+      await expect(style.fontStyle).toBe('normal');
+      await expect(style.fontVariantNumeric).toContain('tabular-nums');
+    }
+  },
+};
+
+
+/** An endpoints list whose last column is given a width narrower than its header, as a host gives one. */
+const NARROW_HEADER_COLUMNS: IReqoreTableColumn[] = [
+  { dataId: 'endpoint', header: { label: 'Endpoint' }, grow: 2 },
+  { dataId: 'calls', header: { label: 'Calls' }, width: 70, align: 'right' },
+  {
+    dataId: 'slowest',
+    header: { label: 'Slowest 5%' },
+    width: 80,
+    align: 'right',
+    sortable: true,
+    // the value is milliseconds, so it sorts as a number; the cell writes it for a reader
+    cell: { content: ({ slowest }) => formatDuration(slowest) },
+  },
+];
+
+/** "820 ms", "1.4 s": a duration as a reader reads it, the value kept in milliseconds. */
+const formatDuration = (ms: number) => (ms < 1000 ? `${ms} ms` : `${ms / 1000} s`);
+
+const NARROW_HEADER_DATA = [
+  { _selectId: 'orders', endpoint: '/orders', calls: 12040, slowest: 820 },
+  { _selectId: 'invoices', endpoint: '/invoices', calls: 3112, slowest: 1400 },
+  { _selectId: 'customers', endpoint: '/customers', calls: 845, slowest: 310 },
+];
+
+/** The Slowest 5% cells from the top row down. */
+const slowestColumnReads = (canvasElement: HTMLElement) =>
+  Array.from(
+    canvasElement.querySelectorAll<HTMLElement>(
+      ".reqore-table-body .reqore-table-cell[data-reqore-table-column-id='slowest']"
+    )
+  ).map((cell) => cell.textContent?.trim());
+
+/** A header given no width is whole: none of the boxes its words are drawn in is cut short. The cell
+ *  itself is not one of them: its resize handle reaches across the line to the next column. */
+const expectHeaderWhole = (canvasElement: HTMLElement, dataId: string) => {
+  const cell = requiredElement(
+    `.reqore-table-header-wrapper [data-reqore-table-column-id='${dataId}']`,
+    `the ${dataId} header`,
+    canvasElement
+  );
+  const boxes = Array.from(cell.querySelectorAll<HTMLElement>('*')).filter(
+    (box) =>
+      !box.closest('.reqore-table-header-resize') && !box.querySelector('.reqore-table-header-resize')
+  );
+  expect(boxes.length, `the ${dataId} header draws its words`).toBeGreaterThan(0);
+  for (const box of boxes) {
+    expect(box.scrollWidth, `"${cell.textContent}" is whole (${box.className})`).toBeLessThanOrEqual(
+      box.clientWidth + 1
+    );
+  }
+};
+
+const expectSetWidthKeptAndHeaderCut = async (canvasElement: HTMLElement) => {
+  await within(canvasElement).findByText('/orders');
+  await waitFor(() => expectColumnAtItsWidth(canvasElement, 'slowest', 80));
+  expectHeaderWhole(canvasElement, 'endpoint');
+  await expectHeaderCutWithItsWordsInTheTooltip(canvasElement, 'slowest', 'Slowest 5%');
+};
+
+export const ASetWidthColumnKeepsItsWidth: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'An endpoints list whose last column is given 80px under the header Slowest 5%, sorted by it with an arrow, slowest first (1.4 s, 820 ms, 310 ms). The column stays 80px wide, header and cells, room for its values but not its header: the header ends in an ellipsis, hovering it shows the whole header, and clicking it opens its menu titled with the whole header. The Endpoint column, given no width, is as wide as its header.',
+      },
+    },
+    setWidths: { columns: NARROW_HEADER_COLUMNS },
+  },
+  render: () => (
+    <ReqoreTable
+      label='Endpoints'
+      columns={NARROW_HEADER_COLUMNS}
+      data={NARROW_HEADER_DATA}
+      sort={{ by: 'slowest', direction: 'desc' }}
+      sortIndicator='arrow'
+      height={300}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    await expectSetWidthKeptAndHeaderCut(canvasElement);
+    // slowest first, by the time itself: as text, 820 ms came before 310 ms and 1.4 s
+    expect(slowestColumnReads(canvasElement)).toEqual(['1.4 s', '820 ms', '310 ms']);
+  },
+};
+
+export const ASetWidthColumnKeepsItsWidthOnAPhone: Story = {
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          'The same endpoints list on a phone (390 px): the Slowest 5% column stays 80px wide there too, its header ends in an ellipsis, and a tap opens its menu titled with the whole header.',
+      },
+    },
+    setWidths: { columns: NARROW_HEADER_COLUMNS },
+  },
+  render: () => (
+    <ReqoreTable
+      label='Endpoints'
+      columns={NARROW_HEADER_COLUMNS}
+      data={NARROW_HEADER_DATA}
+      height={300}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    await expectSetWidthKeptAndHeaderCut(canvasElement);
+  },
+};
+
+/** A table of six columns, far wider together than a phone, with nothing pinned. */
+const WIDE_COLUMNS: IReqoreTableColumn[] = [
+  { dataId: 'order', header: { label: 'Order' }, width: 120 },
+  { dataId: 'customer', header: { label: 'Customer' }, width: 160 },
+  { dataId: 'status', header: { label: 'Status' }, width: 120 },
+  { dataId: 'amount', header: { label: 'Amount' }, width: 120, align: 'right' },
+  { dataId: 'region', header: { label: 'Region' }, width: 140 },
+  { dataId: 'updated', header: { label: 'Updated' }, width: 140 },
+];
+
+const WIDE_DATA = [
+  { order: 'ORD-1001', customer: 'Northwind', status: 'Shipped', amount: '$1,240', region: 'Europe', updated: '2 min ago' },
+  { order: 'ORD-1002', customer: 'Contoso', status: 'Waiting', amount: '$310', region: 'Americas', updated: '8 min ago' },
+  { order: 'ORD-1003', customer: 'Fabrikam', status: 'Shipped', amount: '$5,020', region: 'Asia', updated: '1 h ago' },
+  { order: 'ORD-1004', customer: 'Adventure Works', status: 'Failed', amount: '$76', region: 'Europe', updated: '3 h ago' },
+];
+
+/** The mask a table's scroll box draws, as the browser computes it. */
+const maskOf = (element: Element) => {
+  const style = getComputedStyle(element);
+  return style.maskImage || style.getPropertyValue('-webkit-mask-image');
+};
+
+const renderWideTable = () => (
+  <ReqoreTable label='Orders' columns={WIDE_COLUMNS} data={WIDE_DATA} height={260} />
+);
+
+export const ScrollsSidewaysWithAFadeOnAPhone: Story = {
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story: `Renders a table of six columns on a phone (390 px), far wider than the screen, with nothing pinned. A phone draws no scrollbar, so the right edge of the rows and the header fades out to say there are more columns; the left edge, with nothing before it, does not.`,
+      },
+    },
+    setWidths: { columns: WIDE_COLUMNS },
+  },
+  render: renderWideTable,
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByText('ORD-1001');
+    const body = requiredElement<HTMLElement>('.reqore-table-body', 'the body', canvasElement);
+    const header = requiredElement<HTMLElement>('.reqore-table-header-wrapper', 'the header', canvasElement);
+    await waitFor(() => expect(body.getAttribute('data-reqore-table-fade')).toBe('right'));
+    expect(header.getAttribute('data-reqore-table-fade')).toBe('right');
+    for (const box of [body, header]) {
+      expect(maskOf(box), 'the edge with more fades').toContain('linear-gradient');
+    }
+  },
+};
+
+export const ScrollsSidewaysWithAFadeOnAPhoneAtTheEnd: Story = {
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story: `The same wide table on a phone, scrolled sideways as far as it goes: the left edge fades, since columns are now hidden before it, and the right edge, with nothing past it, is drawn whole. Scrolled to the middle, both edges fade.`,
+      },
+    },
+    setWidths: { columns: WIDE_COLUMNS },
+  },
+  render: renderWideTable,
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByText('ORD-1001');
+    const body = requiredElement<HTMLElement>('.reqore-table-body', 'the body', canvasElement);
+    const header = requiredElement<HTMLElement>('.reqore-table-header-wrapper', 'the header', canvasElement);
+    await waitFor(() => expect(body.getAttribute('data-reqore-table-fade')).toBe('right'));
+
+    body.scrollLeft = 120;
+    await waitFor(() => expect(body.getAttribute('data-reqore-table-fade')).toBe('left right'));
+
+    body.scrollLeft = body.scrollWidth;
+    await waitFor(() => expect(body.getAttribute('data-reqore-table-fade')).toBe('left'));
+    expect(header.getAttribute('data-reqore-table-fade')).toBe('left');
+    // the header follows the body to its end, and fades on the same edge
+    await waitFor(() => expect(header.scrollLeft).toBe(body.scrollLeft));
+    expect(maskOf(body)).toContain('linear-gradient');
   },
 };

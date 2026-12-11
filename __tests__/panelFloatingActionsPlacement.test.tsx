@@ -61,6 +61,17 @@ class TestResizeObserver {
   }
 }
 
+/**
+ * The observer that places the floating actions: the one watching them. The panel's own size
+ * (`useMeasuredSize`) has an observer of its own, so it is not simply the first one made.
+ */
+const placementObserver = () => {
+  const actions = document.querySelector('.reqore-panel-floating-actions');
+  const observer = TestResizeObserver.instances.find((candidate) => !!actions && candidate.observed.has(actions));
+  expect(observer).toBeDefined();
+  return observer!;
+};
+
 beforeEach(() => {
   vi.useFakeTimers();
   panel = { ...INITIAL_PANEL };
@@ -234,7 +245,7 @@ test('they are placed once per frame, however many changes come in during it', a
 test('a panel whose actions are hidden again places them no more, and observes nothing', async () => {
   renderPanel();
   await hover();
-  const [observer] = TestResizeObserver.instances;
+  const observer = placementObserver();
   expect(observer.observed.has(panelElement())).toBe(true);
   expect(observer.observed.has(floatingActions()!)).toBe(true);
 
@@ -264,7 +275,7 @@ test('a panel whose actions are hidden again places them no more, and observes n
 test('a panel that is gone places nothing in a frame asked for before it went', async () => {
   const { unmount } = renderPanel();
   await hover();
-  const [observer] = TestResizeObserver.instances;
+  const observer = placementObserver();
 
   act(() => {
     window.dispatchEvent(new Event('resize'));

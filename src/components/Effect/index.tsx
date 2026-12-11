@@ -1,9 +1,11 @@
 import { rgba } from 'polished';
 import { HTMLAttributes } from 'react';
 import { css, keyframes } from 'styled-components';
+import { reqoreMedia } from '../../constants/breakpoints';
 import { Colors } from '../../constants/colors';
 import { getFontFamily, TReqoreFontFamilyShorthand } from '../../constants/fonts';
-import { TEXT_FROM_SIZE, TSizes, WEIGHT_TO_NUMBER } from '../../constants/sizes';
+import { TSizes, WEIGHT_TO_NUMBER } from '../../constants/sizes';
+import { getTextSize } from '../../helpers/typeScale';
 import { IReqoreTheme, TReqoreIntent } from '../../constants/theme';
 import {
   changeLightness,
@@ -172,6 +174,12 @@ export interface IReqoreEffect extends IReqoreEffectFilters {
    */
   gradient?: IReqoreEffectGradient | IReqoreEffectGradient[];
   noWrap?: boolean;
+  /**
+   * Tabular figures: every digit takes the same width, so numbers in a column, a counter that
+   * ticks, or a row of statistics line up instead of jittering (`font-variant-numeric:
+   * tabular-nums`).
+   */
+  tabularNums?: boolean;
   spaced?: number;
 
   weight?: number | 'thin' | 'light' | 'normal' | 'bold' | 'thick';
@@ -368,8 +376,10 @@ export const withGlow = (theme: IReqoreTheme, effect: IReqoreEffect | undefined,
     case 'hover':
       return css`
         ${base}
-        &:hover {
-          ${both}
+        @media ${reqoreMedia.hover} {
+          &:hover {
+            ${both}
+          }
         }
       `;
     case 'focus':
@@ -496,6 +506,20 @@ export const StyledEffect = styled.span.withConfig({
 
     const gradient = paddingLayers.join(', ');
     const gradientActive = paddingLayersActive.join(', ');
+    // An interactive gradient lit: under the pointer, on focus and while pressed.
+    const gradientLit = css`
+      background: ${gradientActive};
+      border-color: ${borderHoverColor} !important;
+
+      ${primary.animate === 'hover' ||
+      (primary.animate === 'active' && active) ||
+      primary.animate === 'always'
+        ? css`
+            background-size: 200% 200%;
+            animation: ${StyledGradientKeyframes} ${primary.animationSpeed || 2}s linear infinite;
+          `
+        : undefined}
+    `;
 
     return css`
       background: ${active ? gradientActive : gradient};
@@ -524,21 +548,15 @@ export const StyledEffect = styled.span.withConfig({
       css`
         cursor: pointer;
 
-        &:hover,
         &:focus,
         &:active {
-          background: ${gradientActive};
-          border-color: ${borderHoverColor} !important;
+          ${gradientLit}
+        }
 
-          ${primary.animate === 'hover' ||
-          (primary.animate === 'active' && active) ||
-          primary.animate === 'always'
-            ? css`
-                background-size: 200% 200%;
-                animation: ${StyledGradientKeyframes} ${primary.animationSpeed || 2}s linear
-                  infinite;
-              `
-            : undefined}
+        @media ${reqoreMedia.hover} {
+          &:hover {
+            ${gradientLit}
+          }
         }
       `}
     `;
@@ -581,8 +599,10 @@ export const StyledEffect = styled.span.withConfig({
 
     if (primaryGlow.when === 'hover') {
       return css`
-        &:hover {
-          ${glow}
+        @media ${reqoreMedia.hover} {
+          &:hover {
+            ${glow}
+          }
         }
       `;
     }
@@ -663,6 +683,13 @@ ${({ effect }: IReqoreTextEffectProps) =>
         `
       : undefined}
 
+  ${({ effect }: IReqoreTextEffectProps) =>
+    effect?.tabularNums
+      ? css`
+          font-variant-numeric: tabular-nums;
+        `
+      : undefined}
+
   ${({ effect, theme }: IReqoreTextEffectProps) =>
     effect && effect.color
       ? css`
@@ -684,11 +711,11 @@ ${({ effect }: IReqoreTextEffectProps) =>
         `
       : undefined}
 
-  ${({ effect }: IReqoreTextEffectProps) =>
+  ${({ effect, theme }: IReqoreTextEffectProps) =>
     effect && effect.textSize
       ? css`
           font-size: ${isStringSize(effect.textSize)
-            ? `${TEXT_FROM_SIZE[effect.textSize]}px`
+            ? `${getTextSize(theme, effect.textSize as TSizes)}px`
             : effect.textSize} !important;
         `
       : undefined}

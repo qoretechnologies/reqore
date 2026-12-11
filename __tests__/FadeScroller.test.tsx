@@ -1,3 +1,4 @@
+import { createRef } from 'react';
 import { fireEvent, render } from '@testing-library/react';
 import {
   ReqoreContent,
@@ -45,6 +46,21 @@ test('Renders <FadeScroller /> with its class hooks and children', () => {
   expect(document.querySelectorAll('.reqore-fade-scroller').length).toBe(1);
   expect(document.querySelectorAll('.reqore-fade-scroller-content').length).toBe(1);
   expect(document.querySelectorAll('.reqore-tag').length).toBe(3);
+});
+
+test('Hands out the wrapper and scroll viewport separately and clears both refs on unmount', () => {
+  const outerRef = createRef<HTMLDivElement>();
+  const contentRef = vi.fn();
+  const { unmount } = mount(
+    <ReqoreFadeScroller ref={outerRef} contentRef={contentRef}>
+      <Chips />
+    </ReqoreFadeScroller>
+  );
+  expect(outerRef.current).toBe(wrapper());
+  expect(contentRef).toHaveBeenLastCalledWith(content());
+  unmount();
+  expect(outerRef.current).toBeNull();
+  expect(contentRef).toHaveBeenLastCalledWith(null);
 });
 
 test('Renders <FadeScroller /> as a single non-wrapping scrollable row', () => {

@@ -1,4 +1,4 @@
-import { fireEvent, render } from '@testing-library/react';
+import { fireEvent, render, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { act } from 'react-dom/test-utils';
 import { ReqoreLayoutContent, ReqoreTable, ReqoreUIProvider } from '../src';
@@ -409,6 +409,10 @@ test('Rows on <Table /> cannot be selected if _selectId is missing', () => {
   expect(fn).toHaveBeenCalledTimes(1);
 });
 
+/* Both draw every row of a table with no virtualisation, which takes jsdom about 10-30s, and more on a loaded
+   machine: the suite's 30s cut them off there. Their own limit, not a skip. */
+const SLOW_TABLE_TIMEOUT = 120_000;
+
 test('Non-virtualized <Table /> renders every row in the DOM', () => {
   const data: IReqoreTableProps = {
     ...tableData,
@@ -425,7 +429,7 @@ test('Non-virtualized <Table /> renders every row in the DOM', () => {
   );
 
   expect(document.querySelectorAll('.reqore-table-row').length).toBe(tableData.data.length);
-});
+}, SLOW_TABLE_TIMEOUT);
 
 test('Wrapped <Table /> renders rows with min-height instead of fixed height', () => {
   const longText =
@@ -489,7 +493,7 @@ test('A wrapped <Table /> says so when it is also given a rowHeight it cannot us
   } finally {
     warn.mockRestore();
   }
-});
+}, SLOW_TABLE_TIMEOUT);
 
 test('A virtualized <Table /> takes its rowHeight without a warning', () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -632,6 +636,59 @@ test('<Table /> renders a single header wrapper even with pinned columns', () =>
 
   expect(document.querySelectorAll('.reqore-table-header-wrapper').length).toBe(1);
   expect(document.querySelectorAll('.reqore-table-wrapper').length).toBe(1);
+});
+
+test('<Table /> marks its scroll containers only while columns are hidden under a pinned edge', () => {
+  const data: IReqoreTableProps = {
+    ...tableData,
+    columns: [
+      { dataId: 'id', header: { label: 'ID' }, width: 60, pin: 'left' },
+      { dataId: 'firstName', header: { label: 'First Name' }, width: 150 },
+      { dataId: 'lastName', header: { label: 'Last Name' }, width: 150 },
+      { dataId: 'address', header: { label: 'Address' }, width: 300, pin: 'right' },
+    ],
+  };
+
+  render(
+    <ReqoreUIProvider>
+      <ReqoreLayoutContent>
+        <ReqoreTable {...data} />
+      </ReqoreLayoutContent>
+    </ReqoreUIProvider>
+  );
+
+  const body = document.querySelector('.reqore-table-body')!;
+  const header = document.querySelector('.reqore-table-header-wrapper')!;
+  // jsdom lays nothing out: nothing is wider than its viewport, nothing is hidden.
+  expect(body.getAttribute('data-reqore-table-overflow')).toBeNull();
+  expect(header.getAttribute('data-reqore-table-overflow')).toBeNull();
+
+  // A viewport narrower than its columns, scrolled to the start: columns are
+  // hidden to the right, under the right-pinned edge only.
+  Object.defineProperty(body, 'scrollWidth', { configurable: true, value: 660 });
+  Object.defineProperty(body, 'clientWidth', { configurable: true, value: 400 });
+  body.scrollLeft = 0;
+  fireEvent.scroll(body);
+  expect(body.getAttribute('data-reqore-table-overflow')).toBe('right');
+  expect(header.getAttribute('data-reqore-table-overflow')).toBe('right');
+
+  // Part-way: hidden under both edges.
+  body.scrollLeft = 100;
+  fireEvent.scroll(body);
+  expect(body.getAttribute('data-reqore-table-overflow')).toBe('left right');
+
+  // Scrolled to the end: only the left-pinned edge has columns under it.
+  body.scrollLeft = 260;
+  fireEvent.scroll(body);
+  expect(body.getAttribute('data-reqore-table-overflow')).toBe('left');
+  expect(header.getAttribute('data-reqore-table-overflow')).toBe('left');
+
+  // Wide enough again: the mark goes away on both.
+  Object.defineProperty(body, 'clientWidth', { configurable: true, value: 660 });
+  body.scrollLeft = 0;
+  fireEvent.scroll(body);
+  expect(body.getAttribute('data-reqore-table-overflow')).toBeNull();
+  expect(header.getAttribute('data-reqore-table-overflow')).toBeNull();
 });
 
 test('Rows on <Table /> are all selected/deselected when clicking on header', () => {
@@ -1677,4 +1734,230 @@ test('<Table /> keeps a sort in charge without the opt-in', () => {
   settleFilter();
 
   expect(renderedNames()[0]).toBe('Untelegrammed');
+});
+
+describe('list layout props', () => {
+  const expandable: Partial<IReqoreTableProps> = {
+    columns: [{ dataId: 'id', header: { label: 'ID' } }, { dataId: 'firstName', header: { label: 'Name' } }],
+    data: tableData.data.slice(0, 3),
+    renderExpandedRow: () => <span>detail</span>,
+  };
+
+  const renderTable = (props: Partial<IReqoreTableProps>) =>
+    render(
+      <ReqoreUIProvider>
+        <ReqoreLayoutContent>
+          <ReqoreTable {...(expandable as IReqoreTableProps)} {...props} />
+        </ReqoreLayoutContent>
+      </ReqoreUIProvider>
+    );
+
+  test("expanderPosition='start' (default) leads the row with the caret", () => {
+    renderTable({});
+    const cells = document.querySelector('.reqore-table-row')!.querySelectorAll('.reqore-table-cell');
+    expect(cells[0].querySelector('[aria-expanded]')).toBeTruthy();
+  });
+
+  test("expanderPosition='end' puts the caret after the last column", () => {
+    renderTable({ expanderPosition: 'end' });
+    const cells = document.querySelector('.reqore-table-row')!.querySelectorAll('.reqore-table-cell');
+    expect(cells[0].querySelector('[aria-expanded]')).toBeNull();
+    expect(cells[cells.length - 1].querySelector('[aria-expanded]')).toBeTruthy();
+  });
+
+  test("expanderPosition='none' draws no expander column and the row still opens", () => {
+    renderTable({ expanderPosition: 'none' });
+    const row = document.querySelector('.reqore-table-row')!;
+    expect(row.querySelector('[aria-expanded]')).toBeNull();
+    expect(row.querySelectorAll('.reqore-table-cell').length).toBe(2);
+    // The whole row is the expander: its cells take the click, no caret needed.
+    fireEvent.click(row.querySelector('.reqore-table-cell')!);
+    expect(document.body.textContent).toContain('detail');
+  });
+
+  test("actionsRevealOn='hover' marks the table and the action groups it dims", () => {
+    renderTable({
+      actionsRevealOn: 'hover',
+      columns: [
+        { dataId: 'id', header: { label: 'ID' } },
+        { dataId: 'actions', header: { label: '' }, cell: { actions: () => [{ icon: 'PencilLine' }] } },
+      ],
+    });
+    expect(document.querySelector('.reqore-table-wrapper')!.classList.contains('reqore-table-actions-reveal-hover')).toBe(true);
+    expect(document.querySelector('.reqore-table-cell-actions')).toBeTruthy();
+  });
+
+  test("sortIndicator='arrow' renders the sorted column without throwing and keeps the sort", () => {
+    renderTable({
+      sortIndicator: 'arrow',
+      sort: { by: 'id', direction: 'desc' },
+      columns: [{ dataId: 'id', header: { label: 'ID' }, sortable: true }, { dataId: 'firstName', header: { label: 'Name' } }],
+    });
+    const headers = document.querySelectorAll('.reqore-table-header-cell');
+    expect(headers.length).toBeGreaterThan(0);
+    expect(document.body.textContent).toContain('ID');
+  });
+
+  test('headerDividers={false} keeps the resize handles so columns still resize', () => {
+    renderTable({ headerDividers: false });
+    expect(document.querySelectorAll('.reqore-table-header-resize').length).toBeGreaterThan(0);
+  });
+});
+
+test('<Table /> a padded: horizontal cell pads only its sides', () => {
+  render(
+    <ReqoreUIProvider>
+      <ReqoreLayoutContent>
+        <ReqoreTable
+          {...tableData}
+          columns={[
+            { dataId: 'id', header: { label: 'ID' }, width: 60, cell: { padded: 'horizontal' } },
+            { dataId: 'firstName', header: { label: 'First' }, width: 150, cell: { padded: 'vertical' } },
+          ]}
+        />
+      </ReqoreLayoutContent>
+    </ReqoreUIProvider>
+  );
+  const horizontal = document.querySelector<HTMLElement>('.reqore-table-cell[data-reqore-table-column-id="id"]')!;
+  const vertical = document.querySelector<HTMLElement>('.reqore-table-cell[data-reqore-table-column-id="firstName"]')!;
+  expect(getComputedStyle(horizontal).paddingTop).toBe('0px');
+  expect(getComputedStyle(horizontal).paddingLeft).toBe('10px');
+  expect(getComputedStyle(vertical).paddingLeft).toBe('0px');
+});
+
+// Bulk selection is scoped to the visible page until the user explicitly selects all filtered rows.
+describe('<Table /> select-all with paging', () => {
+  const renderPaged = (selected: number[] | undefined, fn: (ids: unknown[]) => void, props: Partial<IReqoreTableProps> = {}) =>
+    render(
+      <ReqoreUIProvider>
+        <ReqoreLayoutContent>
+          <ReqoreTable
+            columns={selectionColumns}
+            data={selectionRows(6)}
+            selectable
+            selected={selected}
+            onSelectedChange={fn}
+            paging={{ itemsPerPage: 2, showPagesAs: 'buttons' }}
+            {...props}
+          />
+        </ReqoreLayoutContent>
+      </ReqoreUIProvider>
+    );
+  const headerToggle = () => document.querySelectorAll('.reqore-table-header-cell')[0]!;
+
+  test('selects the rows of the page on screen, not every page', async () => {
+    const fn = vi.fn();
+    renderPaged(undefined, fn);
+    // the page is known once it has been drawn
+    await waitFor(() => expect(document.querySelectorAll('.reqore-table-row').length).toBe(2));
+    fireEvent.click(headerToggle());
+    await waitFor(() => expect(fn).toHaveBeenLastCalledWith([1, 2]));
+  });
+
+  test("keeps what is selected on other pages, and deselects only the page's rows", async () => {
+    const fn = vi.fn();
+    const { unmount } = renderPaged([5], fn);
+    await waitFor(() => expect(document.querySelectorAll('.reqore-table-row').length).toBe(2));
+    fireEvent.click(headerToggle());
+    await waitFor(() => expect(fn).toHaveBeenLastCalledWith([5, 1, 2]));
+    unmount();
+
+    // the page's rows all selected: the header deselects them, and only them
+    fn.mockClear();
+    renderPaged([5, 1, 2], fn);
+    await waitFor(() => expect(document.querySelectorAll('.reqore-table-row').length).toBe(2));
+    fireEvent.click(headerToggle());
+    await waitFor(() => expect(fn).toHaveBeenLastCalledWith([5]));
+  });
+
+  test('offers an explicit action for the filtered selectable rows and clears the selection', async () => {
+    const fn = vi.fn();
+    const view = renderPaged(undefined, fn, {
+      filter: 'match',
+      data: [
+        { _selectId: 0, name: 'match one' },
+        { _selectId: 1, name: 'match two' },
+        { _selectId: 2, name: 'match three' },
+        { _selectId: 3, name: 'unrelated' },
+        { _selectId: 4, name: 'match disabled', _disabled: true },
+        { name: 'match without identity' },
+      ],
+    });
+    expect(view.queryByRole('button', { name: 'Select all 3 rows' })).toBeNull();
+    fireEvent.click(headerToggle());
+    expect(await view.findByText('All 2 rows on this page are selected.')).toBeTruthy();
+    expect(fn).toHaveBeenLastCalledWith([0, 1]);
+    fireEvent.click(view.getByRole('button', { name: 'Select all 3 rows' }));
+    expect(await view.findByText('All 3 rows are selected.')).toBeTruthy();
+    expect(fn).toHaveBeenLastCalledWith([0, 1, 2]);
+    fireEvent.click(view.getByRole('button', { name: 'Clear selection' }));
+    expect(fn).toHaveBeenLastCalledWith([]);
+    expect(view.queryByText('All 3 rows are selected.')).toBeNull();
+    expect(document.querySelector('.reqore-table-selection-bar')).toBeNull();
+  });
+
+  test('can restrict selection to pages and does not offer a redundant action on a single page', () => {
+    const pageOnly = renderPaged([1, 2], vi.fn(), { selectAllAcrossPages: false });
+    expect(pageOnly.getByText('All 2 rows on this page are selected.')).toBeTruthy();
+    // the bar says what is selected and offers nothing
+    expect(document.querySelector('.reqore-table-selection-bar .reqore-button')).toBeNull();
+    pageOnly.unmount();
+    const single = renderPaged([1, 2], vi.fn(), { data: selectionRows(2) });
+    expect(document.querySelector('.reqore-table-selection-bar')).toBeNull();
+    expect(single.queryByRole('button', { name: 'Select all 2 rows' })).toBeNull();
+    expect(single.queryByRole('button', { name: 'Clear selection' })).toBeNull();
+  });
+
+  test('reverses the selection of the page only, with the meta key held', async () => {
+    const fn = vi.fn();
+    renderPaged([1, 6], fn);
+    await waitFor(() => expect(document.querySelectorAll('.reqore-table-row').length).toBe(2));
+    fireEvent.click(headerToggle(), { metaKey: true });
+    await waitFor(() => expect(fn).toHaveBeenLastCalledWith([6, 2]));
+  });
+
+  test("draws the summary as a quiet line on the table's top edge: its words, then its action", () => {
+    renderPaged([1, 2], vi.fn());
+    const bar = document.querySelector('.reqore-table-selection-bar')!;
+    const wrapper = document.querySelector('.reqore-table-wrapper')!;
+    expect(bar.nextElementSibling).toBe(wrapper);
+    // the table's frame keeps its corners: the line is not part of it
+    expect(getComputedStyle(wrapper).borderTopLeftRadius).toBe(
+      getComputedStyle(wrapper).borderBottomLeftRadius
+    );
+    const [summary, action] = Array.from(bar.children);
+    expect(summary.classList.contains('reqore-table-selection-summary')).toBe(true);
+    // the button draws its label more than once (the copies swap on hover): read its name instead
+    const selectAll = within(bar as HTMLElement).getByRole('button', { name: 'Select all 6 rows' });
+    expect(selectAll).toBe(action);
+    expect(selectAll.classList.contains('reqore-table-selection-action')).toBe(true);
+    expect(selectAll.classList.contains('reqore-table-selection-select-all')).toBe(true);
+  });
+
+  /* The queries look inside the bar only: a role query over the whole table is slow enough on a
+     loaded machine to outlast the test's time limit. */
+  const selectionBar = () =>
+    within(document.querySelector('.reqore-table-selection-bar') as HTMLElement);
+
+  test('words its counts through the label builders', async () => {
+    // not controlled: what the bar says next follows from its own click
+    renderPaged(undefined, vi.fn(), {
+      selectionPageLabel: (n) => `page:${n}`,
+      selectionAllLabel: (n) => `all:${n}`,
+      selectAllLabel: (n) => `take:${n}`,
+      clearSelectionLabel: 'drop',
+    });
+    await waitFor(() => expect(document.querySelectorAll('.reqore-table-row').length).toBe(2));
+    fireEvent.click(headerToggle());
+    expect(await selectionBar().findByText('page:2')).toBeTruthy();
+    fireEvent.click(selectionBar().getByRole('button', { name: 'take:6' }));
+    expect(await selectionBar().findByText('all:6')).toBeTruthy();
+    expect(selectionBar().getByRole('button', { name: 'drop' })).toBeTruthy();
+  });
+
+  test('says one row in the singular', () => {
+    renderPaged([1], vi.fn(), { paging: { itemsPerPage: 1, showPagesAs: 'buttons' } });
+    expect(selectionBar().getByText('The row on this page is selected.')).toBeTruthy();
+    expect(selectionBar().getByRole('button', { name: 'Select all 6 rows' })).toBeTruthy();
+  });
 });

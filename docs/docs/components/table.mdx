@@ -22,6 +22,11 @@ Feature-rich data table component with sorting, filtering, pagination, and custo
 | `filter`           | `string`               | -        | -          | Global filter text      |
 | `paging`           | `object \| boolean`    | -        | -          | Pagination config       |
 | `selectable`       | `boolean`              | -        | `false`    | Enable row selection    |
+| `selectAllAcrossPages` | `boolean` | - | `true` | Offer to select every filtered row after the current page is selected |
+| `selectionPageLabel` | `(count) => ReactNode` | - | `'All 10 rows on this page are selected.'` | The bar's words when the page is selected |
+| `selectionAllLabel` | `(count) => ReactNode` | - | `'All 30 rows are selected.'` | The bar's words when every filtered row is selected |
+| `selectAllLabel` | `(count) => string` | - | `'Select all 30 rows'` | The bar's button that selects every filtered row |
+| `clearSelectionLabel` | `string` | - | `'Clear selection'` | The bar's button that clears the selection |
 | `selected`         | `string[]`             | -        | -          | Pre-selected row IDs    |
 | `onSelectedChange` | `function`             | -        | -          | Selection callback      |
 | `onRowClick`       | `function`             | -        | -          | Row click handler       |
@@ -467,6 +472,14 @@ const data = [
   onSelectedChange={(selectedRows) => console.log(selectedRows)}
 />;
 ```
+
+With paging enabled, the header checkbox toggles the selectable rows on the current page.
+It preserves selections made on other pages. After selecting a full page, a quiet line on the
+table's top edge says so; choose **Select all 30 rows** in it to replace the selection with every
+selectable row matching the current filters. The line then offers **Clear selection**. Where the
+words and the button do not fit on one line, the button wraps under the words. The line's words are built from a count
+(`selectionPageLabel`, `selectionAllLabel`, `selectAllLabel`), so a translation can choose its
+plural forms. Set `selectAllAcrossPages={false}` to keep only the page's selection.
 
 ## Nested Columns
 

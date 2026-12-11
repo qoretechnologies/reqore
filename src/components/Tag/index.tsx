@@ -4,13 +4,13 @@ import { mix, rgba, saturate, tint } from 'polished';
 import React, { forwardRef, HTMLAttributes, useCallback, useMemo } from 'react';
 import { css } from 'styled-components';
 import { ReqorePopover, useReqoreTheme } from '../..';
+import { reqoreMedia } from '../../constants/breakpoints';
 import { CONTROL_ICON_OPACITY } from '../../constants/colors';
 import { SYSTEM_FONT } from '../../constants/fonts';
 import {
   BADGE_RADIUS_FROM_RADIUS_SIZE,
   BADGE_RADIUS_FROM_SIZE,
   BADGE_SIZE_TO_PX,
-  CONTROL_TEXT_FROM_SIZE,
   resolveRadius,
   TAG_HORIZONTAL_PADDING_FROM_SIZE,
   TAG_VERTICAL_PADDING_FROM_SIZE,
@@ -18,13 +18,14 @@ import {
   TAG_RADIUS_FROM_RADIUS_SIZE,
   TAG_RADIUS_FROM_SIZE,
   TAG_SIZE_TO_PX,
-  TAG_TEXT_FROM_SIZE,
   TSizes,
 } from '../../constants/sizes';
+import { getControlTextSize, getTagTextSize } from '../../helpers/typeScale';
 import { IReqoreTheme, TReqoreIntent } from '../../constants/theme';
 import {
   changeLightness,
   getColorFromMaybeString,
+  getFocusRingColor,
   getOpaqueColor,
   getReadableAccentColor,
   getReadableColor,
@@ -155,6 +156,13 @@ export interface IReqoreCustomTagProps
     IWithReqoreFlat,
     IWithReqoreCustomTheme {
   fixed?: boolean | 'key' | 'label';
+  /**
+   * A tag inside a sentence: it flows with the text around it and wraps across lines as a word does, each line's
+   * piece keeping its own edge and fill (box-decoration-break: clone), and its whole label shown, never cut. A
+   * tag in prose was an unbreakable box, so on a phone the text before it, the tag and the text after it took a
+   * line each.
+   */
+  inline?: boolean;
   align?: 'left' | 'right' | 'center';
   size?: TSizes;
   label?: string | number;
@@ -352,6 +360,7 @@ export const REQORE_TAG_STYLE_PROPS = listReqoreStyleProps<
   verticalAlign: true,
   width: true,
   wrap: true,
+  inline: true,
 });
 
 // The layout flags a containing `ReqoreControlGroup` hands the tag are not the element's either
@@ -360,7 +369,9 @@ export const StyledTag = styled(StyledEffect).withConfig({
   shouldForwardProp: omitStyleProps(...REQORE_TAG_STYLE_PROPS, ...REQORE_CONTROL_GROUP_CHILD_PROPS),
 })<IReqoreTagStyle>`
   display: inline-flex;
-  justify-content: center;
+  /* safe: what is wider than the tag starts at its start and is cut at its end only,
+     never at both ends as a centred overflow is */
+  justify-content: safe center;
   flex-shrink: 0;
   align-items: stretch;
   /* Only when the caller has not asked for a family. StyledTag extends StyledEffect,
@@ -375,7 +386,7 @@ export const StyledTag = styled(StyledEffect).withConfig({
     `}
   overflow: hidden;
   vertical-align: ${({ verticalAlign = 'middle' }) => verticalAlign};
-  font-size: ${({ size }) => TAG_TEXT_FROM_SIZE[size]}px;
+  font-size: ${({ size, theme }) => getTagTextSize(theme, size)}px;
   line-height: 1.1;
 
   min-width: ${({ size, asBadge }) => (asBadge ? BADGE_SIZE_TO_PX[size] : TAG_SIZE_TO_PX[size])}px;
@@ -400,6 +411,48 @@ export const StyledTag = styled(StyledEffect).withConfig({
         : `${resolveRadius(size, radiusSize, TAG_RADIUS_FROM_SIZE, TAG_RADIUS_FROM_RADIUS_SIZE)}px`};
   width: ${({ width }) => width || undefined};
   transition: all 0.2s ease-out;
+  /* The focus ring's width and place at rest, so the transition fades only its colour in. */
+  outline-width: 2px;
+  outline-color: transparent;
+  outline-offset: -2px;
+
+  /* A tag inside a sentence (inline): inline all the way down, so it breaks across lines with the text around
+     it, each piece drawn whole; its label is shown in full. NO BACKTICKS in this comment. */
+  ${({ inline }: IReqoreTagStyle) =>
+    inline &&
+    css`
+      display: inline;
+      flex: none;
+      min-width: 0;
+      max-width: none;
+      overflow: visible;
+      vertical-align: baseline;
+      line-height: inherit;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      -webkit-box-decoration-break: clone;
+      box-decoration-break: clone;
+
+      .reqore-tag-content,
+      .reqore-tag-content > *,
+      .reqore-tag-label {
+        display: inline;
+        min-height: 0;
+        white-space: normal;
+        overflow: visible;
+        text-overflow: clip;
+        -webkit-box-decoration-break: clone;
+        box-decoration-break: clone;
+      }
+
+      /* The leading icon stays one small box on the line of the words after it: a flex box inside an
+         inline one would take a line of its own. */
+      .reqore-tag-key-content {
+        display: inline-flex;
+        min-height: 0;
+        vertical-align: middle;
+      }
+    `}
 
   ${({ align }) => {
     if (align === 'left') {
@@ -476,25 +529,27 @@ export const StyledTag = styled(StyledEffect).withConfig({
     interactive && !$appearanceColors
       ? css`
           cursor: pointer;
-          &:hover {
-            .reqore-tag-content,
-            .reqore-tag-key-content {
-              ${ActiveIconScale}
-            }
+          @media ${reqoreMedia.hover} {
+            &:hover {
+              .reqore-tag-content,
+              .reqore-tag-key-content {
+                ${ActiveIconScale}
+              }
 
-            ${!effect?.gradient &&
-            css`
-              background-color: ${minimal
-                ? color
-                  ? rgba(color, 0.5)
-                  : rgba(changeLightness('#000000', 0.05), 0.4)
-                : color || changeLightness(theme.main, 0.15)};
-              color: ${minimal
-                ? getReadableColor(theme, undefined, undefined, false, theme.originalMain)
-                : color
-                  ? getReadableColorFrom(color)
-                  : getReadableColor(theme, undefined, undefined)};
-            `}
+              ${!effect?.gradient &&
+              css`
+                background-color: ${minimal
+                  ? color
+                    ? rgba(color, 0.5)
+                    : rgba(changeLightness('#000000', 0.05), 0.4)
+                  : color || changeLightness(theme.main, 0.15)};
+                color: ${minimal
+                  ? getReadableColor(theme, undefined, undefined, false, theme.originalMain)
+                  : color
+                    ? getReadableColorFrom(color)
+                    : getReadableColor(theme, undefined, undefined)};
+              `}
+            }
           }
         `
       : undefined}
@@ -520,16 +575,18 @@ export const StyledTag = styled(StyledEffect).withConfig({
       ${interactive &&
       css`
         cursor: pointer;
-        &:hover {
-          .reqore-tag-content,
-          .reqore-tag-key-content {
-            ${ActiveIconScale}
-          }
+        @media ${reqoreMedia.hover} {
+          &:hover {
+            .reqore-tag-content,
+            .reqore-tag-key-content {
+              ${ActiveIconScale}
+            }
 
-          ${!effect?.gradient &&
-          css`
-            background-color: ${$appearanceColors.hoverBackground};
-          `}
+            ${!effect?.gradient &&
+            css`
+              background-color: ${$appearanceColors.hoverBackground};
+            `}
+          }
         }
       `}
 
@@ -562,7 +619,7 @@ export const StyledTag = styled(StyledEffect).withConfig({
   /* Only gate on hover where hover exists — see the same guard on ReqorePanel.
      On touch a \`show: 'hover'\` tag action would otherwise be display:none with
      no route to it at all. */
-  @media (hover: hover) and (pointer: fine) {
+  @media ${reqoreMedia.hoverCapable} {
     &:not(:hover) {
       .reqore-tag-action-hidden {
         display: none;
@@ -570,10 +627,12 @@ export const StyledTag = styled(StyledEffect).withConfig({
     }
   }
 
-  &:focus,
-  &:active {
-    outline: 2px solid ${({ theme, color }) => changeLightness(color || theme.main, 0.25)};
+  /* Inside the edge, where a clipping box around the tag (a cell, a scrolling group) cannot cut it. */
+  &:focus-visible {
+    outline: 2px solid ${({ theme }) => getFocusRingColor(theme)};
     outline-offset: -2px;
+    /* At once, not eased in: see the button's ring. */
+    transition: none;
   }
 `;
 
@@ -606,10 +665,12 @@ const StyledTagContentWrapper = styled.span<{
   $wrap?: boolean;
   $hasWidth?: boolean;
   $capped?: boolean;
+  $truncates?: boolean;
 }>`
   display: flex;
   align-items: center;
-  justify-content: center;
+  /* safe: a label wider than the wrapper starts at its start, so only its end is cut */
+  justify-content: safe center;
   flex: ${({ fixed }) => (fixed === 'label' ? '0 0 auto' : 1)};
   min-height: 100%;
 
@@ -621,8 +682,14 @@ const StyledTagContentWrapper = styled.span<{
      as "ps://host/a/", and a label key disappears off the left entirely.
 
      min-width is the other half: a flex item defaults to min-width:auto, which is its
-     content's width, so flex-shrink alone still cannot take it below the text. */
-  ${({ $capped }) =>
+     content's width, so flex-shrink alone still cannot take it below the text.
+
+     A tag with no cap is still held to its container (max-width: 100%), so a long label
+     in a narrow box met the same clip. Without a key, the wrapper is the label's only
+     share of the tag, so it may go below its text there too ($truncates): the label then
+     ends in an ellipsis. With a key it keeps its floor, which is what splits the tag
+     evenly between the key and the label. */
+  ${({ $capped, $truncates }) =>
     $capped
       ? css`
           flex-shrink: 1;
@@ -631,6 +698,10 @@ const StyledTagContentWrapper = styled.span<{
         `
       : css`
           flex-shrink: 0;
+          ${$truncates &&
+          css`
+            min-width: 0;
+          `}
         `}
 `;
 
@@ -640,9 +711,10 @@ const StyledTagContent = styled(StyledTextEffect)<{
   $wrap?: boolean;
   $hasWidth?: boolean;
   $capped?: boolean;
+  $truncates?: boolean;
 }>`
-  ${({ $capped }) =>
-    $capped &&
+  ${({ $capped, $truncates }) =>
+    ($capped || $truncates) &&
     css`
       min-width: 0;
     `}
@@ -658,7 +730,7 @@ const StyledTagContent = styled(StyledTextEffect)<{
       ? 'flex-start'
       : labelAlign === 'right'
         ? 'flex-end'
-        : 'center'};
+        : 'safe center'};
   `}
 
   ${({ $wrap, $hasWidth }) =>
@@ -685,18 +757,37 @@ const StyledTagContentKey = styled(StyledTagContent)`
 `;
 
 /**
+ * Room above and below a truncating label's line, given back by a negative margin.
+ *
+ * A box that hides its overflow clips at its padding edge, and a tag's line is 1.1 times its
+ * text: a glyph that hangs below that line, the tail of a `g` or the underscore of `_id`, was
+ * cut off with the overflow. The padding moves the clip past the glyph and the margin takes the room back, so
+ * the label sits where it did and only its end is cut.
+ */
+const TRUNCATED_LABEL_INK_ROOM = css`
+  padding-top: 0.2em;
+  padding-bottom: 0.2em;
+  margin-top: -0.2em;
+  margin-bottom: -0.2em;
+`;
+
+/**
  * The label's own box when the tag is capped.
  *
  * text-overflow needs a block box: StyledTagContent is a flex container (that is how
  * the label is vertically centred), and its text child is an ANONYMOUS flex item,
  * which cannot take text-overflow — the declaration already on StyledTagContent has
  * therefore never produced an ellipsis, only a hard clip. Giving the label a real
- * element of its own is what turns the clip into an ellipsis, and it is rendered only
- * for a capped tag so every other tag keeps exactly the DOM it had.
+ * element of its own is what turns the clip into an ellipsis. A tag with a key, a
+ * wrapping tag and a tag given a width keep exactly the DOM they had.
  *
  * This is Appendix A.9 ("cascade ellipsis, never apply to the wrapper") applied to the
  * tag: the slot clips, the text-bearing element inside it ellipsizes, and only the
  * LABEL is wrapped so the icons and the label key keep their natural width.
+ *
+ * It is also rendered for a tag with no cap whose label nothing else shapes (no key,
+ * no wrap, no width, not fixed): such a tag is held to its container, and a label
+ * longer than that box ends in an ellipsis rather than being cut at both ends.
  */
 const StyledTruncatedLabel = styled.span`
   min-width: 0;
@@ -705,6 +796,7 @@ const StyledTruncatedLabel = styled.span`
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  ${TRUNCATED_LABEL_INK_ROOM}
 `;
 
 /**
@@ -731,6 +823,7 @@ const StyledTruncatedLabelHead = styled.span`
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  ${TRUNCATED_LABEL_INK_ROOM}
 `;
 
 /* Never shrinks: it is the half the caller asked to keep. */
@@ -767,7 +860,7 @@ const StyledButtonWrapper = styled.span.withConfig({
   shouldForwardProp: omitStyleProps('color'),
 })<IReqoreTagStyle>`
   flex-shrink: 0;
-  font-size: ${({ size }) => CONTROL_TEXT_FROM_SIZE[size]}px;
+  font-size: ${({ size, theme }) => getControlTextSize(theme, size)}px;
   width: ${({ size }) => BADGE_SIZE_TO_PX[size]}px;
   display: flex;
   justify-content: center;
@@ -778,16 +871,18 @@ const StyledButtonWrapper = styled.span.withConfig({
     .reqore-icon {
       transform: scale(0.85);
     }
-    &:hover {
-      cursor: pointer;
-      background-color: ${$appearanceColors
-        ? $appearanceColors.buttonHoverBackground
-        : color && !effect?.gradient
-          ? changeLightness(color, 0.09)
-          : rgba('#000000', 0.2)};
+    @media ${reqoreMedia.hover} {
+      &:hover {
+        cursor: pointer;
+        background-color: ${$appearanceColors
+          ? $appearanceColors.buttonHoverBackground
+          : color && !effect?.gradient
+            ? changeLightness(color, 0.09)
+            : rgba('#000000', 0.2)};
 
-      .reqore-icon {
-        transform: scale(1);
+        .reqore-icon {
+          transform: scale(1);
+        }
       }
     }
   `}
@@ -872,6 +967,12 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
        already fixed the box. Honouring all three at once would mean guessing which
        the caller meant. */
     const capped = !!maxWidth && !wrap && !width;
+    /* With no cap the tag is still held to its container (max-width: 100%). A label with
+       nothing else deciding its shape (no wrap, no width, not fixed) ends in an ellipsis
+       there rather than running past the tag's edge. A tag with a key keeps its even
+       split, so it is left as it was. */
+    const truncates =
+      !capped && !wrap && !width && !labelKey && rest.fixed !== true && rest.fixed !== 'label';
 
     /* Split once per label rather than per render. Only a string can be cut in the
        middle — a numeric label is short by nature and has no meaningful halves. */
@@ -1005,6 +1106,7 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
             $wrap={wrap}
             $hasWidth={!!width}
             $capped={capped}
+            $truncates={truncates}
             hasKey={!!labelKey}
             fixed={rest.fixed}
           >
@@ -1015,6 +1117,7 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
                 $wrap={wrap}
                 $hasWidth={!!width}
                 $capped={capped}
+                $truncates={truncates}
                 labelAlign={labelAlign || (labelKey ? 'left' : 'center')}
                 compact={compact}
                 effect={
@@ -1024,7 +1127,7 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
                   } as IReqoreEffect
                 }
               >
-                {!capped ? (
+                {!capped && !truncates ? (
                   label
                 ) : middleParts ? (
                   <StyledMiddleTruncatedLabel className='reqore-tag-label'>

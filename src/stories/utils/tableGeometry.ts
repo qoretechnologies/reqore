@@ -1,4 +1,7 @@
 import { expect, waitFor } from 'storybook/test';
+import type { IReqoreTableProps } from '../../components/Table';
+import { flattenColumns, getColumnRenderedWidth } from '../../components/Table/helpers';
+import { SIZE_TO_MODIFIER } from '../../constants/sizes';
 import {
   describeTableGeometryViolations,
   findTableGeometryViolations,
@@ -32,4 +35,36 @@ export const expectTableContentWithinItsRows = async (
       ? `${violations.length} cell(s) overflow their box:\n${describeTableGeometryViolations(violations)}`
       : ''
   ).toBe(0);
+};
+
+/**
+ * Every column the story gives a width (and no `grow`) renders at that width - scaled by the table's size and
+ * kept between its `minWidth` and `maxWidth` - its header cell and its body cells alike: a header too long for
+ * it is cut, never the column widened. Columns with actions are left out (a narrow table folds them into a
+ * menu, which has its own width), and so are columns the story does not draw.
+ */
+export const expectSetWidthColumnsAtTheirWidth = (
+  canvasElement: HTMLElement,
+  args: Partial<IReqoreTableProps>
+) => {
+  const modifier = SIZE_TO_MODIFIER[args.size ?? 'normal'];
+  for (const column of flattenColumns(args.columns ?? [])) {
+    if (!column.width || column.grow || column.resizedWidth || column.show === false || column.cell?.actions) {
+      continue;
+    }
+    const cells = canvasElement.querySelectorAll<HTMLElement>(
+      `[data-reqore-table-column-id='${column.dataId}']`
+    );
+    if (!cells.length) {
+      continue;
+    }
+    const width = getColumnRenderedWidth({ ...column, width: column.width * modifier });
+    for (const cell of Array.from(cells)) {
+      const drawn = cell.getBoundingClientRect().width;
+      expect(
+        Math.abs(drawn - width),
+        `the ${column.dataId} column was given ${width}px; a ${cell.closest('.reqore-table-header-wrapper') ? 'header' : 'body'} cell is ${drawn}px`
+      ).toBeLessThanOrEqual(1);
+    }
+  }
 };

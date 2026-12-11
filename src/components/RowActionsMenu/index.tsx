@@ -3,7 +3,7 @@ import React, { memo, useCallback, useEffect, useId, useMemo, useRef, useState }
 import { TOUCH_TARGET_PX, TSizes } from '../../constants/sizes';
 import styled from '../../helpers/styled';
 import { useReqoreProperty } from '../../hooks/useReqoreContext';
-import { TReqoreTooltipProp } from '../../types/global';
+import { IWithReqoreDestructive, TReqoreTooltipProp } from '../../types/global';
 import { IReqoreButtonProps } from '../Button';
 import ReqoreControlGroup from '../ControlGroup';
 import ReqoreDropdown from '../Dropdown';
@@ -35,9 +35,19 @@ export const DEFAULT_ACTIONS_MENU_LABEL = 'Actions';
  */
 export type TReqoreNarrowRowActions = 'row' | 'stack' | 'menu';
 
+/**
+ * Whether a row's action destroys something, said apart from its look: `IWithReqoreDestructive`, the
+ * marker every action surface reads. Where a lone action would take the row's width on a phone, a
+ * destructive one does not: it stays at the end of the label's line, its icon alone where it has a
+ * tooltip. In a stack it is one of the stack, as wide as the others. Folded into a row's "⋯", it is
+ * drawn in `danger`.
+ */
+export type IReqoreRowActionDestructive = IWithReqoreDestructive;
+
 /** An action a row offers: a button's props, a label, and - for a menu of its own - sub-actions. */
 export interface IReqoreRowMenuAction
-  extends Omit<IReqoreButtonProps, 'children' | 'label' | 'onClick'> {
+  extends Omit<IReqoreButtonProps, 'children' | 'label' | 'onClick'>,
+    IReqoreRowActionDestructive {
   label?: React.ReactNode;
   onClick?: (event: React.MouseEvent<HTMLButtonElement>) => void;
   /** An action that is itself a menu (`ReqoreEntityRow`): its entries are a submenu here. */
@@ -128,6 +138,34 @@ export const getCompactRowAction = (action: {
   return { label: hasRowActionLabel(label) ? label : undefined, tooltip, 'aria-label': ownName };
 };
 
+/**
+ * Whether a row's action destroys something: it says so (`destructive`), or - on an entity row - its
+ * intent is `danger`.
+ *
+ * A lone one stays at the end of the label's line on a phone, where a lone action would take the row's
+ * width, so a row is about its subject, not a third of it a red bar under a thumb (in a chat list, say).
+ * In a stack of several it is one of the stack: one group, one width (`ownLineRowActionProps`).
+ *
+ * The intent counts only on an entity row (`byIntent`): on a severity row an action takes the
+ * severity's intent as the response to it (Investigate a critical incident), and there `danger` says
+ * nothing about destroying.
+ */
+export const isDestructiveRowAction = (
+  action: { intent?: unknown; destructive?: boolean } | undefined,
+  byIntent = true
+): boolean => action?.destructive === true || (byIntent && action?.intent === 'danger');
+
+/**
+ * What an action on a line of its own is drawn with: written out, and the row's width where the
+ * row's actions span it (`actionsSpanRow`). Every action of a stack alike, a destructive one too:
+ * the stack is one group, of one width, and a destructive one keeps its own look and any step
+ * that confirms it.
+ */
+export const ownLineRowActionProps = (actionsSpanRow: boolean): { fluid: boolean; wrap: true } => ({
+  fluid: actionsSpanRow,
+  wrap: true,
+});
+
 /** A row's label in words, where it is text: what its actions menu is named for (`rowLabel`). */
 export const rowLabelText = (label: React.ReactNode): string | undefined =>
   typeof label === 'number' || (typeof label === 'string' && label.trim())
@@ -159,7 +197,8 @@ const toMenuItem = (action: IReqoreRowMenuAction, touch: boolean): IReqoreDropdo
     label: getRowActionLabel(action) ?? (custom ? getRowActionLabel(custom) : undefined),
     ...(ownName ? { 'aria-label': ownName } : {}),
     icon: action.icon ?? custom?.icon,
-    intent: action.intent ?? custom?.intent,
+    // a destructive one says so in the menu, where its own look (a red icon on a quiet button) is not drawn
+    intent: action.intent ?? custom?.intent ?? (action.destructive ? 'danger' : undefined),
     // a finger's height, where the pointer is one
     ...(touch ? { size: 'big' as const } : {}),
     disabled: action.disabled ?? custom?.disabled,

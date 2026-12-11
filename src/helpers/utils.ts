@@ -11,6 +11,7 @@ import {
 import type { IReqorePanelAction, IReqorePanelSubAction } from '../components/Panel';
 import {
   ACCENT_SIZE_TO_PX,
+  clearCorner,
   NUMBER_TO_SIZE,
   PADDING_FROM_SIZE,
   SIZES,
@@ -143,21 +144,32 @@ export type TReqorePadded = boolean | 'horizontal' | 'vertical';
  * The base padding for each axis is `PADDING_FROM_SIZE[paddingSize] *
  * <multiplier>`. Pass per-component multipliers (e.g. EntityRow uses `v=2,
  * h=3`; Statistic uses `v=3, h=5`).
+ *
+ * `cornerInset` is the surface's inner corner radius (0 when it draws no corner): padded sides keep
+ * what starts at the top-left clear of the curve (`clearCorner`). The vertical padding sets the
+ * content down from the edge, so a side takes only what the curve still reaches at that depth: a
+ * card padded three steps keeps its own width under a corner far above its padding.
  */
 export const resolvePadding = ({
   padded,
   paddingSize,
   verticalMultiplier,
   horizontalMultiplier,
+  cornerInset = 0,
 }: {
   padded: TReqorePadded;
   paddingSize: TSizes;
   verticalMultiplier: number;
   horizontalMultiplier: number;
+  cornerInset?: number;
 }): string => {
   if (padded === false) return '0';
   const v = PADDING_FROM_SIZE[paddingSize] * verticalMultiplier;
-  const h = PADDING_FROM_SIZE[paddingSize] * horizontalMultiplier;
+  const h = clearCorner(PADDING_FROM_SIZE[paddingSize] * horizontalMultiplier, cornerInset, 0, {
+    // `'horizontal'` pads no top, so its content starts at the edge
+    top: padded === 'horizontal' ? 0 : v,
+    gap: PADDING_FROM_SIZE[paddingSize],
+  });
   if (padded === 'horizontal') return `0 ${h}px`;
   if (padded === 'vertical') return `${v}px 0`;
   return `${v}px ${h}px`;

@@ -773,3 +773,116 @@ test('Stacked, labels an action whose label is empty with its tooltip, a menu to
     expect(more.textContent).toContain('More actions');
   });
 });
+
+const renderAvatarRow = (props: Partial<React.ComponentProps<typeof ReqoreEntityRow>>) =>
+  render(
+    <ReqoreUIProvider>
+      <ReqoreLayoutContent>
+        <ReqoreContent>
+          <ReqoreEntityRow label='Ada Lovelace' {...props} />
+        </ReqoreContent>
+      </ReqoreLayoutContent>
+    </ReqoreUIProvider>
+  );
+
+test('An avatar takes the leading slot in place of the icon tile', () => {
+  renderAvatarRow({ icon: 'UserLine', avatar: { image: 'https://example.com/ada.png' } });
+
+  const avatar = document.querySelector('.reqore-entity-row-avatar');
+  expect(avatar).toBeTruthy();
+  expect(avatar?.querySelector('.reqore-avatar-image')).toBeTruthy();
+  expect(document.querySelector('.reqore-entity-row-icon-tile')).toBeNull();
+  expect(document.querySelector('.reqore-entity-row-icon')).toBeNull();
+  cleanup();
+});
+
+test("An avatar is named by the row's label and takes the row's size unless it names its own", () => {
+  renderAvatarRow({ size: 'big', avatar: { initials: true } });
+  const avatar = document.querySelector('.reqore-entity-row-avatar') as HTMLElement;
+  expect(avatar.getAttribute('aria-label')).toBe('Ada Lovelace');
+  expect(avatar.textContent).toBe('AL');
+  expect(getComputedStyle(avatar).width).toBe('40px');
+  cleanup();
+
+  renderAvatarRow({ avatar: { label: 'Countess', size: 'small' } });
+  const own = document.querySelector('.reqore-entity-row-avatar') as HTMLElement;
+  expect(own.getAttribute('aria-label')).toBe('Countess');
+  expect(getComputedStyle(own).width).toBe('24px');
+  cleanup();
+});
+
+test('showIcon={false} hides the avatar as it hides an icon', () => {
+  renderAvatarRow({ showIcon: false, avatar: {} });
+  expect(document.querySelector('.reqore-entity-row-avatar')).toBeNull();
+  cleanup();
+});
+
+/*
+ * A group action (`group`), as a panel's: its actions drawn joined, one outline, the buttons touching. Narrow,
+ * one to a line or folded into a menu, they are listed one by one.
+ */
+
+const actionGroups = () => document.querySelectorAll('.reqore-entity-row-action-group');
+// a button draws its label more than once (animated copies): the first is the one read
+const buttonWords = (button: Element) =>
+  button.querySelector('.reqore-button-text-content')?.textContent?.trim();
+const fixFirstThenGroup = [
+  { label: 'Authorize', intent: 'info' },
+  { group: [{ label: 'Edit' }, { label: 'Test' }] },
+];
+
+test('Draws a group action as one stacked group after the actions before it', () => {
+  withResizeObserver(NarrowResizeObserver, () => {
+    NarrowResizeObserver.width = 900;
+    renderRowWithActions({ actions: fixFirstThenGroup });
+
+    expect(actionGroups()).toHaveLength(1);
+    const grouped = Array.from(actionGroups()[0].querySelectorAll('.reqore-button')).map(buttonWords);
+    expect(grouped).toEqual(['Edit', 'Test']);
+    // the action before the group stands on its own, outside it
+    const all = document.querySelectorAll('.reqore-entity-row-actions .reqore-button');
+    expect(all).toHaveLength(3);
+    expect(actionGroups()[0].contains(all[0])).toBe(false);
+  });
+  cleanup();
+});
+
+test('Keeps a group in a row of buttons under the label in a narrow container', () => {
+  withResizeObserver(NarrowResizeObserver, () => {
+    NarrowResizeObserver.width = 400;
+    renderRowWithActions({ actions: fixFirstThenGroup });
+
+    expect(document.querySelector('.reqore-entity-row')!.getAttribute('data-actions')).toBe('row');
+    expect(actionGroups()).toHaveLength(1);
+  });
+  cleanup();
+});
+
+test('Lists a group action by action, one to a line, with narrowActions="stack"', () => {
+  withResizeObserver(NarrowResizeObserver, () => {
+    NarrowResizeObserver.width = 400;
+    renderRowWithActions({ narrowActions: 'stack', actions: fixFirstThenGroup });
+
+    expect(actionGroups()).toHaveLength(0);
+    const buttons = Array.from(
+      document.querySelectorAll('.reqore-entity-row-actions .reqore-button')
+    ).map(buttonWords);
+    expect(buttons).toEqual(['Authorize', 'Edit', 'Test']);
+  });
+  cleanup();
+});
+
+test('Counts a group action by action: a lone group of two folds into the menu', () => {
+  withResizeObserver(NarrowResizeObserver, () => {
+    NarrowResizeObserver.width = 400;
+    renderRowWithActions({
+      narrowActions: 'menu',
+      actions: [{ group: [{ label: 'Edit' }, { label: 'Test' }] }],
+    });
+
+    expect(document.querySelector('.reqore-entity-row')!.getAttribute('data-actions')).toBe('menu');
+    expect(menuButtons()).toHaveLength(1);
+    expect(actionGroups()).toHaveLength(0);
+  });
+  cleanup();
+});

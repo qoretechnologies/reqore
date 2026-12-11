@@ -1,18 +1,21 @@
 import { rgba } from 'polished';
 import { forwardRef, memo, useCallback, useState } from 'react';
 import { css } from 'styled-components';
+import { reqoreMedia } from '../../constants/breakpoints';
 import {
   GAP_FROM_SIZE,
   ICON_FROM_SIZE,
   PADDING_FROM_SIZE,
   RADIUS_FROM_SIZE,
-  TEXT_FROM_SIZE,
   TSizes,
 } from '../../constants/sizes';
+import { getTextSize } from '../../helpers/typeScale';
 import { IReqoreTheme } from '../../constants/theme';
-import { changeLightness, getReadableColor } from '../../helpers/colors';
+import { changeLightness, getFocusRingColor, getReadableColor } from '../../helpers/colors';
 import styled, { omitStyleProps } from '../../helpers/styled';
 import { getOneLessSize } from '../../helpers/utils';
+import { useCombinedRefs } from '../../hooks/useCombinedRefs';
+import { useNarrowContainer } from '../../hooks/useNarrowContainer';
 import { useReqoreProperty } from '../../hooks/useReqoreContext';
 import { useReqoreTheme } from '../../hooks/useTheme';
 import {
@@ -162,6 +165,21 @@ export interface IReqoreTimelineProps
    * expanded or re-folded. `index` is the entry's index in `items`.
    */
   onRangeToggle?: (index: number, isExpanded: boolean) => void;
+  /**
+   * Where an item's body (its timestamp and content) goes while the timeline's own box is
+   * narrower than `NARROW_CONTAINER_BREAKPOINT_PX` (480px). Vertical timelines only.
+   *
+   * - `'beside'` (default): in the column beside the markers, as on a wide box.
+   * - `'under'`: under the item's marker and title, from just past the line down the marker's
+   *   middle, so the line still joins the markers. The marker and the title still share the first
+   *   line. In a phone-width box the column beside the markers takes a tenth of the width from
+   *   every line of a long body (a list, a form, a row of buttons); under, the body gets most of it
+   *   back.
+   *
+   * The width measured is the timeline's own, not the window's, so a timeline in a narrow
+   * drawer on a wide screen folds too. The timeline says which layout it drew in `data-narrow`.
+   */
+  narrowLayout?: 'beside' | 'under';
 }
 
 export interface IReqoreTimelineStyle {
@@ -183,6 +201,8 @@ export interface IReqoreTimelineItemStyle extends IReqoreTimelineStyle {
   spacing?: number;
   /** The highlighted step: the marker draws a halo. */
   $highlighted?: boolean;
+  /** `narrowLayout='under'` in a narrow box: the body goes under the marker and the title. */
+  $stacked?: boolean;
 }
 
 // Size of the timeline marker (icon container) - made smaller
@@ -230,6 +250,11 @@ const LINE_WIDTH_FROM_SIZE: Record<TSizes, number> = {
   huge: 3,
   massive: 3,
 };
+
+/** Stacked (`narrowLayout='under'`), where an item's body starts: just past the line down the
+ *  marker's middle, so the body keeps most of the width and the line still joins the markers. */
+const STACKED_BODY_INDENT_FROM_SIZE = (size: TSizes): number =>
+  MARKER_SIZE_FROM_SIZE[size] / 2 + LINE_WIDTH_FROM_SIZE[size] / 2 + PADDING_FROM_SIZE[size];
 
 // `direction` and `spacing` lay the timeline out; both are SVG attributes, so the elements
 // would otherwise keep them.
@@ -294,6 +319,22 @@ const StyledTimelineItem = styled.li.withConfig({
       min-height: ${MARKER_SIZE_FROM_SIZE[size] + spacing}px;
     `}
 
+  /* Stacked (narrowLayout='under' in a narrow box): the marker and the title share the first
+     line and the body spans the whole width under them. The content wrapper is display: contents
+     (see StyledTimelineContent), so its parts are this grid's items; the elements stay the same,
+     so nothing inside the body is remounted when the box crosses the width. Its padding is lost
+     with it, so the item keeps the gap to the next one. */
+  ${({ $stacked, direction, size }) =>
+    $stacked &&
+    direction !== 'horizontal' &&
+    css`
+      display: grid;
+      grid-template-columns: ${MARKER_SIZE_FROM_SIZE[size]}px minmax(0, 1fr);
+      column-gap: ${PADDING_FROM_SIZE[size]}px;
+      align-items: start;
+      padding-bottom: ${PADDING_FROM_SIZE[size] * 2}px;
+    `}
+
   ${({ disabled }) =>
     disabled &&
     css`
@@ -306,13 +347,15 @@ const StyledTimelineItem = styled.li.withConfig({
     css`
       cursor: pointer;
 
-      &:hover .reqore-timeline-marker {
-        background-color: ${rgba(changeLightness(theme.main, 0.1), 0.3)};
-        transform: scale(1.1);
+      @media ${reqoreMedia.hover} {
+        &:hover .reqore-timeline-marker {
+          background-color: ${rgba(changeLightness(theme.main, 0.1), 0.3)};
+          transform: scale(1.1);
+        }
       }
 
       &:focus-visible {
-        outline: 2px solid ${changeLightness(theme.main, 0.2)};
+        outline: 2px solid ${getFocusRingColor(theme)};
         outline-offset: 2px;
         border-radius: ${RADIUS_FROM_SIZE.normal}px;
       }
@@ -330,6 +373,17 @@ const StyledTimelineMarkerWrapper = styled.div.withConfig({
   margin-right: ${({ direction, size }) =>
     direction === 'horizontal' ? 0 : `${PADDING_FROM_SIZE[size]}px`};
   position: relative;
+
+  /* Stacked, the wrapper is the first cell of the marker's line only; it steps out of positioning, so
+     the line (absolute) measures against the whole item and runs past the body to the next marker. */
+  ${({ $stacked }) =>
+    $stacked &&
+    css`
+      margin-right: 0;
+      grid-column: 1;
+      grid-row: 1;
+      position: static;
+    `}
 `;
 
 const StyledTimelineMarker = styled.div.withConfig({
@@ -402,6 +456,14 @@ const StyledTimelineLine = styled.div.withConfig({
           background-color: ${rgba(changeLightness(theme.main, 0.1), 0.4)};
         `}
 
+  /* Stacked, the line runs down the marker's column of the whole item, the body beside it
+     (\`STACKED_BODY_INDENT_FROM_SIZE\`): without it the markers read as separate steps. */
+  ${({ $stacked, size }) =>
+    $stacked &&
+    css`
+      left: ${MARKER_SIZE_FROM_SIZE[size] / 2}px;
+    `}
+
   ${({ isLast }) =>
     isLast &&
     css`
@@ -414,7 +476,7 @@ const StyledTimelineContent = styled.div.withConfig({
 })<IReqoreTimelineItemStyle>`
   flex: 1;
   min-width: 0;
-  ${({ direction, size }) =>
+  ${({ direction, size, theme }) =>
     direction === 'horizontal'
       ? css`
           padding-top: ${GAP_FROM_SIZE[size]}px;
@@ -423,9 +485,35 @@ const StyledTimelineContent = styled.div.withConfig({
           text-align: center;
         `
       : css`
-          padding-top: ${Math.max(0, (MARKER_SIZE_FROM_SIZE[size] - TEXT_FROM_SIZE[size]) / 2 - 2)}px;
+          padding-top: ${Math.max(
+            0,
+            (MARKER_SIZE_FROM_SIZE[size] - getTextSize(theme, size)) / 2 - 2
+          )}px;
           padding-bottom: ${PADDING_FROM_SIZE[size] * 2}px;
         `}
+
+  /* Stacked: the wrapper steps aside, so the title takes the second column of the marker's line
+     and the timestamp and the body span the item's whole width under it. */
+  ${({ $stacked, size }) =>
+    $stacked &&
+    css`
+      display: contents;
+
+      > * {
+        grid-column: 1 / -1;
+        min-width: 0;
+        margin-left: ${STACKED_BODY_INDENT_FROM_SIZE(size)}px;
+      }
+
+      > .reqore-timeline-heading {
+        grid-column: 2;
+        grid-row: 1;
+        margin-left: 0;
+        align-self: center;
+        min-height: ${MARKER_SIZE_FROM_SIZE[size]}px;
+        align-items: center;
+      }
+    `}
 `;
 
 const StyledTimelineDetails = styled.div<IReqoreTimelineItemStyle>`
@@ -505,6 +593,8 @@ interface ITimelineItemRendererProps {
   spacing?: number;
   /** Draw this item's downward connector dotted (next to a collapsed run). */
   lineDashed?: boolean;
+  /** The body goes under the marker and the title (`narrowLayout='under'` in a narrow box). */
+  stacked?: boolean;
   onToggle: (event: React.MouseEvent) => void;
   onItemClick: (item: IReqoreTimelineItem) => void;
   onKeyDown: (event: React.KeyboardEvent, item: IReqoreTimelineItem) => void;
@@ -525,6 +615,7 @@ const TimelineItemRenderer = memo(
     direction,
     spacing,
     lineDashed,
+    stacked,
     onToggle,
     onItemClick,
     onKeyDown,
@@ -545,6 +636,7 @@ const TimelineItemRenderer = memo(
         spacing={spacing}
         isClickable={isClickable}
         isLast={isLast}
+        $stacked={stacked}
         disabled={item.disabled}
         aria-disabled={item.disabled || undefined}
         onClick={() => onItemClick(item)}
@@ -557,7 +649,12 @@ const TimelineItemRenderer = memo(
           item.highlighted ? ' reqore-timeline-item-highlighted' : ''
         }${item.pending ? ' reqore-timeline-item-pending' : ''}`}
       >
-        <StyledTimelineMarkerWrapper theme={itemTheme} size={size} direction={direction}>
+        <StyledTimelineMarkerWrapper
+          theme={itemTheme}
+          size={size}
+          direction={direction}
+          $stacked={stacked}
+        >
           <StyledTimelineMarker
             theme={itemTheme}
             size={size}
@@ -590,13 +687,20 @@ const TimelineItemRenderer = memo(
               size={size}
               isLast={isLast}
               dashed={lineDashed}
+              $stacked={stacked}
               className='reqore-timeline-line'
             />
           )}
         </StyledTimelineMarkerWrapper>
-        <StyledTimelineContent theme={baseTheme} size={size} direction={direction}>
+        <StyledTimelineContent
+          theme={baseTheme}
+          size={size}
+          direction={direction}
+          $stacked={stacked}
+        >
           {item.title && (
             <ReqoreControlGroup
+              className='reqore-timeline-heading'
               verticalAlign='flex-start'
               horizontalAlign={isHorizontal ? 'center' : undefined}
               vertical={isHorizontal}
@@ -686,6 +790,8 @@ interface ICollapsedRunRendererProps {
   expanded: boolean;
   /** Minimum connector length (px) below the marker; vertical mode only. */
   spacing?: number;
+  /** As an item's: its label beside the marker, the line down the marker's column. */
+  stacked?: boolean;
   onToggle: () => void;
 }
 
@@ -695,7 +801,16 @@ interface ICollapsedRunRendererProps {
  * "Hide" control that re-folds them). Vertical mode only.
  */
 const CollapsedRunRenderer = memo(
-  ({ range, isLast, size, baseTheme, expanded, spacing, onToggle }: ICollapsedRunRendererProps) => {
+  ({
+    range,
+    isLast,
+    size,
+    baseTheme,
+    expanded,
+    spacing,
+    stacked,
+    onToggle,
+  }: ICollapsedRunRendererProps) => {
     const n = range.collapsedItems.length;
     // Hex for the icon (ReqoreIcon `color` wants a TReqoreEffectColor); rgba for
     // the label's plain CSS colour. Both muted to read as "skipped".
@@ -712,6 +827,7 @@ const CollapsedRunRenderer = memo(
         spacing={spacing}
         isClickable
         isLast={isLast}
+        $stacked={stacked}
         onClick={onToggle}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
@@ -723,7 +839,12 @@ const CollapsedRunRenderer = memo(
         role='listitem'
         className='reqore-timeline-item reqore-timeline-collapsed-run'
       >
-        <StyledTimelineMarkerWrapper theme={baseTheme} size={size} direction='vertical'>
+        <StyledTimelineMarkerWrapper
+          theme={baseTheme}
+          size={size}
+          direction='vertical'
+          $stacked={stacked}
+        >
           <StyledTimelineMarker
             theme={baseTheme}
             size={size}
@@ -742,12 +863,19 @@ const CollapsedRunRenderer = memo(
               size={size}
               isLast={isLast}
               dashed={!expanded}
+              $stacked={stacked}
               className='reqore-timeline-line'
             />
           )}
         </StyledTimelineMarkerWrapper>
-        <StyledTimelineContent theme={baseTheme} size={size} direction='vertical'>
+        <StyledTimelineContent
+          theme={baseTheme}
+          size={size}
+          direction='vertical'
+          $stacked={stacked}
+        >
           <ReqoreControlGroup
+            className='reqore-timeline-heading'
             verticalAlign='center'
             gapSize={size}
             style={{ cursor: 'pointer' }}
@@ -783,6 +911,7 @@ const ReqoreTimeline = memo(
         collapsedState,
         onCollapseChange,
         onRangeToggle,
+        narrowLayout = 'beside',
         ...rest
       },
       ref
@@ -794,6 +923,10 @@ const ReqoreTimeline = memo(
       // mobile unless the caller explicitly opts out via `responsive={false}`.
       const direction =
         responsive && isMobile && directionProp === 'horizontal' ? 'vertical' : directionProp;
+      // The timeline's own width, not the window's: a narrow drawer on a wide screen folds too.
+      const [narrowRef, isNarrow] = useNarrowContainer<HTMLOListElement>();
+      const { setRef } = useCombinedRefs<HTMLOListElement>(ref, narrowRef);
+      const stacked = narrowLayout === 'under' && direction === 'vertical' && isNarrow;
 
       // Resolve `spacing` (TSizes | number | undefined) to a pixel connector
       // length once, then hand it to every row.
@@ -972,11 +1105,12 @@ const ReqoreTimeline = memo(
       return (
         <StyledTimeline
           {...rest}
-          ref={ref}
+          ref={setRef}
           theme={theme}
           size={size}
           fluid={fluid}
           direction={direction}
+          data-narrow={stacked || undefined}
           className={`${className || ''} reqore-timeline reqore-timeline-${direction}`}
           role='list'
         >
@@ -992,6 +1126,7 @@ const ReqoreTimeline = memo(
                   baseTheme={baseTheme}
                   expanded={row.expanded}
                   spacing={resolvedSpacing}
+                  stacked={stacked}
                   onToggle={row.onToggle}
                 />
               );
@@ -1015,6 +1150,7 @@ const ReqoreTimeline = memo(
                 spacing={resolvedSpacing}
                 isCollapsed={row.isCollapsed}
                 lineDashed={lineDashed}
+                stacked={stacked}
                 onToggle={row.onToggle}
                 onItemClick={handleItemClick}
                 onKeyDown={handleKeyDown}

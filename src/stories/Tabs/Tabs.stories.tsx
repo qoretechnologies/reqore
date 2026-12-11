@@ -1,4 +1,4 @@
-import { expect, fireEvent, waitFor } from 'storybook/test';
+import { expect, fireEvent, waitFor, within } from 'storybook/test';
 import { StoryFn, StoryObj } from '@storybook/react';
 import { _testsWaitForText } from '../../../__tests__/utils';
 import { IReqoreTabsProps } from '../../components/Tabs';
@@ -682,6 +682,107 @@ export const OverflowMenuSizing: Story = {
   },
 };
 
+const shortTabs = Array.from({ length: 12 }, (_, index) => ({
+  id: `short${index + 1}`,
+  label: `Tab ${index + 1}`,
+})) satisfies IReqoreTabsProps['tabs'];
+
+export const OverflowNamesWhatItHolds: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story: `Renders a 360px strip of 12 short tabs whose overflow label is a function of the tabs folded into it,
+          worded as their count: the fold reads "12 more" (say), never a bare "More", and that number is every tab not
+          shown in the strip.`,
+      },
+    },
+  },
+  render: (args) => (
+    <div style={{ width: '360px' }}>
+      <ReqoreTabs
+        {...args}
+        _testWidth={360}
+        tabs={shortTabs}
+        overflowLabel={(folded) => `${folded.length} more`}
+      >
+        {shortTabs.map((tab) => (
+          <ReqoreTabsContent tabId={tab.id} key={tab.id}>
+            <ReqoreH3>{tab.label}</ReqoreH3>
+          </ReqoreTabsContent>
+        ))}
+      </ReqoreTabs>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => {
+      const menu = canvasElement.querySelector<HTMLElement>('.reqore-tabs-list-item-menu')!;
+      expect(menu).toBeTruthy();
+      const shown = Array.from(
+        canvasElement.querySelectorAll<HTMLElement>('.reqore-tabs-list-item')
+      ).filter((item) => !menu.contains(item) && !item.contains(menu));
+      expect(menu.textContent).toContain(`${shortTabs.length - shown.length} more`);
+      expect(menu.textContent).not.toContain('More');
+    });
+  },
+};
+
+export const PhoneStripFoldsOnDrawnWidths: Story = {
+  tags: ['touch'],
+  parameters: {
+    docs: {
+      description: {
+        story: `Renders a section's tabs in a 320px card on a phone (380px), their labels drawn in spaced-out
+          capitals, a long one carrying a count ("Business documents 7"). The strip folds on the width each tab
+          is drawn at, not on an estimate of its label, so a tab that does not fit goes into "More" and nothing runs
+          past the card's edge.`,
+      },
+    },
+    qlip: { viewport: { width: 380, height: 700 } },
+  },
+  render: (args) => {
+    // Labels drawn in capitals and spaced out (`labelEffect`), a page's own tab look: an
+    // estimate made from the label's letters comes out short of the drawn width.
+    const labelEffect = { uppercase: true, spaced: 1, weight: 'bold' } as const;
+    const tabs = [
+      { id: 'overview', label: 'Overview', labelEffect },
+      { id: 'crawls', label: 'Crawls', badge: 12, labelEffect },
+      { id: 'documents', label: 'Business documents', badge: 7, labelEffect },
+      { id: 'settings', label: 'Settings', badge: 3, labelEffect },
+    ] satisfies IReqoreTabsProps['tabs'];
+
+    return (
+      <div className='story-tabs-card' style={{ width: 320, maxWidth: '100%', boxSizing: 'border-box' }}>
+        <ReqoreTabs {...args} tabs={tabs} activeTab='overview' activeTabMarker='line' flat padded={false}>
+          {tabs.map((tab) => (
+            <ReqoreTabsContent tabId={tab.id} key={tab.id}>
+              <ReqoreH3>{tab.label}</ReqoreH3>
+            </ReqoreTabsContent>
+          ))}
+        </ReqoreTabs>
+      </div>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => {
+      const card = canvasElement.querySelector<HTMLElement>('.story-tabs-card')!;
+      const list = card.querySelector<HTMLElement>('.reqore-tabs-list')!;
+      const right = card.getBoundingClientRect().right;
+      const drawn = Array.from(list.children) as HTMLElement[];
+      expect(drawn.length).toBeGreaterThan(1);
+      // every tab, the fold included, ends inside the card
+      for (const tab of drawn) {
+        expect(tab.getBoundingClientRect().right).toBeLessThanOrEqual(right + 0.5);
+      }
+      // and the strip folded, but only what does not fit: the room left beside the last tab
+      // is less than the narrowest folded tab would need
+      const more = list.querySelector<HTMLElement>('.reqore-tabs-list-item-menu');
+      expect(more).toBeTruthy();
+      const used = drawn.reduce((sum, tab) => sum + tab.getBoundingClientRect().width, 0);
+      expect(list.getBoundingClientRect().width - used).toBeLessThan(160);
+    });
+  },
+};
+
 export const OverflowMenuCustomHeight: Story = {
   parameters: {
     docs: {
@@ -719,5 +820,183 @@ export const OverflowMenuCustomHeight: Story = {
 
     // The caller's explicit height overrides the built-in default.
     await waitFor(() => expect(getComputedStyle(overflowMenu).maxHeight).toBe('160px'));
+  },
+};
+
+const ArticleSections = ({ standalone = false }: { standalone?: boolean }) => {
+  const article = (
+    <ReqoreTabs
+      tabRow='parent'
+      tabs={[
+        { id: 'text', label: 'Article' },
+        { id: 'notes', label: 'Notes' },
+      ]}
+    >
+      <ReqoreTabsContent tabId='text'>Article text</ReqoreTabsContent>
+      <ReqoreTabsContent tabId='notes'>Reader notes</ReqoreTabsContent>
+    </ReqoreTabs>
+  );
+  return standalone ? (
+    article
+  ) : (
+    <ReqoreTabs
+      tabRow='host'
+      tabs={[
+        { id: 'read', label: 'Reader' },
+        { id: 'archive', label: 'Archive' },
+        { id: 'authors', label: 'Contributors' },
+        { id: 'bookmarks', label: 'Saved articles' },
+      ]}
+    >
+      <ReqoreTabsContent tabId='read'>{article}</ReqoreTabsContent>
+      <ReqoreTabsContent tabId='archive'>Archived articles</ReqoreTabsContent>
+      <ReqoreTabsContent tabId='authors'>Contributors list</ReqoreTabsContent>
+      <ReqoreTabsContent tabId='bookmarks'>Bookmarks</ReqoreTabsContent>
+    </ReqoreTabs>
+  );
+};
+
+export const SharedTabRow: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'The reader’s Article and Notes tabs share the right end of its section row. Selecting Notes changes the article panel. Archive has no secondary navigation.',
+      },
+    },
+  },
+  render: () => (
+    <div style={{ width: 800, maxWidth: '100%' }}>
+      <ArticleSections />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const notes = await canvas.findByText('Notes', { selector: ':not([aria-hidden=\"true\"])' });
+    const first = canvas.getByText('Reader', { selector: ':not([aria-hidden=\"true\"])' });
+    await waitFor(() => {
+      expect(
+        Math.abs(notes.getBoundingClientRect().top - first.getBoundingClientRect().top)
+      ).toBeLessThan(2);
+      expect(notes.getBoundingClientRect().left).toBeGreaterThan(
+        canvas
+          .getByText('Saved articles', { selector: ':not([aria-hidden=\"true\"])' })
+          .getBoundingClientRect().right
+      );
+    });
+    fireEvent.click(notes);
+    await expect(canvas.getByText('Reader notes')).toBeVisible();
+    fireEvent.click(canvas.getByText('Archive', { selector: ':not([aria-hidden=\"true\"])' }));
+    await expect(
+      canvas.queryByText('Notes', { selector: ':not([aria-hidden=\"true\"])' })
+    ).toBeNull();
+    fireEvent.click(first);
+    await expect(canvas.getByText('Article text')).toBeVisible();
+  },
+};
+
+export const NarrowSharedTabRow: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'In a narrow reading pane the secondary tabs wrap below the primary strip. The primary strip folds its excess tabs into a menu.',
+      },
+    },
+  },
+  render: () => (
+    <div style={{ width: 230, maxWidth: '100%' }}>
+      <ArticleSections />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText('Notes', { selector: ':not([aria-hidden=\"true\"])' });
+    await waitFor(() => {
+      const row = canvasElement.querySelector('.reqore-tabs-row')!;
+      const primary = row.querySelector('.reqore-tabs-list')!;
+      const secondary = row.querySelector('.reqore-tabs-secondary > .reqore-tabs-list')!;
+      expect(secondary.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+        primary.getBoundingClientRect().bottom - 1
+      );
+      expect(primary.querySelector('.reqore-tabs-list-item-menu')).toBeTruthy();
+      expect(
+        canvas
+          .getByText('Notes', { selector: ':not([aria-hidden=\"true\"])' })
+          .getBoundingClientRect().right
+      ).toBeLessThanOrEqual(row.getBoundingClientRect().right + 1);
+    });
+    fireEvent.click(canvas.getByText('Notes', { selector: ':not([aria-hidden=\"true\"])' }));
+    await expect(canvas.getByText('Reader notes')).toBeVisible();
+  },
+};
+
+export const StandaloneSecondaryTabs: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'The same article controls render beside their content when opened without a parent tab row.',
+      },
+    },
+  },
+  render: () => <ArticleSections standalone />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    fireEvent.click(await canvas.findByText('Notes', { selector: ':not([aria-hidden=\"true\"])' }));
+    await expect(canvas.getByText('Reader notes')).toBeVisible();
+  },
+};
+
+const articleViews = [
+  'Article',
+  'Sources and references',
+  'Reading history',
+  'Editorial notes',
+  'Revisions',
+];
+
+export const LongerSecondaryList: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Two short primary tabs leave the rest of the row for five secondary tabs. All seven labels fit without folding.',
+      },
+    },
+  },
+  render: () => (
+    <div style={{ width: 800, maxWidth: '100%' }}>
+      <ReqoreTabs
+        tabRow='host'
+        tabs={[
+          { id: 'read', label: 'Reader' },
+          { id: 'saved', label: 'Saved' },
+        ]}
+      >
+        <ReqoreTabsContent tabId='read'>
+          <ReqoreTabs tabRow='parent' tabs={articleViews.map((label) => ({ id: label, label }))}>
+            {articleViews.map((label) => (
+              <ReqoreTabsContent key={label} tabId={label}>
+                {label} content
+              </ReqoreTabsContent>
+            ))}
+          </ReqoreTabs>
+        </ReqoreTabsContent>
+        <ReqoreTabsContent tabId='saved'>Saved articles</ReqoreTabsContent>
+      </ReqoreTabs>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => {
+      const row = canvasElement.querySelector('.reqore-tabs-row')!;
+      const primary = row.querySelector('.reqore-tabs-list')!;
+      const secondary = row.querySelector('.reqore-tabs-secondary > .reqore-tabs-list')!;
+      expect(row.querySelectorAll('.reqore-tabs-list-item')).toHaveLength(7);
+      expect(row.querySelector('.reqore-tabs-list-item-menu')).toBeNull();
+      expect(
+        Math.abs(primary.getBoundingClientRect().bottom - secondary.getBoundingClientRect().bottom)
+      ).toBeLessThan(2);
+    });
   },
 };

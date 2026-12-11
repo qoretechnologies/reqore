@@ -1,5 +1,5 @@
 import { StoryFn, StoryObj } from '@storybook/react';
-import { expect, userEvent, waitFor } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { useState } from 'react';
 import ReqoreControlGroup from '../../components/ControlGroup';
 import { IReqoreSelectSingleProps, ReqoreSelect } from '../../components/Select';
@@ -8,6 +8,10 @@ import { MultiSelectItems } from '../../mock/multiSelect';
 import { IReqoreIconName } from '../../types/icons';
 import { StoryMeta } from '../utils';
 import { FlatArg, IconArg, MinimalArg, SizeArg, argManager } from '../utils/args';
+import { PHONE_STORY, withTouchScreen } from '../utils/touchScreen';
+import { withViewport } from '../utils/viewport';
+import { ReqoreP } from '../../index';
+import { sleep } from '../../helpers/utils';
 
 const { createArg } = argManager<IReqoreSelectSingleProps>();
 
@@ -466,6 +470,271 @@ export const StructuredValueTooltipIsBounded: Story = {
     const popover = preview.closest('.reqore-popover-content') ?? preview.parentElement!;
     await expect(popover.getBoundingClientRect().height).toBeLessThan(
       window.innerHeight / 2
+    );
+  },
+};
+
+/** The select's own text box, where it is typed in and tapped. */
+const selectInput = (canvasElement: HTMLElement) =>
+  canvasElement.querySelector('.reqore-input input, input') as HTMLInputElement;
+
+/** The list of choices, while it is open. */
+const choicesList = () => document.querySelector('.reqore-popover-content');
+
+export const FocusedThenTappedOnAPhoneKeepsItsChoices: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          "Renders an empty Select on a phone (390 px) whose box has the focus, as a form that focuses its first field leaves it: its list stays closed, since a focus is no request for it. A finger taps the box and the list opens, then taps it again and the list stays open, and a choice can still be seen and picked; once picked, the box has the focus back and its list stays closed. The list opens one way only, at the tap: when a focus opened it too, the tap's click toggled shut what the focus had shown.",
+      },
+    },
+  },
+  render: Template,
+  args: {
+    value: undefined,
+  },
+  play: async ({ canvasElement }) => {
+    const input = selectInput(canvasElement);
+    input.focus();
+    await sleep(300);
+    await expect(choicesList(), 'a focus leaves the list closed').toBeNull();
+
+    await withTouchScreen(async (touch) => {
+      await touch.tap(input);
+      await waitFor(() => expect(choicesList()).toBeTruthy());
+      await touch.tap(input);
+      await waitFor(() => expect(choicesList()).toBeTruthy());
+
+      // a choice is there to read and to pick
+      await touch.tap(await waitFor(() => within(document.body).getByText('Existing item 3')));
+    });
+    await waitFor(() => expect(choicesList()).toBeNull());
+    await expect(canvasElement.querySelector('.reqore-tag')).toHaveTextContent('Existing item 3');
+    // the box has the focus back, not the page, and its list stays closed
+    await waitFor(() => expect(document.activeElement, 'the box has the focus again').toBe(input));
+    await sleep(300);
+    await expect(choicesList(), 'the focus did not open the list again').toBeNull();
+  },
+};
+
+export const FocusedThenClickedKeepsItsChoices: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders an empty Select whose box has the focus, its list closed, and clicks the box twice with the mouse: the first click opens the list and the second leaves it open. Only a click outside, Escape or a pick closes it - a click on the box it was opened from never does.',
+      },
+    },
+    // Interaction-only: the open list is pictured by `FocusedThenTappedOnAPhoneKeepsItsChoices`.
+    qlip: { skip: true },
+  },
+  render: Template,
+  args: {
+    value: undefined,
+  },
+  play: async ({ canvasElement }) => {
+    const input = selectInput(canvasElement);
+    input.focus();
+    await sleep(300);
+    await expect(choicesList(), 'a focus leaves the list closed').toBeNull();
+
+    await userEvent.click(input);
+    await waitFor(() => expect(choicesList()).toBeTruthy());
+    await userEvent.click(input);
+    await waitFor(() => expect(choicesList()).toBeTruthy());
+
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(choicesList()).toBeNull());
+  },
+};
+
+export const AFocusFromCodeLeavesTheListClosed: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders an empty Select whose box a form has put the caret in (a focus from code, as a form that focuses its first field gives): the list stays closed. The keyboard asks for it with ArrowDown, ArrowUp, or Enter with nothing typed, and Escape puts it away again.',
+      },
+    },
+    // Interaction-only: the open list is pictured by `FocusedThenTappedOnAPhoneKeepsItsChoices`.
+    qlip: { skip: true },
+  },
+  render: Template,
+  args: {
+    value: undefined,
+  },
+  play: async ({ canvasElement }) => {
+    const input = selectInput(canvasElement);
+    input.focus();
+    await sleep(300);
+    await expect(choicesList(), 'a focus leaves the list closed').toBeNull();
+
+    for (const key of ['{ArrowDown}', '{ArrowUp}', '{Enter}']) {
+      await userEvent.keyboard(key);
+      await waitFor(() => expect(choicesList(), `${key} opens the list`).toBeTruthy());
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() => expect(choicesList()).toBeNull());
+    }
+  },
+};
+
+/** A form with its labels to the left of its fields, and room for a list only beside the field. */
+const LabelledSelect = () => {
+  const [selected, setSelected] = useState<string | undefined>();
+
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 12, height: 400, padding: '0 16px' }}>
+      <ReqoreP className='form-label' style={{ flex: '0 0 420px' }}>
+        Interface kind
+      </ReqoreP>
+      <div style={{ flex: '0 0 300px' }}>
+        <ReqoreSelect
+          value={selected}
+          onValueChange={setSelected}
+          items={MultiSelectItems}
+          selectorProps={{ listHeight: '600px' }}
+        />
+      </div>
+    </div>
+  );
+};
+
+export const InANarrowFormTheListSitsUnderItsInput: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'A Select in a form with its label to the left of its field, in a window too short for its list above or below the field, with room beside it over the label. Opened, the list sits under the field (or over it), aligned with it, and never beside it over the label: placed where there was the most room, it lay over the form labels.',
+      },
+    },
+    qlip: { viewport: { width: 800, height: 420 } },
+  },
+  render: () => <LabelledSelect />,
+  play: async ({ canvasElement }) => {
+    await withViewport(800, 420, async () => {
+      const input = selectInput(canvasElement);
+      await userEvent.click(input);
+      const list = await waitFor(() => {
+        const element = document.querySelector<HTMLElement>('[data-popper-placement]');
+        expect(element, 'the list is open').toBeTruthy();
+        return element!;
+      });
+      await waitFor(() =>
+        expect(list.getAttribute('data-popper-placement'), 'under or over the field').toMatch(
+          /^(bottom|top)/
+        )
+      );
+      const box = input.getBoundingClientRect();
+      const label = canvasElement.querySelector('.form-label')!.getBoundingClientRect();
+      const placed = list.getBoundingClientRect();
+      await expect(Math.abs(placed.left - box.left), 'aligned with the field').toBeLessThan(24);
+      await expect(placed.left, 'not over the label').toBeGreaterThanOrEqual(label.right);
+    });
+  },
+};
+
+export const TypedTextOfferedAsAnAnswer: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders an empty Select whose typed text is an answer in its own right, with suggestions to pick from, and types a sentence none of them holds: the list offers "Use" the sentence, plain rather than green, with no line saying no existing value was found (`createItemProps`, `showNoMatchWhileCreating`). Enter takes the sentence as the value.',
+      },
+    },
+  },
+  render: Template,
+  args: {
+    value: undefined,
+    createItemProps: (query: string) => ({
+      label: `Use “${query}”`,
+      icon: 'CornerDownLeftLine',
+      effect: undefined,
+    }),
+    showNoMatchWhileCreating: false,
+  },
+  play: async ({ canvasElement }) => {
+    const input = selectInput(canvasElement);
+    await userEvent.click(input);
+    await userEvent.type(input, 'Orders come from the shop');
+    const offer = await waitFor(() => {
+      const row = Array.from(document.querySelectorAll<HTMLElement>('.reqore-menu-item')).find(
+        (item) => item.textContent?.includes('Use “Orders come from the shop”')
+      );
+      expect(row, 'the typed sentence is offered').toBeTruthy();
+      return row!;
+    });
+    await expect(getComputedStyle(offer).backgroundImage, 'not green').not.toContain('gradient');
+    await expect(choicesList()?.textContent, 'no line about values that do not exist').not.toContain(
+      'No existing value found'
+    );
+    await expect(choicesList()?.textContent).not.toContain('Create new');
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(canvasElement.textContent).toContain('Orders come from the shop')
+    );
+  },
+};
+
+const LONG_TYPED_VALUE =
+  'Returns from the spring catalogue waiting for a second inspection at the warehouse desk';
+
+/** A Select in a column too narrow for a long value on one line. */
+const NarrowColumnSelect = () => {
+  const [selected, setSelected] = useState<string | undefined>();
+
+  return (
+    <div className='narrow-column' style={{ width: 260, padding: 16 }}>
+      <ReqoreSelect
+        value={selected}
+        onValueChange={setSelected}
+        items={MultiSelectItems}
+        canCreateItems
+        enterKeySelects
+        selectedItemWrap
+      />
+    </div>
+  );
+};
+
+export const ALongTypedValueWrapsInANarrowColumn: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders an empty Select in a 260px column with `selectedItemWrap`, and types a long value no item offers. Enter makes it the chosen chip, whose label flows onto more lines inside the column and reads whole, without an ellipsis.',
+      },
+    },
+  },
+  render: () => <NarrowColumnSelect />,
+  play: async ({ canvasElement }) => {
+    const input = selectInput(canvasElement);
+    await userEvent.click(input);
+    await userEvent.type(input, LONG_TYPED_VALUE);
+    await userEvent.keyboard('{Enter}');
+    const chip = await waitFor(() => {
+      const tag = Array.from(canvasElement.querySelectorAll<HTMLElement>('.reqore-tag')).find(
+        (element) => element.textContent?.includes(LONG_TYPED_VALUE)
+      );
+      expect(tag, 'the typed value is the chosen chip').toBeTruthy();
+      return tag!;
+    });
+    (document.activeElement as HTMLElement | null)?.blur();
+    await waitFor(() => expect(choicesList(), 'the list is closed').toBeNull());
+    const column = canvasElement.querySelector('.narrow-column')!.getBoundingClientRect();
+    const box = chip.getBoundingClientRect();
+    await expect(chip.querySelector('.reqore-tag-label'), 'no ellipsis').toBeNull();
+    await expect(box.right, 'inside the column').toBeLessThanOrEqual(column.right);
+    const content = chip.querySelector<HTMLElement>('.reqore-tag-content')!;
+    await expect(content.scrollWidth, 'nothing cut off at the side').toBeLessThanOrEqual(
+      content.clientWidth + 1
+    );
+    const lineHeight = parseFloat(getComputedStyle(content).lineHeight) || 16;
+    await expect(content.getBoundingClientRect().height, 'on more than one line').toBeGreaterThan(
+      lineHeight * 1.5
     );
   },
 };

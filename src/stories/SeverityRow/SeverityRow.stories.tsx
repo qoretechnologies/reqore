@@ -25,6 +25,7 @@ import { requiredElement } from '../utils/required';
 import { PHONE_STORY, withTouchScreen } from '../utils/touchScreen';
 import { withViewport } from '../utils/viewport';
 
+import { ThemedSurfaceComparison } from '../utils/themedSurface';
 const meta = {
   title: 'Display/Severity Row',
   component: ReqoreSeverityRow,
@@ -1009,12 +1010,27 @@ export const NarrowContainerLoneActionShortLabel: Story = {
  * each row's actions fold into one menu button and the incident text keeps
  * the row's width.
  */
+/** A narrow row's tag is on a line of its own, above its label: the label starts where the tag does, and neither
+ *  reaches past the row. */
+const expectTagAboveLabel = (row: HTMLElement) => {
+  const tag = row.querySelector('.reqore-severity-row-body > .reqore-severity-row-leading') as HTMLElement;
+  expect(tag, 'the tag is a line of the body').toBeTruthy();
+  const label = row.querySelector('.reqore-severity-row-label') as HTMLElement;
+  expect(label.textContent).not.toContain(tag.textContent);
+  const tagBox = tag.getBoundingClientRect();
+  const labelBox = label.getBoundingClientRect();
+  const rowBox = row.getBoundingClientRect();
+  expect(tagBox.bottom, 'the tag is above the label').toBeLessThanOrEqual(labelBox.top + 0.5);
+  expect(Math.abs(labelBox.left - tagBox.left), 'the label starts where the tag does').toBeLessThan(1);
+  expect(tagBox.right).toBeLessThanOrEqual(rowBox.right + 0.5);
+};
+
 export const NarrowSidebarList: Story = {
   parameters: {
     docs: {
       description: {
         story:
-          "Renders a list of SeverityRows (`narrowActions='menu'`) inside a 320px sidebar container. Every row's Open and Dismiss are one menu button at the end of its label's line, so each row is as tall as its text — regardless of how wide the surrounding viewport is — because the row keys on the sidebar's width, not the window's. The second row's menu names Open and Dismiss.",
+          "Renders a list of SeverityRows (`narrowActions='menu'`) inside a 320px sidebar container. Each row's tag (Critical, High, Cleared) is on a line of its own above its label. Every row's Open and Dismiss are one menu button at the end of its label's line, so each row is as tall as its text — regardless of how wide the surrounding viewport is — because the row keys on the sidebar's width, not the window's. The second row's menu names Open and Dismiss.",
       },
     },
   },
@@ -1080,6 +1096,7 @@ export const NarrowSidebarList: Story = {
     );
     for (const row of Array.from(canvasElement.querySelectorAll<HTMLElement>('.reqore-severity-row'))) {
       await expectActionsFolded(row);
+      expectTagAboveLabel(row);
     }
     const second = rowActionsMenuButtons(canvasElement)[1];
     await userEvent.click(second);
@@ -1088,6 +1105,48 @@ export const NarrowSidebarList: Story = {
     await userEvent.keyboard('{Escape}');
     await expectRowActionsMenuClosed();
     await userEvent.unhover(second);
+  },
+};
+
+export const ANarrowRowPutsALongTagAboveItsLabel: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders a critical row whose tag is long (Critical · payment provider unreachable for 14 minutes) in a 320px container. Narrow, the tag is on a line of its own above the label, inside the row, and the label keeps the row's width under it rather than a column of short lines beside the tag. The tag is longer than the row: its start (Critical) is whole and its end gives way to an ellipsis.",
+      },
+    },
+  },
+  render: () => (
+    <div style={{ width: 320, maxWidth: '100%' }}>
+      <ReqoreSeverityRow
+        label='Payment Processing · stripe-webhook-receiver'
+        description='Avg duration 4.7s exceeded 3.5s threshold · just now'
+        intent='danger'
+        leading={
+          <ReqoreTag size='tiny' intent='danger' label='Critical · payment provider unreachable for 14 minutes' />
+        }
+        fluid
+        narrowActions='menu'
+        actions={INCIDENT_ACTIONS}
+      />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const row = await narrowRow(canvasElement);
+    await expectActionsFolded(row);
+    await waitFor(() => expectTagAboveLabel(row));
+    // Longer than the row, the tag keeps its start and ends in an ellipsis: it is not
+    // cut at both ends, which hid the word that says how bad it is.
+    const tag = row.querySelector('.reqore-severity-row-leading .reqore-tag') as HTMLElement;
+    const words = tag.querySelector('.reqore-tag-label') as HTMLElement;
+    expect(words, 'the tag draws its words in a box that can end in an ellipsis').toBeTruthy();
+    expect(getComputedStyle(words).textOverflow).toBe('ellipsis');
+    expect(words.scrollWidth, 'the words are longer than the row').toBeGreaterThan(words.clientWidth);
+    const tagBox = tag.getBoundingClientRect();
+    const wordsBox = words.getBoundingClientRect();
+    expect(wordsBox.left, 'the first word is inside the tag').toBeGreaterThanOrEqual(tagBox.left - 0.5);
+    expect(wordsBox.right, 'the words end inside the tag').toBeLessThanOrEqual(tagBox.right + 0.5);
   },
 };
 
@@ -1281,6 +1340,88 @@ export const NarrowContainerActionsStackOnTouch: Story = {
       await touch.tap(stackedActions(row)[1]);
       await waitFor(() => expect(onTryAgain).toHaveBeenCalledTimes(1));
       expect(onSeeSubscription).not.toHaveBeenCalled();
+    });
+  },
+};
+
+export const ThemedPanelSurface: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a neutral and a critical severity row on the default and on the themed surface: the neutral row takes the hairline, the critical row keeps its intent.',
+      },
+    },
+  },
+  render: () => (
+    <ThemedSurfaceComparison>
+      <ReqoreSeverityRow label='Order Management' description='Healthy · 4.8k events' />
+      <ReqoreSeverityRow
+        label='Payment Processing'
+        description='Avg duration 4.7s exceeded 3.5s'
+        intent='danger'
+      />
+    </ThemedSurfaceComparison>
+  ),
+};
+
+const onDismissAlert = fn();
+
+export const ADestructiveActionKeepsItsSizeOnAPhone: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          "Renders two critical rows in a card on a phone (390 px): one whose only action deletes the alert (a bin marked `destructive`, its tooltip Delete alert), and one whose only action is Investigate, in the severity's danger intent. The Delete stays at the end of its row's label line, its bin alone - it is not a bar across the callout. Investigate still goes under the text, the row's width: on a severity row a danger intent is the severity's colour, not a sign that the action destroys anything, so only the marker counts.",
+      },
+    },
+  },
+  render: () => (
+    <div style={{ padding: '0 16px', maxWidth: 390, boxSizing: 'border-box' }}>
+      <ReqoreControlGroup vertical fluid>
+        <div className='delete-alert-row'>
+          <ReqoreSeverityRow
+            label='Payment Processing · stripe-webhook-receiver'
+            description='Avg duration 4.7s exceeded 3.5s threshold · just now'
+            intent='danger'
+            leading={CRITICAL_TAG}
+            fluid
+            actions={[
+              {
+                icon: 'DeleteBinLine',
+                tooltip: 'Delete alert',
+                flat: true,
+                transparent: true,
+                destructive: true,
+                onClick: onDismissAlert,
+              },
+            ]}
+          />
+        </div>
+        <div className='investigate-row'>
+          <LoneActionRow />
+        </div>
+      </ReqoreControlGroup>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    onDismissAlert.mockClear();
+    await withTouchScreen(async (touch) => {
+      const deleteRow = await narrowRow(canvasElement.querySelector('.delete-alert-row')!);
+      await expectLoneActionAtLineEnd(deleteRow);
+      const bin = deleteRow.querySelector<HTMLElement>('.reqore-severity-row-actions .reqore-button')!;
+      expect(bin.getAttribute('aria-label')).toBe('Delete alert');
+      expect(bin.hasAttribute('destructive')).toBe(false);
+
+      const investigate = await narrowRow(canvasElement.querySelector('.investigate-row')!);
+      expect(investigate.getAttribute('data-actions')).toBe('stack');
+      await expectLoneActionSpansTheRow(investigate, 'severity');
+
+      await touch.tap(bin);
+      await waitFor(() => expect(onDismissAlert).toHaveBeenCalledTimes(1));
     });
   },
 };
