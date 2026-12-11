@@ -3,11 +3,12 @@ import { expect, fireEvent, fn } from 'storybook/test';
 import ReqoreControlGroup from '../../components/ControlGroup';
 import ReqoreTag from '../../components/Tag';
 import { IReqoreFeatureCardProps, ReqoreFeatureCard } from '../../components/FeatureCard';
-import { TSizes } from '../../constants/sizes';
+import { PADDING_FROM_SIZE, TSizes } from '../../constants/sizes';
 import { DEFAULT_INTENTS } from '../../constants/theme';
 import { StoryMeta } from '../utils';
 import { ALL_SIZES, FlatArg, IntentArg, RadiusSizeArg, SizeArg, argManager } from '../utils/args';
 
+import { ThemedSurfaceComparison } from '../utils/themedSurface';
 const { createArg } = argManager<IReqoreFeatureCardProps>();
 
 const meta = {
@@ -509,7 +510,7 @@ export const RadiusSize: Story = {
     docs: {
       description: {
         story:
-          'Renders FeatureCard at every radius size to show the border-radius scale.',
+          'Renders FeatureCard at every radius size to show the border-radius scale. Only the corner changes: every card keeps its 24px sides and is as wide as the others, because 24px down the curve of even the massive corner no longer reaches the label.',
       },
     },
   },
@@ -528,6 +529,21 @@ export const RadiusSize: Story = {
       ))}
     </ReqoreControlGroup>
   ),
+  play: async ({ canvasElement }) => {
+    const cards = Array.from(canvasElement.querySelectorAll<HTMLElement>('.reqore-feature-card'));
+
+    await expect(cards).toHaveLength(ALL_SIZES.length);
+
+    // the padding its size asks for, three steps, whatever the corner
+    cards.forEach((card) =>
+      expect(getComputedStyle(card).paddingLeft).toBe(`${PADDING_FROM_SIZE.normal * 3}px`)
+    );
+
+    // and so one width: the same description sets every card's, and a big corner adds nothing to it
+    const widths = cards.map((card) => card.getBoundingClientRect().width);
+
+    widths.forEach((width) => expect(Math.abs(width - widths[0])).toBeLessThanOrEqual(1));
+  },
 };
 
 export const MultipleGradients: Story = {
@@ -810,4 +826,24 @@ export const Footer: Story = {
     await expect(Math.abs(buy.right - priced.getBoundingClientRect().right)).toBeLessThanOrEqual(1);
     await expect(text.textContent).toBe('Updated September 2026');
   },
+};
+
+export const ThemedPanelSurface: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a feature card on the default and on the themed surface: with `theme.panel` set the card sits on the panel surface.',
+      },
+    },
+  },
+  render: () => (
+    <ThemedSurfaceComparison>
+      <ReqoreFeatureCard
+        label='Getting started'
+        description='A focused summary card for onboarding steps.'
+        marker='line'
+      />
+    </ThemedSurfaceComparison>
+  ),
 };

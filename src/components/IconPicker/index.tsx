@@ -1,7 +1,7 @@
 import { noop } from 'lodash';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import * as RemixIcons from 'react-icons/ri';
-import { useMeasure } from 'react-use';
+import { useMeasuredSize } from '../../hooks/useMeasuredSize';
 import { FixedSizeGrid as Grid, GridChildComponentProps } from 'react-window';
 import styled from '../../helpers/styled';
 import { PADDING_FROM_SIZE, SIZE_TO_PX, TSizes } from '../../constants/sizes';
@@ -202,7 +202,7 @@ export const ReqoreIconPickerContent = memo(
   }: IReqoreIconPickerContentProps) => {
     const [query, setQuery] = useState('');
     // Measures the grid's container so a `fluid` grid can fill the width.
-    const [gridWrapperRef, { width: measuredWidth }] = useMeasure<HTMLDivElement>();
+    const [gridWrapperRef, { width: measuredWidth }] = useMeasuredSize<HTMLDivElement>();
 
     // Track the viewport width so the grid can shed columns on narrow screens
     // (a fixed-width grid would otherwise overflow the popover on mobile).

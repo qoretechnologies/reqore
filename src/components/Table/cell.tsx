@@ -2,14 +2,23 @@ import { lighten, rgba } from 'polished';
 import { forwardRef, memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { css } from 'styled-components';
 import { IReqoreTableColumn } from '.';
-import { TEXT_FROM_SIZE, TSizes } from '../../constants/sizes';
+import { reqoreMedia } from '../../constants/breakpoints';
+import { TSizes } from '../../constants/sizes';
+import { getTextSize } from '../../helpers/typeScale';
 import { IReqoreTheme } from '../../constants/theme';
-import { changeLightness, getOpaqueColor, getReadableColorFrom } from '../../helpers/colors';
+import {
+  changeLightness,
+  getOpaqueColor,
+  getPanelBackgroundColor,
+  getReadableColorFrom,
+  getThemePanelSurface,
+} from '../../helpers/colors';
 import styled, { omitStyleProps } from '../../helpers/styled';
 import { alignToFlexAlign } from '../../helpers/utils';
 import { TABLE_CELL_HORIZONTAL_PADDING_PX } from './helpers';
 import { IWithReqoreTooltip } from '../../types/global';
 import ReqoreButton, { IReqoreButtonProps } from '../Button';
+import { TABLE_PIN_ATTRIBUTE, pinnedEdgeShadowSelector } from './helpers';
 import { TReqoreColor, TReqoreHexColor } from '../Effect';
 import { ReqoreTooltipComponent } from '../TooltipComponent';
 import { IReqoreTableCellStyle } from './row';
@@ -33,12 +42,13 @@ export interface IReqoreTableBodyCellProps
 export const StyledTableCell = styled.div.withConfig({
   // `wrap` drives the cell's white-space rule and `width` its CSS width; neither is a DOM
   // attribute of a `div`.
-  shouldForwardProp: omitStyleProps('wrap', 'width'),
+  shouldForwardProp: omitStyleProps('wrap', 'width', 'last'),
 })<IReqoreTableCellStyle>`
   ${({ width, minWidth, maxWidth, grow }) =>
     css`
       width: ${width}px;
-      min-width: ${minWidth}px;
+      /* the column's own floor, never its content's: a long value does not widen a column given a width */
+      min-width: ${minWidth ?? 0}px;
       max-width: ${maxWidth}px;
 
       flex-grow: ${grow || (width ? undefined : 1)};
@@ -52,7 +62,9 @@ export const StyledTableCell = styled.div.withConfig({
     intent,
     size,
     flat,
+    last,
     striped,
+    pinnedSurface,
     even,
     selected,
     selectedIntent,
@@ -95,26 +107,44 @@ export const StyledTableCell = styled.div.withConfig({
         opacity += 0.08;
       }
 
-      // Pinned cells must paint opaque — otherwise non-pinned cells scrolling underneath show through
+      // At rest a pinned cell is 'transparent' like any other: its opaque paint
+      // comes from `pinnedBackground` below, which lays the SAME surface the
+      // table sits on under it. It used to return `theme.main` here, which was
+      // then washed to 30% and layered over the panel surface — so every pinned
+      // column sat a step darker than its neighbours, at rest, for no reason a
+      // reader could see.
       if (opacity === 0) {
-        return pin ? theme.main : 'transparent';
+        return 'transparent';
       }
 
       return changeLightness(color, opacity);
     };
 
     const backgroundColor = getBackgroundColor();
+    // A table is drawn inside a panel; with `theme.panel` named, an untinted row sits on that
+    // surface and its line is the panel's hairline.
+    const themedPanel = getThemePanelSurface(theme);
     const displayedBackgroundColor =
       backgroundColor === 'transparent'
-        ? theme.main
+        ? getPanelBackgroundColor(theme)
         : (rgba(backgroundColor, 0.3) as TReqoreHexColor);
+    const cellBorderColor =
+      backgroundColor === 'transparent' && themedPanel?.border
+        ? themedPanel.border
+        : changeLightness(displayedBackgroundColor, 0.1);
 
     // Pinned cells need an opaque paint so non-pinned cells scrolling underneath don't show
-    // through. We layer the semi-transparent displayed color over a solid base: theme.main, drawn
-    // opaque even when the theme's main is translucent (a card's custom theme).
-    const pinnedBase = pin ? getOpaqueColor(theme.main) : undefined;
+    // through. We layer the semi-transparent displayed color over the surface a table is
+    // drawn on — a panel's — so at rest a pinned cell is indistinguishable from its neighbours.
+    // The surface is the table's own when it names one (`pinnedSurface`: a table on the page),
+    // and a row at rest shows that surface alone, never the panel's under it. It is drawn opaque
+    // even when the theme's main is translucent (a card's custom theme): a translucent base let
+    // the cells scrolling under it show through.
+    const pinnedSurfaceColor = getOpaqueColor(pinnedSurface ?? getPanelBackgroundColor(theme));
     const pinnedBackground = pin
-      ? `linear-gradient(${displayedBackgroundColor}, ${displayedBackgroundColor}), ${pinnedBase}`
+      ? backgroundColor === 'transparent' && pinnedSurface
+        ? pinnedSurfaceColor
+        : `linear-gradient(${displayedBackgroundColor}, ${displayedBackgroundColor}), ${pinnedSurfaceColor}`
       : undefined;
 
     return css`
@@ -124,7 +154,7 @@ export const StyledTableCell = styled.div.withConfig({
       justify-content: ${align ? alignToFlexAlign(align) : 'flex-start'};
       flex-shrink: 0;
       align-self: stretch;
-      border-bottom: ${!flat ? '1px solid ' : undefined};
+      border-bottom: ${!flat && !last ? '1px solid ' : undefined};
 
       ${maxHeight &&
       css`
@@ -133,20 +163,40 @@ export const StyledTableCell = styled.div.withConfig({
         overflow: hidden;
       `}
 
-      padding: ${!padded || padded === 'both' || padded === 'vertical' ? (wrap ? '6px' : 0) : undefined}
+      /* Each side is a length, never \`undefined\`: \`padding: undefined 10px\` drops to
+         \`padding: 10px\`, so a \`padded: 'horizontal'\` cell got 10px top and bottom too and
+         clipped its text once the line was taller than the 12px left between them. */
+      padding: ${!padded || padded === 'both' || padded === 'vertical' ? (wrap ? '6px' : '0') : '0'}
         ${
-        !padded || padded === 'both' || padded === 'horizontal'
-          ? `${TABLE_CELL_HORIZONTAL_PADDING_PX}px`
-          : undefined
-      };
-      font-size: ${TEXT_FROM_SIZE[size]}px;
+          !padded || padded === 'both' || padded === 'horizontal'
+            ? `${TABLE_CELL_HORIZONTAL_PADDING_PX}px`
+            : '0'
+        };
+      font-size: ${getTextSize(theme, size)}px;
       background: ${pinnedBackground ??
       (backgroundColor === 'transparent' ? 'transparent' : displayedBackgroundColor)};
       color: ${getReadableColorFrom(getOriginalBackgroundColor(), !hovered)};
-      border-color: ${changeLightness(displayedBackgroundColor, 0.1)};
+      border-color: ${cellBorderColor};
       transition: background-color 0.2s ease-out;
-      opacity: ${disabled ? 0.2 : 1};
+      /* A pinned cell stays opaque on a disabled row: the cells scrolling under it would show through
+         a cell at 20% (a disabled row's text ran under its actions column). Its content is dimmed
+         instead, by its own paint laid over it at 80%, which is what 20% over that paint looked like. */
+      opacity: ${disabled && !pin ? 0.2 : 1};
       pointer-events: ${disabled ? 'none' : undefined};
+
+      ${disabled &&
+      pin &&
+      css`
+        &::before {
+          content: '';
+          position: absolute;
+          inset: 0;
+          background: inherit;
+          opacity: 0.8;
+          pointer-events: none;
+          z-index: 1;
+        }
+      `}
       cursor: ${interactive || interactiveCell ? 'pointer' : 'default'};
 
       ${pin &&
@@ -158,7 +208,12 @@ export const StyledTableCell = styled.div.withConfig({
         css`
           /* Use a pseudo-element instead of box-shadow so the shadow is strictly bounded to
              the cell's height — a blurred box-shadow bleeds vertically and stacks across
-             neighboring pinned cells, producing dark bands between rows. */
+             neighboring pinned cells, producing dark bands between rows.
+
+             Drawn only while a column really is hidden under this edge (the body marks
+             its scroll containers, see TABLE_OVERFLOW_ATTRIBUTE): a table whose columns
+             all fit has nothing to announce, and a permanent dark band beside the
+             actions column was the one thing that made a pinned column look different. */
           &::after {
             content: '';
             position: absolute;
@@ -166,6 +221,8 @@ export const StyledTableCell = styled.div.withConfig({
             bottom: 0;
             width: 12px;
             pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.12s ease;
             ${pin === 'left' ? 'right: -12px;' : 'left: -12px;'}
             background: linear-gradient(
               to ${pin === 'left' ? 'right' : 'left'},
@@ -173,26 +230,58 @@ export const StyledTableCell = styled.div.withConfig({
               rgba(0, 0, 0, 0)
             );
           }
+          ${pinnedEdgeShadowSelector(pin)} {
+            opacity: 1;
+          }
         `}
+      `}
+
+      ${interactive &&
+      css`
+        /* A row that does something on a click says so under the pointer: the whole row lights,
+           the way a cell with its own click already did. Row hover was dropped with the row's
+           hover STATE (a re-render per mouse move); it is plain CSS on the row now, free.
+           Only a pointer that hovers: a finger's tap leaves \`:hover\` on the row it touched, and
+           a lit row that stays lit after the finger is gone says nothing.
+           \`&&\`, not \`&\`: styled-components turns a lone \`&\` after the start of a selector into
+           the class EVERY cell shares, so this cell's colour lit every cell of a hovered row (a
+           red row, from one clickable cell in the danger intent). \`&&\` is this cell's own class. */
+        @media ${reqoreMedia.hover} {
+          .reqore-table-row:hover > && {
+            ${pin
+              ? css`
+                  background: linear-gradient(
+                      ${lighten(0.1, displayedBackgroundColor)},
+                      ${lighten(0.1, displayedBackgroundColor)}
+                    ),
+                    ${getPanelBackgroundColor(theme)};
+                `
+              : css`
+                  background-color: ${lighten(0.1, displayedBackgroundColor)};
+                `}
+          }
+        }
       `}
 
       ${interactiveCell &&
       css`
-        &:hover {
-          /* Pinned cells rely on the layered background shorthand for their opaque base —
-             overriding just background-color would lose the opaque base and let the non-pinned
-             cells scrolling underneath show through on hover. */
-          ${pin
-            ? css`
-                background: linear-gradient(
-                    ${lighten(0.1, displayedBackgroundColor)},
-                    ${lighten(0.1, displayedBackgroundColor)}
-                  ),
-                  ${pinnedBase};
-              `
-            : css`
-                background-color: ${lighten(0.1, displayedBackgroundColor)};
-              `}
+        @media ${reqoreMedia.hover} {
+          &:hover {
+            /* Pinned cells rely on the layered background shorthand for their opaque base —
+               overriding just background-color would lose the opaque base and let the non-pinned
+               cells scrolling underneath show through on hover. */
+            ${pin
+              ? css`
+                  background: linear-gradient(
+                      ${lighten(0.1, displayedBackgroundColor)},
+                      ${lighten(0.1, displayedBackgroundColor)}
+                    ),
+                    ${getOpaqueColor(getPanelBackgroundColor(theme))};
+                `
+              : css`
+                  background-color: ${lighten(0.1, displayedBackgroundColor)};
+                `}
+          }
         }
       `}
 
@@ -355,6 +444,7 @@ export const ReqoreTableBodyCell = memo(
         <ReqoreTooltipComponent
           Component={StyledTableCell}
           {...cellStyleProps}
+          {...{ [TABLE_PIN_ATTRIBUTE]: cellStyleProps.pin }}
           maxHeight={effectiveMaxHeight}
           ref={setRefs}
         >

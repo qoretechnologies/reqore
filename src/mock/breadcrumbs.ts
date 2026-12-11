@@ -1,5 +1,6 @@
 import { noop } from 'lodash';
 import { IReqoreBreadcrumbItem, IReqoreBreadcrumbItemTabs } from '../components/Breadcrumbs';
+import { STORY_LOGO } from '../stories/utils/images';
 import { Icons } from './icons';
 
 export default [
@@ -17,8 +18,7 @@ export default [
       href: 'https://google.com',
     },
     leftIconProps: {
-      image:
-        'https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png',
+      image: STORY_LOGO,
     },
     flat: false,
     intent: 'info',

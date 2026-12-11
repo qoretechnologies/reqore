@@ -12,6 +12,7 @@ import { expectControlsInside, expectWordsWhole } from '../utils/controlsInside'
 import { StoryRowBox } from '../utils/rowBoxes';
 import { PHONE_STORY } from '../utils/touchScreen';
 
+import { ThemedSurfaceComparison } from '../utils/themedSurface';
 const meta = {
   title: 'Form/Button',
   component: ReqoreButton,
@@ -1202,4 +1203,72 @@ export const FixedButtonStaysInsideItsContainerOnAPhone: Story = {
       canvasElement.querySelector<HTMLElement>('.fixed-buttons-page')!
     );
   },
+};
+
+const ALIGNMENTS = ['top', 'middle', 'bottom'] as const;
+
+export const VerticalContentAlign: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a button with a description beside three icon buttons in a `fill` group, so the three are stretched to its height. Each puts its icon where its `verticalContentAlign` says: at the top, in the middle (the default) and at the bottom.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup fill className='vertical-content-align-group'>
+      <ReqoreButton icon='FileLine' description='Two lines tall, so its neighbours are too'>
+        A button with a description
+      </ReqoreButton>
+      {ALIGNMENTS.map((align) => (
+        <ReqoreButton
+          key={align}
+          icon='AddLine'
+          fixed
+          verticalContentAlign={align}
+          className={`vertical-content-align-${align}`}
+          aria-label={align}
+        />
+      ))}
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    const group = canvasElement.querySelector<HTMLElement>('.vertical-content-align-group')!;
+    const [top, middle, bottom] = ALIGNMENTS.map((align) => {
+      const button = group.querySelector<HTMLElement>(`.vertical-content-align-${align}`)!;
+      const box = button.getBoundingClientRect();
+      const icon = button.querySelector('.reqore-icon')!.getBoundingClientRect();
+      return { above: icon.top - box.top, below: box.bottom - icon.bottom };
+    });
+    // the top one's icon is nearer its top edge, the bottom one's nearer its bottom edge, the middle one's centred
+    await expect(top.above).toBeLessThan(top.below);
+    await expect(bottom.below).toBeLessThan(bottom.above);
+    await expect(Math.abs(middle.above - middle.below)).toBeLessThanOrEqual(2);
+  },
+};
+
+export const ThemedPanelSurface: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders buttons on the default and on the themed surface: a plain button takes `theme.buttons.main`, an intent and a customTheme still win, and a minimal button on a near-neutral customTheme (#141417) keeps readable grey text instead of a saturated tint.',
+      },
+    },
+  },
+  render: () => (
+    <ThemedSurfaceComparison>
+      <ReqoreControlGroup wrap>
+        <ReqoreButton icon='AddLine'>Plain</ReqoreButton>
+        <ReqoreButton intent='danger' icon='DeleteBinLine'>
+          Danger
+        </ReqoreButton>
+        <ReqoreButton customTheme={{ main: '#1e2a3a' }}>customTheme</ReqoreButton>
+        <ReqoreButton customTheme={{ main: '#141417' }} minimal flat icon='DashboardLine'>
+          Minimal on a near-neutral surface
+        </ReqoreButton>
+      </ReqoreControlGroup>
+    </ThemedSurfaceComparison>
+  ),
 };

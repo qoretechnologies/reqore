@@ -7,6 +7,7 @@ import { StoryMeta } from '../utils';
 import { StoryForm, storyFormText } from '../utils/formPreview';
 import { withTouchScreen } from '../utils/touchScreen';
 import { requiredElement } from '../utils/required';
+import { STORY_LOGO } from '../utils/images';
 
 const meta = {
   title: 'Form/Checkbox',
@@ -160,7 +161,7 @@ const Template: StoryFn<typeof Checkbox> = (args) => {
           label='Read Only'
           labelPosition='left'
           readOnly
-          image='https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png'
+          image={STORY_LOGO}
           onCheckClick={handleCheckClick}
           onUncheckClick={handleUncheckChange}
           checked={checked}
@@ -399,6 +400,51 @@ export const FormControlKeyboard: Story = {
   },
 };
 
+export const SwitchFilledOn: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Two switches, on and off, under a theme with `switchOnLook: \'filled\'`: the on switch\'s track is filled with the text colour (white on a dark theme) and its knob is the surface, so on and off read apart without a colour; the off switch is unchanged. Below them, a Yes / No switch that is on: Yes reads on the knob and No on the fill.',
+      },
+    },
+  },
+  args: {
+    otherThemeOptions: { switchOnLook: 'filled' },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical>
+      <ReqoreCheckbox label='Share usage analytics' asSwitch checked className='switch-on' />
+      <ReqoreCheckbox label='Send weekly digest' asSwitch checked={false} className='switch-off' />
+      <ReqoreCheckbox
+        label='Remote'
+        asSwitch
+        checked
+        onText='Yes'
+        offText='No'
+        checkedIcon='CheckLine'
+        uncheckedIcon='CloseLine'
+        className='switch-words'
+      />
+    </ReqoreControlGroup>
+  ),
+  play: async () => {
+    const track = (selector: string) =>
+      getComputedStyle(document.querySelector(`${selector} .reqore-checkbox-box`) as Element);
+    // The on track is light: its red, green and blue are each above half.
+    const [r, g, b] = (track('.switch-on').backgroundColor.match(/\d+/g) ?? []).map(Number);
+    await expect(Math.min(r, g, b)).toBeGreaterThan(128);
+    await expect(track('.switch-off').backgroundColor).not.toBe(track('.switch-on').backgroundColor);
+    // Each word is a different color from what it sits on: Yes on the knob, No on the fill.
+    const words = document.querySelector('.switch-words .reqore-checkbox-box') as HTMLElement;
+    const [off, on] = [...words.children].slice(0, 2).map((el) => getComputedStyle(el).color);
+    const knob = getComputedStyle(words.lastElementChild as Element).backgroundColor;
+    await expect(on).not.toBe(knob);
+    await expect(off).not.toBe(getComputedStyle(words).backgroundColor);
+    await expect(on).not.toBe(off);
+  },
+};
+
 export const FormControlSwitchKeyboard: Story = {
   parameters: {
     docs: {
@@ -588,7 +634,7 @@ const expectEveryCheckboxInsideItsBox = async () => {
     const border = box.getBoundingClientRect();
     for (const part of Array.from(
       box.querySelectorAll<HTMLElement>(
-        '.reqore-checkbox, .reqore-checkbox-box, .reqore-checkbox-label'
+        '.reqore-checkbox, .reqore-checkbox-box, .reqore-checkbox-label, .reqore-checkbox-description'
       )
     )) {
       const rect = part.getBoundingClientRect();
@@ -745,5 +791,46 @@ export const LongLabelsWrapOnAPhone: Story = {
         ).toBe(true)
       );
     });
+  },
+};
+
+/** A sentence that explains a choice, wider than a 320px box holds on one line. */
+const LONG_DESCRIPTION =
+  "Nothing runs. The answer is the Simulated Output, or an example built from the endpoint's schema when there is none.";
+
+export const ADescriptionWrapsInsideItsBox: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders two checkboxes with a short label and a long description, the label on the right and on the left, in 320px boxes, with no `wrapLabel`. Each description wraps inside its box and the checkbox is as high as it; nothing is drawn past the box (reqore#662).',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical>
+      <NarrowBox name='description-right' width={320}>
+        <ReqoreCheckbox label='Simulated' description={LONG_DESCRIPTION} checked />
+      </NarrowBox>
+      <NarrowBox name='description-left' width={320}>
+        <ReqoreCheckbox label='Simulated' description={LONG_DESCRIPTION} labelPosition='left' />
+      </NarrowBox>
+    </ReqoreControlGroup>
+  ),
+  play: async () => {
+    await waitFor(() =>
+      expect(document.querySelector('.story-narrow-description-left .reqore-checkbox-description')).toBeTruthy()
+    );
+    await expectEveryCheckboxInsideItsBox();
+
+    for (const name of ['description-right', 'description-left']) {
+      const checkbox = partOf(name, '');
+      const label = partOf(name, ' .reqore-checkbox-label');
+      const description = partOf(name, ' .reqore-checkbox-description');
+
+      // wrapped, and inside the checkbox
+      await expect(description.height, name).toBeGreaterThan(label.height * 1.5);
+      await expect(description.bottom, name).toBeLessThanOrEqual(checkbox.bottom + 0.5);
+    }
   },
 };

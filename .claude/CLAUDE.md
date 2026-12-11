@@ -176,6 +176,13 @@ workflow can be run by hand.
 - **Location:** `src/stories/` (e.g. `Collection.stories.tsx`).
 - **Pattern:** ArgTypes for props, canvas controls, visual testing via Chromatic.
 - **Command:** `yarn build-storybook` builds the static site.
+- **Parse a story file right after editing it:** `yarn stories:parse <files>` (no files: every story
+  file changed against HEAD) runs Storybook's own indexer (`scripts/parse-stories.mjs`) in about a
+  second and names the line it cannot read. Run it before anything else: a story run, a capture, a
+  commit. A story file Storybook cannot index fails the whole index of a running Storybook the moment
+  it is saved, and every story run fails before its first story (as unescaped quotes in a story
+  description once did). Gate: `__tests__/storyFilesAreIndexable.test.ts`. Mind the quotes in a story's
+  description, and give a subagent that edits story files the same instruction.
 - **Touch stories:** a story whose play calls `withTouchScreen` (`src/stories/utils/touchScreen.ts`)
   carries `tags: ['touch']`. `yarn test:stories` runs those stories in their own Vitest project
   (`storybook-touch`), whose browser context is a phone from the start (Playwright's `isMobile` and
@@ -194,7 +201,7 @@ workflow can be run by hand.
   measurement taken while the content overflows, or a width a scrollbar would narrow (`Form/TextArea
   · Scaled To Its Text …`). A touch story is not tagged, because a phone draws its scrollbars over
   the content. Write the tag in the story file, as `touch` is written: the projects read it from the
-  source. The project has no qlip plugin, so it makes no captures; the frames stay the desktop
+  source. The project takes no screenshots; the frames stay the desktop
   project's. `.storybook/vitest.setup.ts` checks that scrollbars take no room in the other projects,
   and that on Linux they do in this one. On a Mac that shows scrollbars only while scrolling they
   take no room, so this project checks nothing there: run it on Linux (CI, or the Playwright image
@@ -211,8 +218,25 @@ workflow can be run by hand.
   a host passes) to `Intl` or a date library, as `ReqoreDatePicker` does (its stories are tagged in
   their meta). Pass a locale on through `resolveLocale` / `toLanguageTag` (`src/helpers/locale.ts`),
   never raw. A touch story is not run there. Write the tag in the story file, as `touch` is written:
-  the projects read it from the source. The project has no qlip plugin, so it makes no captures.
+  the projects read it from the source. The project takes no screenshots.
   `.storybook/vitest.setup.ts` checks that its browser reports `en-US@posix`, on every platform.
+- **East-of-UTC stories:** the CI runs in UTC, where a local midnight is the same day in UTC, so a date
+  sent through UTC (an instant written as ISO) looks right there and moves to the day before for anyone east
+  of Greenwich. A story tagged `east-of-utc` runs a second time in the `storybook-east-of-utc` project, a
+  desktop whose browser is in `Pacific/Auckland` (`EAST_OF_UTC_ZONE`, `src/stories/utils/eastOfUtc.mts`,
+  given through Playwright's `timezoneId`). Tag a story `east-of-utc` when what it draws or gives back depends
+  on the browser's zone: a date read or written as a day (`ReqoreDatePicker plainDate`). Write the tag in the
+  story file, as `touch` is written. The project takes no screenshots; `.storybook/vitest.setup.ts` checks its
+  browser is in that zone. In a unit test, set Node's zone too (`process.env.TZ`) when you set
+  `@internationalized/date`'s (`setLocalTimeZone`): it reads the offset of the zone it calls local from
+  Node's `Date`, so a zone set for it alone keeps the machine's offset.
+- **A measurement settles:** an effect that measures the layout and sets state from it must
+  reach a state it leaves alone. A choice it makes from a measurement (a title taking its own
+  line, a fold) must not be undone by the very measurement it changes, or the two take turns for
+  ever: under the play's `act` that is a synchronous loop, and the run hangs on the file rather
+  than failing. Gate it with a React `Profiler` whose `onRender` counts the commits and throws
+  past a bound, which ends the loop as a failure (`Layout/Panel · A Title Settles When Its Box
+  Follows Its Text`).
 - **No layout change inside a ResizeObserver callback:** a story fails when the browser reports
   "ResizeObserver loop completed with undelivered notifications" (`.storybook/vitest.setup.ts`). It
   means a resize callback changed the layout it observes in the same frame, often by setting state
@@ -225,17 +249,17 @@ workflow can be run by hand.
 snapshot is fixed — is the frontend baseline. These are reqore's specific mechanics and
 guardrails.)
 
-Capture one story without triggering upload:
+Capture one story file without uploading anything:
 ```bash
-yarn test:stories src/stories/Tabs/Tabs.stories.tsx > /tmp/qlip-verify.log 2>&1
+yarn test:stories src/stories/Tabs/Tabs.stories.tsx > /tmp/story-capture.log 2>&1
 ```
 Then `Read` the PNG under `qlip/screenshots/<timestamp>/stories/auto/<Story__Id>.png`.
 To prove the fix moved the pixels, compare the `md5` of that PNG against the same story in
 the previous capture directory — identical hashes mean the render did not change.
 
 **Guardrails:**
-- **NEVER set `QLIP_UPLOAD_TOKEN` locally.** `vitest.config.mts` attaches qlip's `upload`
-  block only when that variable is present, and CI supplies it from the repo secret in
+- **NEVER set the upload token locally.** `vitest.config.mts` uploads the captures only
+  when that token is present, and CI supplies it from the repo secret in
   `.github/workflows/tests.yml`. With it set, **every** `yarn test:stories` publishes a
   build the whole team then sees in review (the token was hardcoded here until July 2026 and
   local runs posted four unwanted builds in one session).
@@ -281,6 +305,32 @@ const StyledButton = styled.button<IReqoreButtonStyle>`
   for popover clicks.
 - **Auto-focus:** `useAutoFocus()` for modal/drawer focus management.
 
+### Default copy
+- A default label, tooltip, empty state or error message says what the reader wants, never what
+  the code does: "Hide", "Show all", "Try again", "Nothing to show". No panel, drawer, row,
+  component, collapse / expand, rendering or "the rest of the…" in it.
+- `__tests__/defaultCopySaysWhatTheReaderWants.test.ts` reads every default written as
+  `…Label`, `…Message`, `…Tooltip`, `…Text`, `…Title` or `…Placeholder` in `src/` (stories and
+  mock data left out) and fails on those words.
+
+### Public text
+- Reqore is public and open source: its sources, stories, tests, docs, `COMPONENTS.md`, these agent rules
+  (`.claude/`), PR descriptions and commit messages name nothing of the private world it is built in. No app,
+  tool or screen of ours that uses or builds it, no private issue or PR, no person or persona, no review, board,
+  queue or decision id, no internal document, chat or host. Say what a component does and why, in words anyone
+  can read ("a 218px dashboard tile", "a host app that fails its stories on a React warning"); a public
+  `reqore#…` issue may be named.
+- `__tests__/publicText.test.ts` checks every file in the checkout, untracked and ignored ones included
+  (`.git`, `node_modules` and `dist` left out), against a vocabulary kept as fingerprints
+  (`scripts/publicTextGate.mjs`, `scripts/publicTextVocabulary.mjs`). Run `node scripts/publicTextGate.mjs <files>`
+  to see what a file still names, by line and kind. Lowercase config keys such as `parameters.qlip` are code and
+  stay allowed.
+- Commit messages are checked too: the pre-push hook runs `yarn check:outgoing-messages` on the commits you are
+  about to push, and pull-request CI checks every commit the PR proposes.
+- In `.claude/` the gate allows only the two imports at the top and `.instruction-files-path`, because the
+  bootstrap above has to say where the shared rules live. A rule here that needs an internal name says what and
+  why generically.
+
 ### Color Helpers (`src/helpers/colors.ts`)
 - **Text contrast:** `getReadableColor(theme)` returns light or dark based on `theme.main`.
 - **Gradients:** `getGradientMix()` blends multiple colors for effect gradients.
@@ -301,8 +351,13 @@ const StyledButton = styled.button<IReqoreButtonStyle>`
 4. **Portal:** modals/notifications render via `customPortalId` or default DOM portal.
 
 ### Responsive Breakpoints
-- **Mobile:** `isMobile` (width ≤ 480px).
-- **Tablet:** `isTablet` (width ≤ 1024px).
+- **Window size classes** are Material 3's: `compact` below 600px (`isMobile`),
+  `medium` 600–839 and `expanded` 840–1199 (`isTablet`), `large` 1200–1599, `extraLarge` from 1600.
+  The provider's `windowSizeClass` names the class; `isMobileOrTablet` is below 1200px.
+- **One source:** `src/constants/breakpoints.ts` (`REQORE_BREAKPOINTS`, `reqoreMedia`,
+  `getReqoreWindowSizeClass`), exported. Never write a window width in a component; a component's own
+  box keeps its container rule (`NARROW_CONTAINER_BREAKPOINT_PX` 480, `SEVERITY_ROW_NARROW_BREAKPOINT_PX`
+  640, `DRAWER_SHEET_BREAKPOINT` 900).
 - **Usage:** conditional rendering; affects dropdown/menu positioning.
 
 ### Icon System (`src/types/icons.ts`)

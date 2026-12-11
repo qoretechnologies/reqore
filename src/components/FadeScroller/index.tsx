@@ -1,5 +1,6 @@
 import { forwardRef, memo, ReactNode, useCallback, useEffect, useMemo, useRef } from 'react';
 import { css, keyframes } from 'styled-components';
+import { reqoreMedia } from '../../constants/breakpoints';
 import styled from '../../helpers/styled';
 import { GAP_FROM_SIZE, TSizes } from '../../constants/sizes';
 import { IReqoreTheme } from '../../constants/theme';
@@ -32,6 +33,8 @@ export interface IReqoreFadeScrollerProps
     IWithReqoreTooltip {
   /** The row's contents. Laid out horizontally and never wrapped. */
   children: ReactNode;
+  /** Ref to the element that scrolls. Use it to read the visible width or set scrollLeft. */
+  contentRef?: React.Ref<HTMLDivElement>;
   /**
    * Gap between children, on the standard size scale.
    * @default normal
@@ -278,9 +281,17 @@ const StyledMarqueeTrack = styled.div<{ $pauseOnHover: boolean }>`
   ${({ $pauseOnHover }) =>
     $pauseOnHover &&
     css`
-      .reqore-fade-scroller-marquee:hover &,
-      .reqore-fade-scroller-marquee:focus-within & {
+      /* \`&&\`, not \`&\`: styled-components turns a lone \`&\` after the start of a selector into
+         the class every track shares, so one marquee that pauses on hover paused them all,
+         \`pauseOnHover={false}\` too. \`&&\` is this track's own class. */
+      .reqore-fade-scroller-marquee:focus-within && {
         animation-play-state: paused;
+      }
+
+      @media ${reqoreMedia.hover} {
+        .reqore-fade-scroller-marquee:hover && {
+          animation-play-state: paused;
+        }
       }
     `}
 
@@ -332,6 +343,7 @@ export const ReqoreFadeScroller = memo(
     (
       {
         children,
+        contentRef,
         gapSize = 'normal',
         verticalAlign = 'center',
         rigid = true,
@@ -352,7 +364,8 @@ export const ReqoreFadeScroller = memo(
       ref
     ) => {
       const theme = useReqoreTheme('main', customTheme, intent, undefined, inheritCustomTheme);
-      const scrollRef = useRef<HTMLDivElement>(null);
+      const { targetRef: scrollRef, setRef: setScrollRef } =
+        useCombinedRefs<HTMLDivElement>(contentRef);
       const trackRef = useRef<HTMLDivElement>(null);
       const groupRef = useRef<HTMLDivElement>(null);
       const { targetRef, setRef } = useCombinedRefs<HTMLDivElement>(ref);
@@ -507,7 +520,7 @@ export const ReqoreFadeScroller = memo(
         >
           <StyledFadeScrollerContent
             {...dragHandlers}
-            ref={scrollRef}
+            ref={setScrollRef}
             className='reqore-fade-scroller-content'
             $gap={GAP_FROM_SIZE[gapSize]}
             $verticalAlign={verticalAlign}

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Fragment, createElement, type ReactNode } from 'react';
 import { getQueryMatchScore, rankByQuery } from '../../helpers/search';
 import { size } from 'lodash';
 import { firstBy } from 'thenby';
@@ -9,24 +9,94 @@ import {
   IReqoreTableSort,
   TReqoreTableCellAction,
 } from '.';
+import { getFontFamily } from '../../constants/fonts';
 import {
+  CONTROL_VERTICAL_PADDING_FROM_SIZE,
   ICON_FROM_SIZE,
+  PADDING_FROM_SIZE,
   SIZES,
   SIZE_TO_MODIFIER,
   SIZE_TO_PX,
+  TEXT_FROM_SIZE,
   TOUCH_TARGET_PX,
   TSizes,
+  WEIGHT_TO_NUMBER,
 } from '../../constants/sizes';
+import { IReqoreTheme } from '../../constants/theme';
+import { getTextSize } from '../../helpers/typeScale';
+import { getOneLessSize, isStringSize } from '../../helpers/utils';
+import { IReqoreEffect } from '../Effect';
 import { NARROW_CONTAINER_BREAKPOINT_PX } from '../../hooks/useNarrowContainer';
 import { IReqoreIconName } from '../../types/icons';
+import { TReqoreTooltipProp } from '../../types/global';
 import { IReqorePanelSubAction } from '../Panel';
 import { hasRowActionLabel } from '../RowActionsMenu/hasRowActionLabel';
+import { sidewaysFadeMask } from '../../helpers/sidewaysFade';
 
 /** A padded cell's space on each side of what it holds (`cell.padded` 'both' or 'horizontal'). */
 export const TABLE_CELL_HORIZONTAL_PADDING_PX = 10;
 
 export const flipSortDirection = (direction: 'asc' | 'desc'): 'asc' | 'desc' =>
   direction === 'asc' ? 'desc' : 'asc';
+
+/**
+ * Set by the body on itself and on the header while unpinned columns are hidden
+ * under a pinned edge: `left`, `right` or `left right`, absent when every column
+ * is in view. The pinned edge's shadow reads it, so a pinned column that has
+ * nothing scrolling under it looks exactly like an unpinned one.
+ */
+export const TABLE_OVERFLOW_ATTRIBUTE = 'data-reqore-table-overflow';
+
+/**
+ * Set by the body on itself and on the header while unpinned columns are hidden
+ * past an edge that no column is pinned to: `left`, `right` or `left right`,
+ * absent otherwise. That edge fades out (`tableEdgeFade`), so a table that
+ * scrolls sideways says so where no scrollbar does (a phone draws none). An
+ * edge with a pinned column already says it with the pinned column's shadow,
+ * and fading it would fade the pinned column itself.
+ */
+export const TABLE_FADE_ATTRIBUTE = 'data-reqore-table-fade';
+
+/** How far a table's faded edge fades out, in px. */
+export const TABLE_EDGE_FADE_PX = 32;
+
+/** Which edges of a sideways-scrolling box have more past them, as `TABLE_FADE_ATTRIBUTE` holds them. */
+export const tableFadeSides = (
+  element: { scrollLeft: number; clientWidth: number; scrollWidth: number },
+  pinned: { left: boolean; right: boolean }
+): string =>
+  [
+    !pinned.left && element.scrollLeft > 1 ? 'left' : undefined,
+    !pinned.right && element.scrollLeft + element.clientWidth < element.scrollWidth - 1
+      ? 'right'
+      : undefined,
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+/**
+ * The faded edges of a table's scroll container (its body and its header), read
+ * from `TABLE_FADE_ATTRIBUTE`: a mask, so whatever the table sits on shows
+ * through, and the content reads as going on past the edge.
+ */
+export const tableEdgeFade = `
+  &[${TABLE_FADE_ATTRIBUTE}='left'] { ${sidewaysFadeMask(true, false, TABLE_EDGE_FADE_PX)} }
+  &[${TABLE_FADE_ATTRIBUTE}='right'] { ${sidewaysFadeMask(false, true, TABLE_EDGE_FADE_PX)} }
+  &[${TABLE_FADE_ATTRIBUTE}='left right'] { ${sidewaysFadeMask(true, true, TABLE_EDGE_FADE_PX)} }
+`;
+
+/** Carried by every pinned body and header cell: which edge it is pinned to. */
+export const TABLE_PIN_ATTRIBUTE = 'data-reqore-table-pin';
+
+/**
+ * The selector under which a pinned edge draws its shadow: the scroll container
+ * says a column is hidden under THIS edge, and the cell is pinned to it. Keyed on
+ * the cell's own attribute rather than on `&` alone, because styled-components
+ * resolves a nested `&` to the component's shared class — one rule for every
+ * pinned cell, left or right.
+ */
+export const pinnedEdgeShadowSelector = (pin: 'left' | 'right'): string =>
+  `[${TABLE_OVERFLOW_ATTRIBUTE}~='${pin}'] &[${TABLE_PIN_ATTRIBUTE}='${pin}']::after`;
 
 export { getQueryMatchScore };
 
@@ -201,16 +271,22 @@ export const zoomToWidth: Record<number, string> = SIZES.reduce(
 
 export const getExportActions = (
   onClick: (type: 'current' | 'full') => void,
-  withLabels: boolean = true
+  withLabels: boolean = true,
+  {
+    current = 'Export current view',
+    full = 'Export full data',
+  }: { current?: string; full?: string } = {}
 ): IReqorePanelSubAction[] => [
   {
-    label: withLabels ? 'Export current view' : undefined,
+    label: withLabels ? current : undefined,
     icon: 'Download2Line',
+    className: 'reqore-table-export-current',
     onClick: () => onClick('current'),
   },
   {
-    label: withLabels ? 'Export full data' : undefined,
+    label: withLabels ? full : undefined,
     icon: 'DownloadLine',
+    className: 'reqore-table-export-full',
     onClick: () => onClick('full'),
   },
 ];
@@ -512,18 +588,79 @@ export const partitionPinnedColumns = (columns: IReqoreTableColumn[]): IColumnPa
   return { leftPinned, unpinned, rightPinned };
 };
 
+/** A group's grow: its columns' own, summed. */
+export const getColumnsGrow = (columns: IReqoreTableColumn[]): number | undefined => {
+  const grow = columns.reduce((total, column) => total + (column.grow ?? 0), 0);
+
+  return grow || undefined;
+};
+
+/** The box a group of columns is drawn in: its columns' widths, floors and caps summed, and their grow. */
+export interface IReqoreTableColumnGroupBox {
+  width: number;
+  minWidth: number;
+  maxWidth?: number;
+  grow?: number;
+}
+
+export const getColumnGroupBox = (columns: IReqoreTableColumn[]): IReqoreTableColumnGroupBox => ({
+  width: getColumnsRenderedWidth(columns),
+  minWidth: getColumnsMinWidth(columns),
+  maxWidth: getColumnsMaxWidth(columns),
+  grow: getColumnsGrow(columns),
+});
+
 /**
- * Returns a flat list of leaf columns reordered so pinned columns sit at the edges:
- * `[...leftPinned, ...unpinnedLeaves, ...rightPinned]`. Used by the body row renderer to render
- * cells in render order.
+ * The CSS of a group's box, the same in the header and in every body row.
+ *
+ * The row shares out its spare width between its boxes, and a group shares its part between its own
+ * columns. A column that reaches its cap (a `maxWidth`) gives what it cannot take back to the others in
+ * the SAME box. While the header drew a group as one box and the rows drew its columns loose, a capped
+ * column's spare width stayed in the group in the header and went to every column in the row in the body,
+ * so the group's other columns were wider in the header than under it, and every column after them was
+ * out of line with its cells. Drawn in the same box on both sides, they share it out the same way.
  */
-export const getReorderedLeaves = (
+export const columnGroupBoxCss = ({ width, minWidth, maxWidth, grow }: IReqoreTableColumnGroupBox) => `
+  flex-shrink: 0;
+  width: ${width}px;
+  max-width: ${maxWidth ?? 9999}px;
+  min-width: ${minWidth || width}px;
+  ${grow ? `flex-grow: ${grow};` : ''}
+`;
+
+/**
+ * A body row's columns in the order and the boxes the header draws them in: pinned columns at the edges
+ * (`[...leftPinned, ...unpinned, ...rightPinned]`), and each group of the unpinned ones in its own box.
+ */
+export interface IReqoreTableRowLayoutItem {
+  column: IReqoreTableColumn;
+  /** A group's columns, drawn inside its box. */
+  items?: IReqoreTableRowLayoutItem[];
+  box?: IReqoreTableColumnGroupBox;
+}
+
+export const getRowLayout = (
   columns: IReqoreTableColumn[],
   tableWidth?: number
-): IReqoreTableColumn[] => {
+): IReqoreTableRowLayoutItem[] => {
   const shown = getOnlyShownColumns(columns, tableWidth);
   const { leftPinned, unpinned, rightPinned } = partitionPinnedColumns(shown);
-  return [...leftPinned, ...flattenColumns(unpinned), ...rightPinned];
+  const nest = (list: IReqoreTableColumn[]): IReqoreTableRowLayoutItem[] =>
+    list.map((column) =>
+      column.header?.columns
+        ? {
+            column,
+            items: nest(column.header.columns),
+            box: getColumnGroupBox(column.header.columns),
+          }
+        : { column }
+    );
+
+  return [
+    ...leftPinned.map((column) => ({ column })),
+    ...nest(unpinned),
+    ...rightPinned.map((column) => ({ column })),
+  ];
 };
 
 export interface IColumnPinInfo {
@@ -565,9 +702,13 @@ export const getColumnsMaxWidth = (columns: IReqoreTableColumn[]): number | unde
 };
 
 export const calculatePinOffsets = (
-  columns: IReqoreTableColumn[]
+  columns: IReqoreTableColumn[],
+  tableWidth?: number
 ): Record<string, IColumnPinInfo> => {
-  const leaves = flattenColumns(columns).filter(
+  // A pinned column hidden at this width takes no place on the edge.
+  const leaves = flattenColumns(
+    tableWidth === undefined ? columns : getOnlyShownColumns(columns, tableWidth)
+  ).filter(
     (column) => column.show !== false && column.enabled !== false
   );
   const map: Record<string, IColumnPinInfo> = {};
@@ -602,8 +743,18 @@ export const calculatePinOffsets = (
   return map;
 };
 
-export const getTotalColumnsWidth = (columns: IReqoreTableColumn[]): number => {
-  return getColumnsRenderedWidth(columns);
+/**
+ * The width the columns take. Given the table's width, a column `hideBelowWidth` hides at
+ * that width takes none: it is not drawn, so reserving its width made the row wider than
+ * its cells and pushed a column beside it off a narrow table.
+ */
+export const getTotalColumnsWidth = (
+  columns: IReqoreTableColumn[],
+  tableWidth?: number
+): number => {
+  return getColumnsRenderedWidth(
+    tableWidth === undefined ? columns : getOnlyShownColumns(columns, tableWidth)
+  );
 };
 
 export const getOnlyShownColumns = (
@@ -639,10 +790,157 @@ export const getOnlyShownColumns = (
   }, []);
 };
 
+/** How a table draws its headers, for measuring them (`getColumnHeaderWidth`). */
+export interface IReqoreTableHeaderLook {
+  /** The table's `headerEffect`: a header's words are drawn in the header's type with it. */
+  headerEffect?: IReqoreEffect;
+  /** The table's `sortIndicator`: with `'arrow'` a sorted header draws an arrow beside its words. */
+  sortIndicator?: 'wash' | 'arrow';
+  /** The theme, for its text sizes and its font. */
+  theme?: IReqoreTheme;
+}
+
+/** One canvas for every table header measured; none where there is no canvas (a test's DOM), and words are guessed. */
+let headerMeasureContext: CanvasRenderingContext2D | null | undefined;
+const getHeaderMeasureContext = (): CanvasRenderingContext2D | null => {
+  if (headerMeasureContext === undefined) {
+    try {
+      headerMeasureContext =
+        typeof document === 'undefined' ||
+        (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent))
+          ? null
+          : document.createElement('canvas').getContext('2d');
+    } catch {
+      headerMeasureContext = null;
+    }
+  }
+
+  return headerMeasureContext;
+};
+
+/**
+ * The width a column's header takes as it is drawn: its words in the header's type (uppercase, thick and spaced by
+ * default, as `headerEffect` and the column's own `header.effect` say), its icon, the arrow it may show when sorted,
+ * and its button's padding and edge. 0 for a header that is not words (an element), which cannot be measured here.
+ */
+export const getColumnHeaderWidth = (
+  column: IReqoreTableColumn,
+  tableSize: TSizes = 'normal',
+  { headerEffect, sortIndicator, theme }: IReqoreTableHeaderLook = {}
+): number => {
+  const words = column.header?.label ?? column.header?.children;
+
+  if (typeof words !== 'string' && typeof words !== 'number') {
+    return 0;
+  }
+
+  const effect: IReqoreEffect = {
+    uppercase: true,
+    weight: 'thick',
+    textSize: getOneLessSize(tableSize),
+    spaced: 1,
+    ...headerEffect,
+    ...column.header?.effect,
+  };
+  const text = effect.uppercase ? String(words).toUpperCase() : String(words);
+  const textSize = effect.textSize ?? tableSize;
+  const fontSize = isStringSize(textSize)
+    ? theme
+      ? getTextSize(theme, textSize as TSizes)
+      : TEXT_FROM_SIZE[textSize as TSizes]
+    : parseFloat(String(textSize)) || TEXT_FROM_SIZE[tableSize];
+  const weight =
+    typeof effect.weight === 'number' ? effect.weight : WEIGHT_TO_NUMBER[effect.weight ?? 'normal'];
+  const family = theme?.fontFamily
+    ? getFontFamily(theme.fontFamily)
+    : typeof document !== 'undefined' && document.body
+      ? getComputedStyle(document.body).fontFamily
+      : 'sans-serif';
+  const context = getHeaderMeasureContext();
+  let textWidth = text.length * fontSize * 0.62;
+
+  if (context) {
+    context.font = `${weight} ${fontSize}px ${family}`;
+    textWidth = context.measureText(text).width;
+  }
+
+  const spacing = (effect.spaced ?? 0) * text.length;
+  const iconWidth = ICON_FROM_SIZE[tableSize] + PADDING_FROM_SIZE[tableSize] / 2;
+  const icon = column.header?.icon ? iconWidth : 0;
+  const sortArrow = column.sortable && sortIndicator === 'arrow' ? iconWidth : 0;
+  // the compact button's padding on both sides and its 1px edge, and a pixel each side for rounding
+  const chrome = 2 * CONTROL_VERTICAL_PADDING_FROM_SIZE[tableSize] + 2 + 2;
+
+  return Math.ceil(textWidth + spacing + icon + sortArrow + chrome);
+};
+
+/**
+ * The words of a column's header when the width the column is drawn at cuts them short (they take more room as drawn,
+ * `getColumnHeaderWidth`, than `getColumnRenderedWidth` gives them); undefined when they are whole or are not words.
+ */
+export const getCutHeaderWords = (
+  column: IReqoreTableColumn,
+  tableSize: TSizes = 'normal',
+  headerLook: IReqoreTableHeaderLook = {}
+): string | undefined => {
+  const words = column.header?.label ?? column.header?.children;
+
+  if (typeof words !== 'string' && typeof words !== 'number') {
+    return undefined;
+  }
+
+  return getColumnHeaderWidth(column, tableSize, headerLook) > getColumnRenderedWidth(column)
+    ? String(words)
+    : undefined;
+};
+
+/**
+ * The tooltip of a header cut short by its column's width: the header's whole words, then the tooltip the column gave
+ * it, if any. A tooltip drawn by the host (an element) keeps its own drawing and gets the words above it.
+ */
+export const withWholeHeaderLabel = (
+  header: IReqoreTableColumn['header']
+): TReqoreTooltipProp | undefined => {
+  const words = header?.label ?? header?.children;
+  const own = header?.tooltip;
+
+  if (typeof words !== 'string' && typeof words !== 'number') {
+    return own;
+  }
+
+  const whole = String(words);
+
+  if (own === undefined || own === null || own === '') {
+    return whole;
+  }
+
+  if (typeof own === 'string' || typeof own === 'number') {
+    return `${whole}: ${own}`;
+  }
+
+  if (own.content === undefined || typeof own.content === 'string') {
+    return { ...own, content: own.content ? `${whole}: ${own.content}` : whole };
+  }
+
+  return { ...own, content: createElement(Fragment, null, `${whole}: `, own.content) };
+};
+
+/**
+ * The columns as a table draws them, each one's width at the table's size.
+ *
+ * A column given a width (`width`, or a `resizedWidth` from the host or from a reader's drag) keeps it: its header
+ * never stretches it. A header with more words than that width holds ends in an ellipsis; its header cell puts the
+ * whole of them first in its tooltip and at the top of its menu (`getCutHeaderWords`, `withWholeHeaderLabel`).
+ *
+ * A column given no width takes a floor of its header as drawn (`getColumnHeaderWidth`) as its `minWidth`, so it
+ * never shrinks its header away; a `maxWidth` the host set still caps it.
+ */
 export const prepareColumns = (
   columns: IReqoreTableColumn[],
   columnModifiers: { [key: string]: { [key: string]: any } },
-  size: TSizes = 'normal'
+  size: TSizes = 'normal',
+  headerLook: IReqoreTableHeaderLook = {},
+  columnFilters?: Record<string, string | number>
 ): IReqoreTableColumn[] => {
   // We need to set the width of each column
   return columns.map((column) => {
@@ -651,18 +949,33 @@ export const prepareColumns = (
         ...column,
         header: {
           ...column.header,
-          columns: prepareColumns(column.header.columns, columnModifiers, size),
+          columns: prepareColumns(column.header.columns, columnModifiers, size, headerLook, columnFilters),
         },
       };
     }
 
-    const newWidth = calculateMinimumCellWidth(column.width || 20, size, column.header?.icon);
+    const modifiers = columnModifiers?.[column.dataId] || {};
+    const hasSetWidth = !!column.width || !!column.resizedWidth || !!modifiers.resizedWidth;
+    // a set width is the width; the room for a header icon is added only to the 20px a column without one starts at
+    const newWidth = column.width || calculateMinimumCellWidth(20, size, column.header?.icon);
+    const headerWidth = getColumnHeaderWidth(column, size, headerLook);
+    const floor =
+      headerWidth && !hasSetWidth
+        ? {
+            minWidth: Math.max(
+              column.minWidth ?? 0,
+              column.maxWidth === undefined ? headerWidth : Math.min(headerWidth, column.maxWidth)
+            ),
+          }
+        : {};
 
     return {
       ...column,
       width: newWidth * SIZE_TO_MODIFIER[size],
       grow: column.grow || (column.width ? undefined : 1),
-      ...(columnModifiers?.[column.dataId] || {}),
+      ...floor,
+      ...modifiers,
+      ...(columnFilters === undefined ? {} : { filter: columnFilters[column.dataId] }),
     };
   });
 };
@@ -718,4 +1031,52 @@ export const getRowExpandId = (row: IReqoreTableRowData, fallbackIndex?: number)
   if (row?._selectId !== undefined && row._selectId !== null) return `${row._selectId}`;
 
   return `${EXPAND_ID_POSITION_PREFIX}${row?._reqoreIndex ?? fallbackIndex ?? ''}`;
+};
+
+/**
+ * The column picker's entries: one per column a person may hide (a group lists its
+ * columns), selected while it is shown, under a divider titled `label`. The table's own
+ * header uses it, and so can a page that draws its own toolbar: keep the hidden columns,
+ * pass the table those columns with `show: false`, and put these entries in a
+ * `multiSelect` action of the toolbar.
+ */
+export const getTableColumnsPickerItems = (
+  columns: IReqoreTableColumn[],
+  onToggle: (dataId: string, show: boolean) => void,
+  label?: string
+): IReqorePanelSubAction[] => {
+  const items: IReqorePanelSubAction[] = [];
+
+  const addColumn = (column: IReqoreTableColumn) => {
+    // A column with no name (a row's actions) is not one a person can pick by name: it was a
+    // blank row in the picker.
+    if (column.header?.label === '') {
+      return;
+    }
+
+    items.push({
+      label: typeof column.header?.label === 'string' ? column.header.label : column.dataId,
+      selected: column.show !== false,
+      onClick: () => onToggle(column.dataId, column.show === false),
+      intent: column.show !== false ? 'info' : undefined,
+    });
+  };
+
+  columns.forEach((column) => {
+    // A column that is not hideable, or not enabled, is not the person's to choose.
+    if (column.hideable === false || column.enabled === false) {
+      return;
+    }
+    if (column.header?.columns) {
+      column.header.columns.forEach(addColumn);
+    } else {
+      addColumn(column);
+    }
+  });
+
+  if (items.length && label !== undefined) {
+    items.unshift({ divider: true, label });
+  }
+
+  return items;
 };

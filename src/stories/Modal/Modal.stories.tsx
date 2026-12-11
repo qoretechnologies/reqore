@@ -4,9 +4,11 @@ import { noop } from 'lodash';
 import { useState } from 'react';
 import { useMount } from 'react-use';
 import { _testsClickButton, _testsWaitForText } from '../../../__tests__/utils';
+import { MODAL_CONTENT_LINE_PX, MODAL_MIN_HEIGHT } from '../../components/Drawer';
 import { IReqoreModalProps } from '../../components/Modal';
 import { sleep } from '../../helpers/utils';
 import {
+  NARROW_DIALOG_WIDTHS,
   ReqoreButton,
   ReqoreCollection,
   ReqoreModal,
@@ -17,8 +19,12 @@ import {
 } from '../../index';
 import { StoryMeta } from '../utils';
 import { FlatArg, IntentArg, argManager } from '../utils/args';
+import { expectLabelsClearTheirCorners } from '../utils/cornerClearance';
 import { dragPointer } from '../utils/pointer';
+import { requiredElement } from '../utils/required';
+import { PHONE_STORY } from '../utils/touchScreen';
 
+import { ThemedSurface } from '../utils/themedSurface';
 const { createArg } = argManager<IReqoreModalProps>();
 
 const meta = {
@@ -299,6 +305,55 @@ export const Basic: Story = {
   render: Template,
 };
 
+export const SetsThePageBehindItBack: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story: `Renders a dialog over a busy page with the default backdrop: the page behind it is blurred a little and covered by a scrim darker than the page, so the dialog stands in front of the panels around it rather than blending with them. Drawers and sheets use the same backdrop.`,
+      },
+    },
+  },
+  args: { width: '480px', height: undefined },
+  render: (args) => (
+    <>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
+        {Array.from({ length: 6 }, (_, index) => (
+          <ReqorePanel key={index} label={`Panel ${index + 1}`} padded>
+            <ReqoreP>Text on the page behind the dialog, which should not compete with it.</ReqoreP>
+          </ReqorePanel>
+        ))}
+      </div>
+      <ReqoreModal {...args} blur={undefined} label='Welcome' onClose={noop}>
+        <ReqoreP>The dialog in front of the page.</ReqoreP>
+      </ReqoreModal>
+    </>
+  ),
+  play: async () => {
+    await _testsWaitForText('The dialog in front of the page.');
+    /* The screenshot tool turns every backdrop-filter off for its capture (headless Chromium draws one
+       black) and leaves that sheet on the page, so a story played after a captured one reads none.
+       This story measures the dialog's own CSS: it takes the sheet out for the check and puts it back
+       for the capture. */
+    const captureOverrides = document.getElementById('__qlip-capture-style-overrides');
+    const captureOverridesHost = captureOverrides?.parentNode;
+    captureOverrides?.remove();
+    try {
+      // one an earlier story left open may sit beside it; this dialog's is the blurred one
+      await waitFor(
+        () =>
+          expect(
+            Array.from(document.querySelectorAll<HTMLElement>('.reqore-drawer-backdrop')).map(
+              (el) => getComputedStyle(el).backdropFilter
+            )
+          ).toContain('blur(5px)'),
+        { timeout: 5000 }
+      );
+    } finally {
+      if (captureOverrides && captureOverridesHost) captureOverridesHost.appendChild(captureOverrides);
+    }
+  },
+};
+
 export const ConfirmationModal: Story = {
   parameters: {
     docs: {
@@ -315,12 +370,478 @@ export const ConfirmationModal: Story = {
   },
 };
 
+/** Opens a destructive confirmation as a caller would, under the app's defaults. */
+const AsksToDelete = () => {
+  const confirmAction = useReqoreProperty('confirmAction');
+  useMount(() => {
+    confirmAction({
+      title: 'Delete this job?',
+      description: 'Its runs and their logs go with it.',
+      intent: 'danger',
+      confirmButtonIntent: 'danger',
+      confirmLabel: 'Delete',
+      onConfirm: noop,
+    });
+  });
+  return null;
+};
+
+export const ConfirmationWithAppDefaults: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'A destructive confirmation under app-wide defaults (`options.confirmations`): a solid dialog (`surfaceOpacity: 1`) over an unblurred backdrop (`backdropBlur: 0`), the intent on the icon only (`intentLook: \'icon\'`), no "Are you sure you want to proceed?" line under a title that already asks (`content: null`), and the Cancel button in the app\'s own words (`cancelLabel: \'Keep it\'`). The call still names its own confirm label and intent.',
+      },
+    },
+  },
+  render: () => <AsksToDelete />,
+  args: {
+    options: {
+      confirmations: {
+        surfaceOpacity: 1,
+        backdropBlur: 0,
+        intentLook: 'icon',
+        content: null,
+        cancelLabel: 'Keep it',
+      },
+    },
+  },
+  play: async () => {
+    await _testsWaitForText('Delete this job?');
+    await _testsWaitForText('Keep it');
+    await expect(document.body).not.toHaveTextContent('Are you sure you want to proceed?');
+  },
+};
+
+/** A confirmation whose message is a warning the reader has to see whole before they confirm. */
+const RETRY_WARNING =
+  'If ReleaseSupplierPayment had already done part of its work before it failed — sent a ' +
+  'payment, or created a shipment — that part may happen again. Check the supplier’s account ' +
+  'and the carrier’s bookings first. Retry runs the order again from the step that failed, with ' +
+  'the data it has now.';
+
+/** A message no screen holds: it has to scroll, and the buttons must stay in reach. */
+const HUGE_MESSAGE = Array.from(
+  { length: 150 },
+  (_, line) => `Line ${line + 1} of a message that is genuinely huge.`
+).join(' ');
+
+/** App-wide defaults an app can open every confirmation with. */
+const APP_CONFIRMATIONS = {
+  content: null,
+  backdropBlur: 0,
+  intentLook: 'icon' as const,
+};
+
+const AsksToRetry = ({ description = RETRY_WARNING }: { description?: string }) => {
+  const confirmAction = useReqoreProperty('confirmAction');
+  useMount(() => {
+    confirmAction({
+      title: 'Retry this order?',
+      description,
+      intent: 'warning',
+      confirmLabel: 'Retry',
+      onConfirm: noop,
+    });
+  });
+  return null;
+};
+
+/** The confirmation's message box, once the dialog is open. */
+const confirmationMessage = async (): Promise<HTMLElement> => {
+  await _testsWaitForText('Retry this order?');
+  return requiredElement<HTMLElement>(
+    '.reqore-confirmation-modal .reqore-panel-title-description',
+    "the confirmation's message"
+  );
+};
+
+/** The message is there whole: not clamped, not clipped, every word of it rendered. */
+const expectWholeMessage = async (message: HTMLElement, text: string) => {
+  await expect(message.textContent).toBe(text);
+  await expect(getComputedStyle(message).webkitLineClamp).toMatch(/^(none|)$/);
+  await expect(message.scrollHeight).toBeLessThanOrEqual(message.clientHeight + 1);
+};
+
+/** How many lines `element`'s text is laid out on. */
+const linesOf = (element: HTMLElement): number => {
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  return new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.top))).size;
+};
+
+/** Both buttons are on screen, inside the viewport, where a reader can press them. */
+const expectButtonsInReach = async () => {
+  const buttons = Array.from(
+    document.querySelectorAll<HTMLElement>(
+      '.reqore-confirmation-modal .reqore-panel-bottom-actions button'
+    )
+  );
+  for (const name of ['Cancel', 'Retry']) {
+    const button = buttons.find((candidate) => candidate.textContent?.trim() === name);
+    await expect(button, `the ${name} button`).toBeTruthy();
+    const rect = button!.getBoundingClientRect();
+    await expect(rect.height).toBeGreaterThan(0);
+    await expect(rect.top).toBeGreaterThanOrEqual(0);
+    await expect(rect.bottom).toBeLessThanOrEqual(window.innerHeight);
+  }
+};
+
+/** The dialog ends at its buttons: its floor kept no line for the content it does not show, and is not
+ *  even a fraction of a pixel taller than what the dialog holds. */
+const expectNothingUnderTheButtons = async () => {
+  const buttons = requiredElement<HTMLElement>(
+    '.reqore-confirmation-modal .reqore-panel-bottom-actions',
+    "the confirmation's buttons"
+  );
+  const box = buttons.closest<HTMLElement>('.reqore-drawer-resizable')!;
+  const bottomEdge = parseFloat(getComputedStyle(box).borderBottomWidth) || 0;
+  const buttonsMargin = parseFloat(getComputedStyle(buttons).marginBottom) || 0;
+  await expect(
+    Math.abs(
+      box.getBoundingClientRect().bottom -
+        bottomEdge -
+        (buttons.getBoundingClientRect().bottom + buttonsMargin)
+    )
+  ).toBeLessThan(0.05);
+};
+
+/** The confirmation's title bar reads as one line: its icon just before the title and centred on it,
+ *  its close button at the end of the bar on the same line, and the message on a row of its own under
+ *  all three, however long the message is. */
+const expectIconAndCloseOnTheTitleLine = async () => {
+  const title = requiredElement<HTMLElement>(
+    '.reqore-confirmation-modal .reqore-panel-title-label-and-badges > :first-child',
+    "the confirmation's title"
+  );
+  const bar = title.closest<HTMLElement>('.reqore-panel-title')!;
+  const icon = bar.querySelector<HTMLElement>('.reqore-panel-title-icon');
+  const close = bar.querySelector<HTMLElement>('.reqore-drawer-close-button');
+  const message = bar.querySelector<HTMLElement>('.reqore-panel-title-description');
+  await expect(icon, 'the icon is in the title bar').toBeTruthy();
+  await expect(close, 'the close button is in the title bar').toBeTruthy();
+  await expect(message, 'the message is in the title bar').toBeTruthy();
+
+  const middleOf = (rect: DOMRect) => rect.top + rect.height / 2;
+  const titleBox = title.getBoundingClientRect();
+  const iconBox = icon!.getBoundingClientRect();
+  const closeBox = close!.getBoundingClientRect();
+  const barBox = bar.getBoundingClientRect();
+
+  // The icon is the title's: right before it, on its line.
+  await expect(iconBox.right).toBeLessThanOrEqual(titleBox.left + 0.5);
+  await expect(titleBox.left - iconBox.right).toBeLessThan(16);
+  await expect(Math.abs(middleOf(iconBox) - middleOf(titleBox))).toBeLessThanOrEqual(2);
+  // The close button ends the bar, on the title's line, as on every other dialog.
+  await expect(closeBox.left).toBeGreaterThanOrEqual(titleBox.right);
+  await expect(barBox.right - closeBox.right).toBeLessThanOrEqual(
+    (parseFloat(getComputedStyle(bar).paddingRight) || 0) + 4
+  );
+  await expect(Math.abs(middleOf(closeBox) - middleOf(titleBox))).toBeLessThanOrEqual(2);
+  // The message comes under the three of them.
+  await expect(message!.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+    Math.max(titleBox.bottom, iconBox.bottom, closeBox.bottom) - 0.5
+  );
+};
+
+export const ConfirmationShowsItsWholeMessage: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'A retry confirmation whose message warns that a payment or a shipment may happen again. Its warning icon sits just before the title and its close button at the end of the title bar, both on the title\'s line; the whole message is shown on its own row under them, wrapped, with no line clamp and nothing clipped, above Cancel and Retry, and the dialog ends at its buttons. Its title starts clear of the dialog\'s 14px corner.',
+      },
+    },
+  },
+  render: () => <AsksToRetry />,
+  args: {
+    otherThemeOptions: { panel: { radius: 14 } },
+    options: { confirmations: APP_CONFIRMATIONS },
+  },
+  play: async () => {
+    const message = await confirmationMessage();
+    await expectWholeMessage(message, RETRY_WARNING);
+    // More than two lines: a panel's default clamp of 2 would have cut it at "part of its…".
+    await expect(linesOf(message)).toBeGreaterThan(2);
+    // Measured once the dialog has finished opening: until then it is drawn scaled down.
+    await waitFor(async () => {
+      await expectButtonsInReach();
+      await expectIconAndCloseOnTheTitleLine();
+      await expect(
+        expectLabelsClearTheirCorners(
+          requiredElement('.reqore-confirmation-modal', 'the confirmation')
+        )
+      ).toBe(1);
+    });
+  },
+};
+
+export const ConfirmationShowsItsWholeMessageOnAPhone: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          'The same retry confirmation on a phone (390 px): the dialog takes the screen less a 16px gutter each side, the warning icon, the title and the close button share the title bar\'s first line, and the message wraps under them to as many lines as it needs — shown whole, nothing clipped — with Cancel and Retry on screen under it.',
+      },
+    },
+  },
+  render: () => <AsksToRetry />,
+  args: {
+    otherThemeOptions: { panel: { radius: 14 } },
+    options: { confirmations: APP_CONFIRMATIONS },
+  },
+  play: async () => {
+    const message = await confirmationMessage();
+    await expectWholeMessage(message, RETRY_WARNING);
+    // More than two lines: a panel's default clamp of 2 would have cut it at "If…".
+    await expect(linesOf(message)).toBeGreaterThan(2);
+    await waitFor(async () => {
+      await expectButtonsInReach();
+      await expectIconAndCloseOnTheTitleLine();
+    });
+  },
+};
+
+export const ConfirmationWithAHugeMessage: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'A confirmation whose message is far longer than the screen: the message scrolls in its own box, at most half the screen tall, while the title line above it (the warning icon, the title and the close button at its end) and Cancel and Retry below it stay on screen.',
+      },
+    },
+  },
+  render: () => <AsksToRetry description={HUGE_MESSAGE} />,
+  args: {
+    options: { confirmations: APP_CONFIRMATIONS },
+  },
+  play: async () => {
+    const message = await confirmationMessage();
+    await expect(message.textContent).toBe(HUGE_MESSAGE);
+    await expect(message.scrollHeight).toBeGreaterThan(message.clientHeight);
+    await expect(message.clientHeight).toBeLessThanOrEqual(window.innerHeight / 2 + 1);
+    await expect(getComputedStyle(message).overflowY).toBe('auto');
+    await waitFor(() => expectButtonsInReach());
+    await waitFor(() => expectIconAndCloseOnTheTitleLine());
+    await waitFor(() => expectNothingUnderTheButtons());
+  },
+};
+
+/** A modal opened as a caller would, with a button to open it again after it closes. */
+const SearchDialog = ({ titleBar }: { titleBar?: boolean }) => {
+  const [isOpen, setIsOpen] = useState(true);
+  return (
+    <>
+      <ReqoreButton id='reopen' onClick={() => setIsOpen(true)}>
+        Open search
+      </ReqoreButton>
+      <ReqoreModal
+        isOpen={isOpen}
+        label='Search'
+        titleBar={titleBar}
+        onClose={() => setIsOpen(false)}
+        width='520px'
+      >
+        <ReqoreP>Type to search workflows, jobs and services.</ReqoreP>
+      </ReqoreModal>
+    </>
+  );
+};
+
+/** The width a modal is drawn at: its sized box, the one with an inline width. */
+const drawnWidth = () => {
+  const root = document.querySelector<HTMLElement>('.reqore-modal')!;
+  const sized = [root, ...Array.from(root.querySelectorAll<HTMLElement>('*'))].find(
+    (element) => element.style.width
+  )!;
+  return sized.getBoundingClientRect().width;
+};
+
+export const AFormDialogTakesTheAppsWidth: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'A dialog that gives no width of its own, in an app that sets narrower dialog widths (`options.dialogWidth: NARROW_DIALOG_WIDTHS`): a form dialog is 720px wide on a wide screen, where 80vw was about 1,500px here and 2,100px on a wider one.',
+      },
+    },
+  },
+  args: { options: { dialogWidth: NARROW_DIALOG_WIDTHS } },
+  render: () => (
+    <ReqoreModal isOpen label='Add a connection'>
+      <ReqoreP>Name the connection and say where it points.</ReqoreP>
+    </ReqoreModal>
+  ),
+  play: async () => {
+    await waitFor(() => expect(Math.round(drawnWidth())).toBe(720));
+  },
+};
+
+export const AWideDialogTakesTheAppsWideWidth: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'A dialog that says it is wide (`wide`), in an app that sets narrower dialog widths: 960px. A dialog\'s own `width` still wins over both.',
+      },
+    },
+  },
+  args: { options: { dialogWidth: NARROW_DIALOG_WIDTHS } },
+  render: () => (
+    <ReqoreModal isOpen wide label='Compare the two versions'>
+      <ReqoreP>The left column is the saved version; the right is yours.</ReqoreP>
+    </ReqoreModal>
+  ),
+  play: async () => {
+    await waitFor(() => expect(Math.round(drawnWidth())).toBe(960));
+  },
+};
+
+export const WithoutTitleBar: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'A modal with `titleBar={false}`: no label, icon or close button above its content — for a dialog whose content already says what it is, such as a command palette. Escape still closes it, and its `label` ("Search") is the dialog\'s accessible name.',
+      },
+    },
+  },
+  render: () => <SearchDialog titleBar={false} />,
+  play: async () => {
+    await _testsWaitForText('Type to search workflows, jobs and services.');
+    await expect(document.querySelector('.reqore-modal .reqore-panel-title')).toBeNull();
+    await expect(document.querySelector('[role="dialog"][aria-label="Search"]')).not.toBeNull();
+    await fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() =>
+      expect(document.querySelector('[role="dialog"][aria-label="Search"]')).toBeNull()
+    );
+    // Open again, so the capture shows the dialog without its bar.
+    await _testsClickButton({ selector: '#reopen' });
+    await _testsWaitForText('Type to search workflows, jobs and services.');
+  },
+};
+
+export const OnAPhone: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          'A modal opened on a phone (390 px), asked to be 520px wide: it takes the screen less the page\'s 16px gutter each side (`phoneWidth`, held to `calc(100vw - 32px)`), where 80vw left about 40px each side and a third of the screen unused.',
+      },
+    },
+  },
+  render: () => <SearchDialog />,
+  play: async () => {
+    await _testsWaitForText('Type to search workflows, jobs and services.');
+    const { clientWidth } = document.documentElement;
+    await waitFor(() => {
+      const box = document.querySelector('.reqore-modal') as HTMLElement;
+      expect(Math.round(box.getBoundingClientRect().width)).toBe(clientWidth - 32);
+    });
+  },
+};
+
+const REPORT_ACTIONS: IReqoreModalProps['bottomActions'] = [
+  { label: 'Cancel', position: 'left', minimal: true, flat: true, className: 'story-cancel' },
+  {
+    label: 'Say what went wrong to send it',
+    position: 'right',
+    icon: 'SendPlaneLine',
+    intent: 'info',
+    responsive: false,
+    className: 'story-send',
+  },
+];
+
+/** A report dialog whose Send says what is missing: a long primary beside a Cancel. */
+const ReportDialog = () => (
+  <ReqoreModal isOpen label='Report a problem' width='520px' bottomActions={REPORT_ACTIONS}>
+    <ReqoreP>What went wrong?</ReqoreP>
+  </ReqoreModal>
+);
+
+const cancelAndSend = () => ({
+  bar: document.querySelector<HTMLElement>('.reqore-modal .reqore-panel-bottom-actions')!,
+  cancel: document.querySelector<HTMLElement>('.reqore-modal .story-cancel')!,
+  send: document.querySelector<HTMLElement>('.reqore-modal .story-send')!,
+});
+
+/** Every word of a button is drawn: none of its boxes is cut short. */
+const expectWholeWords = (button: HTMLElement) => {
+  for (const box of [button, ...Array.from(button.querySelectorAll<HTMLElement>('*'))]) {
+    expect(box.scrollWidth, `${box.className} keeps its words`).toBeLessThanOrEqual(box.clientWidth + 1);
+  }
+};
+
+export const ALongActionStacksTheActionsOnAPhone: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          'A dialog on a phone (390 px) whose primary action says what is missing ("Say what went wrong to send it") beside a Cancel. The two do not fit on one line, so they stack, each as wide as the bar, the primary on top, and Cancel keeps its word: on one line it was cut to "Can…".',
+      },
+    },
+  },
+  render: () => <ReportDialog />,
+  play: async () => {
+    await _testsWaitForText('What went wrong?');
+    await waitFor(() => expect(cancelAndSend().bar.dataset.stacked).toBe('true'));
+    const { bar, cancel, send } = cancelAndSend();
+    await expect(send.getBoundingClientRect().bottom).toBeLessThanOrEqual(cancel.getBoundingClientRect().top);
+    const barWidth = bar.getBoundingClientRect().width;
+    for (const button of [cancel, send]) {
+      await expect(button.getBoundingClientRect().width).toBeGreaterThan(barWidth * 0.8);
+      expectWholeWords(button);
+    }
+    await expect(cancel.textContent).toBe('Cancel');
+    // a sheet's words sit in the middle of its buttons
+    const words = cancel.querySelector<HTMLElement>('.reqore-button-text-content')!.getBoundingClientRect();
+    const box = cancel.getBoundingClientRect();
+    await expect(Math.abs(words.left - box.left - (box.right - words.right))).toBeLessThanOrEqual(2);
+  },
+};
+
+export const ALongActionStaysBesideCancelWhereItFits: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'The same dialog on a desktop: the long primary and the Cancel fit on one line, so they stay on it, Cancel at the start and the primary at the end.',
+      },
+    },
+  },
+  render: () => <ReportDialog />,
+  play: async () => {
+    await _testsWaitForText('What went wrong?');
+    // the bar has had its frame to measure itself
+    await sleep(300);
+    const { bar, cancel, send } = cancelAndSend();
+    await expect(bar.dataset.stacked).toBeUndefined();
+    await expect(Math.round(send.getBoundingClientRect().top)).toBe(
+      Math.round(cancel.getBoundingClientRect().top)
+    );
+    await expect(cancel.getBoundingClientRect().right).toBeLessThan(send.getBoundingClientRect().left);
+    expectWholeWords(cancel);
+    expectWholeWords(send);
+  },
+};
+
 export const BasicWithConfirmationOnClose: Story = {
   parameters: {
     docs: {
       description: {
         story:
-          'Renders Modal with a confirmation dialog on close.',
+          'Renders Modal with a warning confirmation on close. The confirmation is drawn in the warning colour; the page behind it is set back by the same neutral dark scrim as behind any dialog, never tinted.',
       },
     },
   },
@@ -342,6 +863,22 @@ export const BasicWithConfirmationOnClose: Story = {
     await _testsWaitForText('This is a test');
     await fireEvent.click(document.querySelector('.reqore-drawer-close-button'));
     await _testsWaitForText('Are you sure you want to close this modal?');
+
+    // The dialog carries its intent; the page behind it does not. Every backdrop, the modal's and the
+    // warning confirmation's over it, is a neutral scrim: taken from the confirmation's own theme, it
+    // turned the whole page orange.
+    const scrims = Array.from(document.querySelectorAll<HTMLElement>('.reqore-drawer-backdrop'), (el) =>
+      getComputedStyle(el).backgroundColor
+    );
+
+    await expect(scrims.length).toBeGreaterThanOrEqual(2);
+
+    for (const scrim of scrims) {
+      const [r, g, b] = scrim.match(/[\d.]+/g)!.map(Number);
+
+      await expect(r).toBe(g);
+      await expect(g).toBe(b);
+    }
   },
 };
 
@@ -680,27 +1217,34 @@ export const EscKeyClosestOnlyTopModalWithConfirmation: Story = {
   },
 };
 
-export const CanNotBeClosedWithEscKeyIfUnclosable: Story = {
+export const EscapeCancelsAConfirmation: Story = {
   ...ConfirmationModal,
   parameters: {
     docs: {
       description: {
         story:
-          'Renders Modal in unclosable mode — Escape does not close it.',
+          'Renders a modal with a confirmation over it. The confirmation opens with Cancel focused, its least destructive answer, though the x in its title bar comes first. Escape cancels it, as its Cancel does (APG alertdialog), and leaves the modal under it open: only the dialog in front answers Escape.',
       },
     },
     chromatic: { disable: true },
   },
   play: async ({ canvasElement }) => {
     await _testsWaitForText('Tell me something');
-
-    await sleep(1000);
+    await expect(document.querySelectorAll('.reqore-modal')).toHaveLength(2);
+    const confirmation = document.querySelector<HTMLElement>('.reqore-confirmation-modal')!;
+    await expect(confirmation.querySelector('[aria-label="Close"]')).not.toBeNull();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        Array.from(confirmation.querySelectorAll('button')).find((button) =>
+          button.textContent?.includes('Cancel')
+        )
+      )
+    );
 
     await fireEvent.keyDown(canvasElement, { key: 'Escape' });
 
-    await sleep(1000);
-
-    await expect(document.querySelectorAll('.reqore-modal')).toHaveLength(2);
+    await waitFor(() => expect(document.querySelector('.reqore-confirmation-modal')).toBeNull());
+    await expect(document.querySelectorAll('.reqore-modal')).toHaveLength(1);
   },
 };
 
@@ -752,6 +1296,68 @@ const modalSize = () => {
   return { width: Math.round(rect.width), height: Math.round(rect.height) };
 };
 
+/** The modal's title bar. */
+const modalTitleBar = () =>
+  requiredElement(':scope > .reqore-drawer > .reqore-panel-title', 'the modal title bar', resizableBox());
+
+const modalContent = () =>
+  requiredElement(':scope > .reqore-drawer > .reqore-panel-content', 'the modal content', resizableBox());
+
+/**
+ * The height a modal with no declared floor cannot be dragged below: its title bar as drawn, the content's
+ * top padding and one line of content (or all of the content, where it needs less), and what the box draws
+ * under the content (its bottom actions and its bottom edge) - never under `MODAL_MIN_HEIGHT`. The bar is
+ * as tall as the title takes at the modal's width, so a title that wraps raises it.
+ */
+const expectedModalFloorHeight = () => {
+  const frame = resizableBox().getBoundingClientRect();
+  const content = modalContent().getBoundingClientRect();
+  const contentTop = Math.max(modalTitleBar().getBoundingClientRect().bottom, content.top) - frame.top;
+  const contentNeeds = Math.min(
+    (parseFloat(getComputedStyle(modalContent()).paddingTop) || 0) + MODAL_CONTENT_LINE_PX,
+    modalContent().scrollHeight
+  );
+  // What follows the content (its bottom actions), with margins, and the frame's bottom edge: as drawn
+  // at any height, never the room left under the content, which moves with the box's height.
+  const parts = Array.from(modalContent().parentElement!.children) as HTMLElement[];
+  const underContent =
+    parts.slice(parts.indexOf(modalContent()) + 1).reduce((sum, part) => {
+      const style = getComputedStyle(part);
+      return (
+        sum +
+        part.getBoundingClientRect().height +
+        (parseFloat(style.marginTop) || 0) +
+        (parseFloat(style.marginBottom) || 0)
+      );
+    }, 0) + (parseFloat(getComputedStyle(resizableBox()).borderBottomWidth) || 0);
+  // Kept as measured, never rounded up; rounded here only as `modalSize` rounds the box.
+  return Math.round(Math.max(parseFloat(MODAL_MIN_HEIGHT), contentTop + contentNeeds + underContent));
+};
+
+/** The line is whole: below the content's top padding, and inside the content's own box, which ends where
+ *  the bottom actions begin and clips what does not fit. */
+const expectFirstContentLineWhole = async () => {
+  const content = modalContent().getBoundingClientRect();
+  const line = firstContentLine();
+  await expect(line.top).toBeGreaterThanOrEqual(content.top);
+  await expect(line.bottom).toBeLessThanOrEqual(Math.ceil(content.bottom));
+};
+
+/** The box of the first line of text in the modal's content, as the browser lays it out. */
+const firstContentLine = () => {
+  const walker = document.createTreeWalker(modalContent(), NodeFilter.SHOW_TEXT, {
+    acceptNode: (node) => (node.textContent?.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP),
+  });
+  const text = walker.nextNode();
+  if (!text) {
+    throw new Error('The modal content has no text');
+  }
+  const range = document.createRange();
+  range.selectNodeContents(text);
+  const [line] = range.getClientRects();
+  return line;
+};
+
 /** The handle `re-resizable` draws for a direction, found by the cursor it sets. */
 const resizeHandle = (cursor: string) =>
   [...resizableBox().querySelectorAll<HTMLElement>('div')].find((el) =>
@@ -787,7 +1393,7 @@ export const CannotBeDraggedIntoASliver: Story = {
     docs: {
       description: {
         story:
-          'Drags a modal far past its minimum size on both axes and shows that it stops at the size its own chrome needs, instead of collapsing into an unreadable sliver.',
+          'Drags a modal far past its minimum size on both axes and shows that it stops at the size its own chrome needs, instead of collapsing into an unreadable sliver: 200px wide, its title bar whole with the close control inside the box (at that width the close control goes under the title), and one whole line of content under it, between the content’s own padding and the bottom actions.',
       },
     },
   },
@@ -806,10 +1412,30 @@ export const CannotBeDraggedIntoASliver: Story = {
     await dragHandlePast('col-resize', -2500, 0);
     await dragHandlePast('row-resize', 0, 2500);
 
-    // 200 x 80 — the width at which the title and the close control are both
-    // still in the box and a line of content still holds ~47 characters, and
-    // the height at which the 55px header is whole with a line beneath it.
-    await waitFor(() => expect(box()).toEqual({ width: 200, height: 80 }));
+    // 200px wide: the title and the close control are both still in the box and a line of
+    // content still holds ~47 characters. The height is the title bar as it is drawn at that
+    // width (here two lines of title with the close control under them, not the 55px of one
+    // row) and one line beneath it, never under 80px: at a flat 80px the close control was cut
+    // off at the bottom edge and no content showed.
+    const titleBar = modalTitleBar;
+
+    await waitFor(() => {
+      expect(titleBar().getBoundingClientRect().height).toBeGreaterThan(55);
+      expect(box()).toEqual({ width: 200, height: expectedModalFloorHeight() });
+    });
+
+    const frame = resizableBox().getBoundingClientRect();
+    const close = requiredElement(
+      '.reqore-drawer-close-button',
+      'the close control',
+      titleBar()
+    ).getBoundingClientRect();
+
+    await expect(close.bottom).toBeLessThanOrEqual(frame.bottom);
+    await expect(close.right).toBeLessThanOrEqual(frame.right);
+    // The line of content is whole, not just its top half: under the content's own top padding and
+    // above the bottom actions.
+    await expectFirstContentLineWhole();
   },
 };
 
@@ -885,7 +1511,7 @@ export const CanBeResizedFromItsCorner: Story = {
     docs: {
       description: {
         story:
-          'Drags a modal by its bottom-right corner and shows that the corner takes the pointer, resizes both axes at once, and still stops at the minimum size.',
+          'Drags a modal by its bottom-right corner and shows that the corner takes the pointer, resizes both axes at once, and still stops at the minimum size: 200px wide, and its title bar with one whole line of content above its bottom actions.',
       },
     },
   },
@@ -924,10 +1550,13 @@ export const CanBeResizedFromItsCorner: Story = {
     await dragHandlePast('se-resize', -200, -150);
     await waitFor(() => expect(modalSize()).toEqual({ width: 600, height: 250 }));
 
-    // And the floor holds on a corner drag too — it is the same 200 x 80 the
-    // side handles stop at.
+    // And the floor holds on a corner drag too — the same one the side handles stop at: 200px
+    // wide, and its title bar (two lines of title at that width) with a line of content under it.
     await dragHandlePast('se-resize', -2500, -2500);
-    await waitFor(() => expect(modalSize()).toEqual({ width: 200, height: 80 }));
+    await waitFor(() =>
+      expect(modalSize()).toEqual({ width: 200, height: expectedModalFloorHeight() })
+    );
+    await expectFirstContentLineWhole();
   },
 };
 
@@ -1215,6 +1844,24 @@ export const IsNotDraggableUnlessAsked: Story = {
   },
 };
 
+export const ThemedPanelSurface: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders an open modal on the themed surface: with `theme.panel` set it is a panel like any other — the panel surface, title bar included, and the hairline.',
+      },
+    },
+  },
+  render: () => (
+    <ThemedSurface>
+      <ReqoreModal isOpen label='A modal on the themed surface' width='420px'>
+        <ReqoreP>Modals are panels, so they follow theme.panel.</ReqoreP>
+      </ReqoreModal>
+    </ThemedSurface>
+  ),
+};
+
 /** The element that has focus, read through the modal's own content: its label, or the option's. */
 const focusedLabel = () => {
   const active = document.activeElement as HTMLElement | null;
@@ -1256,4 +1903,3 @@ export const FocusesTheCheckedOption: Story = {
     await waitFor(() => expect(focusedLabel()).toMatch(/^Week/));
   },
 };
-

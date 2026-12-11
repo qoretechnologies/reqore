@@ -1,4 +1,4 @@
-import { expect, fn, userEvent, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { StoryFn, StoryObj } from '@storybook/react';
 import { useCallback, useEffect, useState } from 'react';
 import { _testsClickButton } from '../../../__tests__/utils';
@@ -7,8 +7,9 @@ import ReqoreTimeline, {
   IReqoreTimelineProps,
 } from '../../components/Timeline';
 import { sleep } from '../../helpers/utils';
-import { ReqoreButton, ReqoreControlGroup } from '../../index';
+import { ReqoreButton, ReqoreControlGroup, ReqoreP } from '../../index';
 import { StoryMeta } from '../utils';
+import { StoryRowBox } from '../utils/rowBoxes';
 
 const meta = {
   title: 'Utilities/Timeline',
@@ -1331,5 +1332,122 @@ export const HighlightedAndPendingMobile: Story = {
     }
 
     await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth + 1);
+  },
+};
+
+/* `narrowLayout='under'`: in a box narrower than 480px an item's body goes under its marker and
+   title, from just past the line down the marker's middle, and the line still joins the markers.
+   The box measured is the timeline's own, so a narrow side panel on a wide screen folds as a phone
+   does. */
+
+const numberedSteps: IReqoreTimelineItem[] = [
+  {
+    title: 'Reconnect the two accounts',
+    icon: 'Number1',
+    content: (
+      <ReqoreControlGroup vertical fluid gapSize='small'>
+        <ReqoreP size='small'>
+          The bank feed and the payroll export both refused the sign-in, so the import stopped
+          before it read anything.
+        </ReqoreP>
+        <ReqoreControlGroup gapSize='small' wrap>
+          <ReqoreButton size='small' icon='LinkM'>
+            Reconnect the bank feed
+          </ReqoreButton>
+          <ReqoreButton size='small' icon='LinkM'>
+            Reconnect payroll
+          </ReqoreButton>
+        </ReqoreControlGroup>
+      </ReqoreControlGroup>
+    ),
+  },
+  {
+    title: 'Run the import again',
+    icon: 'Number2',
+    content: 'Available once step 1 is finished.',
+  },
+];
+
+/** Each item's parts, as the reader sees them: where its marker, its title and its body begin. */
+const itemEdges = (timeline: HTMLElement) =>
+  Array.from(timeline.querySelectorAll<HTMLElement>('.reqore-timeline-item')).map((item) => ({
+    marker: item.querySelector('.reqore-timeline-marker')!.getBoundingClientRect(),
+    title: item.querySelector('.reqore-timeline-heading')!.getBoundingClientRect(),
+    body: item.querySelector('.reqore-timeline-content')!.getBoundingClientRect(),
+    line: item.querySelector<HTMLElement>('.reqore-timeline-line'),
+  }));
+
+export const BodyUnderTheMarkerWhenNarrow: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders the same two numbered steps with `narrowLayout='under'` in two framed boxes, each named above it. In the 640px one each step's body sits beside the markers, with a line between them; in the 340px one the number and the title share the first line, the body (the sentence and the two buttons) sits under them from just past the line, and the line still runs down from the first number to the second.",
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical gapSize='big'>
+      <StoryRowBox
+        className='wide-timeline-box'
+        width={640}
+        caption='A 640px box: the body beside the markers'
+      >
+        <ReqoreTimeline items={numberedSteps} narrowLayout='under' size='small' fluid />
+      </StoryRowBox>
+      <StoryRowBox
+        className='narrow-timeline-box'
+        width={340}
+        caption='A 340px box: the body under the marker and the title'
+      >
+        <ReqoreTimeline items={numberedSteps} narrowLayout='under' size='small' fluid />
+      </StoryRowBox>
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    const wide = canvasElement.querySelector<HTMLElement>('.wide-timeline-box .reqore-timeline')!;
+    const narrow = canvasElement.querySelector<HTMLElement>(
+      '.narrow-timeline-box .reqore-timeline'
+    )!;
+    await waitFor(() => expect(narrow.getAttribute('data-narrow')).toBe('true'));
+    await expect(wide.getAttribute('data-narrow')).toBeNull();
+
+    // wide: the body in the column beside the markers, under the title, with the line between steps
+    const [wideFirst] = itemEdges(wide);
+    await expect(wideFirst.body.left).toBeGreaterThanOrEqual(wideFirst.marker.right);
+    await expect(wideFirst.body.left).toBeCloseTo(wideFirst.title.left, 0);
+    await expect(wideFirst.line).toBeVisible();
+
+    // narrow: the number and the title on one line, the body under both, starting just past the
+    // line down the marker's middle (inside the marker's column, well left of the title)
+    const narrowItems = itemEdges(narrow);
+    for (const item of narrowItems) {
+      await expect(item.title.left).toBeGreaterThanOrEqual(item.marker.right);
+      await expect(item.title.top).toBeLessThan(item.marker.bottom);
+      await expect(item.body.top).toBeGreaterThanOrEqual(item.marker.bottom);
+      await expect(item.body.left).toBeLessThan(item.title.left);
+      await expect(item.body.left).toBeGreaterThan(item.marker.left + item.marker.width / 2);
+    }
+    // the line joins the markers: down the first marker's middle, from under it to the next marker,
+    // and the body starts past it
+    const [first, second] = narrowItems;
+    await expect(first.line).toBeVisible();
+    const line = first.line!.getBoundingClientRect();
+    await expect(line.left + line.width / 2).toBeCloseTo(
+      first.marker.left + first.marker.width / 2,
+      0
+    );
+    await expect(line.top).toBeGreaterThanOrEqual(first.marker.bottom - 0.5);
+    await expect(line.bottom).toBeGreaterThanOrEqual(second.marker.top - 0.5);
+    await expect(line.top).toBeLessThan(first.body.top);
+    await expect(line.bottom).toBeGreaterThan(first.body.bottom);
+    await expect(first.body.left).toBeGreaterThan(line.right);
+    // the box's width is the body's: nothing of it reaches past the frame
+    const frame = canvasElement
+      .querySelector('.narrow-timeline-box .story-row-box-frame')!
+      .getBoundingClientRect();
+    for (const item of itemEdges(narrow)) {
+      await expect(item.body.right).toBeLessThanOrEqual(frame.right + 0.5);
+    }
   },
 };

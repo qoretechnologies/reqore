@@ -4,11 +4,11 @@ import { rgba, saturate, tint } from 'polished';
 import React, { forwardRef, memo, useCallback, useMemo } from 'react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { css, keyframes } from 'styled-components';
+import { reqoreMedia } from '../../constants/breakpoints';
 import { CONTROL_ICON_OPACITY } from '../../constants/colors';
 import { CONTROL_GROUP_CHILD_MAX_WIDTH } from '../../constants/controlGroup';
 import {
   CONTROL_HORIZONTAL_PADDING_FROM_SIZE,
-  CONTROL_TEXT_FROM_SIZE,
   CONTROL_VERTICAL_PADDING_FROM_SIZE,
   CONTROL_VERTICAL_PADDING_MODIFIER_FROM_SIZE,
   ICON_FROM_SIZE,
@@ -19,10 +19,14 @@ import {
   SIZE_TO_PX,
   TSizes,
 } from '../../constants/sizes';
+import { getControlTextSize } from '../../helpers/typeScale';
 import { IReqoreCustomTheme, IReqoreTheme, TReqoreIntent } from '../../constants/theme';
 import {
   changeLightness,
+  getColorFromMaybeString,
+  getFocusRingColor,
   getGradientMix,
+  getReadableAccentColor,
   getReadableColor,
   getReadableColorFrom,
   isAchromatic,
@@ -69,6 +73,7 @@ import {
   TReqoreColor,
   TReqoreEffectColor,
   TReqoreHexColor,
+  TReqoreMultiTypeColor,
 } from '../Effect';
 import ReqoreIcon, { IReqoreIconProps } from '../Icon';
 import { ReqoreKeyboardShortcut } from '../KeyboardShortcut';
@@ -203,6 +208,12 @@ export interface IReqoreButtonProps
   fluid?: boolean;
   fixed?: boolean;
   alignSelf?: React.CSSProperties['alignSelf'];
+  /**
+   * Where the button's icon and words sit when the button is taller than one line of them, as a
+   * button a `fill` group stretches to a taller neighbour is: in the middle (the default), at the
+   * top or at the bottom.
+   */
+  verticalContentAlign?: 'top' | 'middle' | 'bottom';
   active?: boolean;
   flat?: boolean;
   animated?: boolean;
@@ -397,9 +408,34 @@ export const REQORE_BUTTON_STYLE_PROPS = listReqoreStyleProps<
   theme: true,
   tooltip: true,
   transparent: true,
+  verticalContentAlign: true,
   verticalPadding: true,
   wrap: true,
 });
+
+/** An intent drawn as an outline, at its full colour: under the pointer and on keyboard focus. */
+const outlineInFullColour = (flat?: boolean) =>
+  flat
+    ? css`
+        box-shadow: inset 0 0 0 1px var(--reqore-button-intent-text);
+      `
+    : css`
+        border-color: var(--reqore-button-intent-text);
+      `;
+
+/** A button that draws no surface: its words and icon in the intent, no fill, border or shadow. */
+const NoSurface = css`
+  color: var(--reqore-button-intent-text);
+  background-color: transparent;
+  border-color: transparent;
+  box-shadow: none;
+`;
+
+/** A faint fill in the button's intent. */
+const FaintIntentFill = css`
+  color: var(--reqore-button-intent-text);
+  background-color: color-mix(in srgb, var(--reqore-button-intent-text) 14%, transparent);
+`;
 
 export const StyledButton = styled(StyledEffect).withConfig({
   // Its own styling props, and the layout flags a containing ControlGroup hands it (`fill`, its
@@ -412,7 +448,8 @@ export const StyledButton = styled(StyledEffect).withConfig({
 })<IReqoreButtonStyle>`
   display: flex;
   flex-flow: column;
-  justify-content: center;
+  justify-content: ${({ verticalContentAlign }) =>
+    verticalContentAlign === 'top' ? 'flex-start' : verticalContentAlign === 'bottom' ? 'flex-end' : 'center'};
   /* The page's font (or the theme's, which the layout sets), not the browser's control font:
      a button left to the user-agent stylesheet renders in the platform's form-control face
      whatever font the text around it is in. */
@@ -434,7 +471,11 @@ export const StyledButton = styled(StyledEffect).withConfig({
         ? CONTROL_VERTICAL_PADDING_FROM_SIZE[size]
         : CONTROL_HORIZONTAL_PADDING_FROM_SIZE[size]
     }px`};
-  font-size: ${({ size }) => CONTROL_TEXT_FROM_SIZE[size]}px;
+  font-size: ${({ size, theme }) => getControlTextSize(theme, size)}px;
+  /* The ring's width and place at rest, and no colour: the button's \`transition: all\` then only
+     fades the ring's colour in, where it eased from the browser's 3px outline in the text colour. */
+  outline-width: 2px;
+  outline-color: transparent;
   outline-offset: -2px;
 
   min-height: ${({ size, verticalPadding = 'normal' }) =>
@@ -508,70 +549,86 @@ export const StyledButton = styled(StyledEffect).withConfig({
 
   ${({ raised, flat, transparent }) => raised && flat && !transparent && RaisedElement}
 
-  ${({ readOnly, animate, active, theme, color, effect }) =>
-    !readOnly && !active
-      ? css`
-          &:not(:disabled) {
-            ${ScaleIconOnHover}
+  ${({ readOnly, animate, active, theme, color, effect }) => {
+    if (readOnly) {
+      return css`
+        ${ReadOnlyElement};
+      `;
+    }
 
+    if (active) {
+      return undefined;
+    }
+
+    // The button pointed at and the button pressed look the same.
+    const pointedLook = css`
+      border-color: ${({ flat, theme, color }: IReqoreButtonStyle) =>
+        flat ? undefined : changeLightness(getButtonMainColor(theme, color, effect), 0.25)};
+      background-color: ${({ theme, color, minimal, transparent }: IReqoreButtonStyle) =>
+        minimal || transparent
+          ? rgba(
+              changeLightness(getButtonMainColor(theme, color, effect), 0.1),
+              transparent ? 0.2 : 0.4
+            )
+          : changeLightness(getButtonMainColor(theme, color), 0.05)};
+      color: ${({ theme, color, minimal, transparent, effect }: IReqoreButtonStyle) => {
+        const finalColor = getButtonMainColor(theme, color, effect);
+        return minimal || transparent
+          ? isAchromatic(finalColor)
+            ? getReadableColorFrom(theme.originalMain)
+            : saturate(1, tint(0.9, finalColor))
+          : getReadableColorFrom(finalColor);
+      }};
+      ${animate
+        ? css`
             cursor: pointer;
-            transition: all 0.2s ease-out;
 
-            &:active {
-              outline: 3px solid ${changeLightness(getButtonMainColor(theme, color, effect), 0.25)};
-              outline-offset: -3px;
-              transition: none;
+            ${StyledInActiveContent} {
+              transform: translateY(150%);
+              filter: blur(10px);
+              opacity: 0;
             }
 
-            &:hover:not(:active) {
-              outline: 2px solid ${changeLightness(getButtonMainColor(theme, color, effect), 0.25)};
-              transition: none;
+            ${StyledActiveContent} {
+              transform: translateY(0px);
+              filter: blur(0);
+              opacity: 1;
             }
+          `
+        : undefined};
+    `;
 
-            &:hover,
-            &:active {
-              border-color: ${({ flat, theme, color }) =>
-                flat ? undefined : changeLightness(getButtonMainColor(theme, color, effect), 0.25)};
-              background-color: ${({ theme, color, minimal, transparent }: IReqoreButtonStyle) =>
-                minimal || transparent
-                  ? rgba(
-                      changeLightness(getButtonMainColor(theme, color, effect), 0.1),
-                      transparent ? 0.2 : 0.4
-                    )
-                  : changeLightness(getButtonMainColor(theme, color), 0.05)};
-              color: ${({ theme, color, minimal, transparent, effect }) => {
-                  const finalColor = getButtonMainColor(theme, color, effect);
-                  return minimal || transparent
-                    ? isAchromatic(finalColor)
-                      ? getReadableColorFrom(theme.originalMain)
-                      : saturate(1, tint(0.9, finalColor))
-                    : getReadableColorFrom(finalColor);
-                }}
-                ${animate
-                  ? css`
-                      cursor: pointer;
+    return css`
+      &:not(:disabled) {
+        ${ScaleIconOnHover}
 
-                      ${StyledInActiveContent} {
-                        transform: translateY(150%);
-                        filter: blur(10px);
-                        opacity: 0;
-                      }
+        cursor: pointer;
+        transition: all 0.2s ease-out;
 
-                      ${StyledActiveContent} {
-                        transform: translateY(0px);
-                        filter: blur(0);
-                        opacity: 1;
-                      }
-                    `
-                  : undefined};
-            }
+        /* While pressed, by a finger too. */
+        &:active {
+          outline: 3px solid ${changeLightness(getButtonMainColor(theme, color, effect), 0.25)};
+          outline-offset: -3px;
+          transition: none;
+          ${pointedLook}
+        }
+
+        /* Under the pointer only where a pointer hovers: a finger's tap leaves \`:hover\` on the
+           button it touched until the next tap elsewhere, and the ring and the fill stayed on a
+           phone after the finger had gone, a button that read as still pressed. */
+        @media ${reqoreMedia.hover} {
+          &:hover:not(:active) {
+            outline: 2px solid ${changeLightness(getButtonMainColor(theme, color, effect), 0.25)};
+            transition: none;
           }
-        `
-      : readOnly
-      ? css`
-          ${ReadOnlyElement};
-        `
-      : undefined};
+
+          &:hover {
+            ${pointedLook}
+          }
+        }
+      }
+    `;
+  }};
 
   ${({ active, flat, theme, color, effect }: IReqoreButtonStyle) => {
     if (active) {
@@ -587,12 +644,19 @@ export const StyledButton = styled(StyledEffect).withConfig({
           ? undefined
           : changeLightness(getButtonMainColor(theme, color, effect), 0.175)};
 
-        &:hover,
         &:active,
         &:focus {
           border-color: ${flat
             ? undefined
             : changeLightness(getButtonMainColor(theme, color, effect), 0.275)};
+        }
+
+        @media ${reqoreMedia.hover} {
+          &:hover {
+            border-color: ${flat
+              ? undefined
+              : changeLightness(getButtonMainColor(theme, color, effect), 0.275)};
+          }
         }
 
         ${ActiveIconScale}
@@ -616,24 +680,115 @@ export const StyledButton = styled(StyledEffect).withConfig({
         `
       : undefined}
 
-  &:focus,
-  &:active {
-    outline: 2px solid
-      ${({ theme, color, effect }) =>
-        changeLightness(getButtonMainColor(theme, color, effect), 0.1)};
-    border-color: ${({ minimal, theme, color, effect }) =>
-      minimal ? undefined : changeLightness(getButtonMainColor(theme, color, effect), 0.1)};
+  /* Where keyboard focus is, in the one ring every control draws (\`getFocusRingColor\`), and only
+     for the keyboard (\`:focus-visible\`): a ring a shade off the button's colour settled at about
+     1.4:1 on a near-black surface, and \`:focus\` drew it after every mouse click too. Inside the edge:
+     a button sits flush in a clipping box often (a table cell, a field, a scrolling action group,
+     a segmented control), and one drawn outside was cut away there. */
+  &:focus-visible {
+    outline: 2px solid ${({ theme }) => getFocusRingColor(theme)};
+    outline-offset: -2px;
+    /* At once, not eased in over the button's 0.2s: a reader moving by keyboard sees where they
+       are on the key press, and a capture taken during the fade caught a different shade each run. */
+    transition: none;
   }
 
   .reqore-button-description {
     padding-top: ${({ size }) => PADDING_FROM_SIZE[size] / 2}px;
+    /* A one-line description (descriptionEffect.noWrap) ellipsises at the button's edge:
+       never wider than the button, and never shrunk by the button's column, which sliced a
+       line with overflow: hidden in half vertically. */
+    flex-shrink: 0;
+    max-width: 100%;
     color: ${({ theme, color, minimal, transparent }) =>
       rgba(getButtonTextColor({ minimal, transparent, color, theme }), 0.7)};
+  }
+
+  /* An intent drawn as text (\`theme.buttons.intentLook\`) on an icon-only button: the ordinary
+     button at rest, the intent's colour under the pointer and on keyboard focus. A labelled one
+     carries the colour on its own style. */
+  &&[data-intent-text='icon']:focus-visible {
+    color: var(--reqore-button-intent-text);
+  }
+  @media ${reqoreMedia.hover} {
+    &&[data-intent-text='icon']:not(:disabled):hover {
+      color: var(--reqore-button-intent-text);
+    }
+  }
+
+  /* An intent drawn as an outline (\`theme.buttons.intentLook\`): the intent at rest, labelled or
+     icon-only — its readable colour on the words and icons and a border in it, the fill left
+     ordinary. A flat button has no border to recolour, so it is drawn inside the edge and the
+     button keeps its size beside its siblings. Under the pointer the border is the full colour. */
+  &&[data-intent-text='outline'] {
+    color: var(--reqore-button-intent-text);
+    ${({ flat }) =>
+      flat
+        ? css`
+            box-shadow: inset 0 0 0 1px
+              color-mix(in srgb, var(--reqore-button-intent-text) 60%, transparent);
+          `
+        : css`
+            border-color: color-mix(in srgb, var(--reqore-button-intent-text) 60%, transparent);
+          `}
+  }
+  &&[data-intent-text='outline']:focus-visible {
+    ${({ flat }) => outlineInFullColour(flat)}
+  }
+  @media ${reqoreMedia.hover} {
+    &&[data-intent-text='outline']:not(:disabled):hover {
+      ${({ flat }) => outlineInFullColour(flat)}
+    }
+  }
+
+  /* An icon-only button whose intent is drawn as an outline: its icon in the intent's readable
+     colour, and no box in any state (no border, no fill, no hover ring). A row of bins carrying
+     \`intent='danger'\` is a row of red icons, not of red boxes; a labelled one keeps its outline.
+     A labelled button that draws no surface (\`transparent\`, \`outline-text\`) and a menu's entry
+     (\`.reqore-menu-item\`) are drawn the same way, their words and icon in the intent: a menu of
+     Discard, Cancel and Delete, Reqore's own or a host's rows of transparent buttons, was a
+     column of red boxes. The keyboard's focus ring is every control's, and stays. */
+  &&[data-intent-text='outline-icon'],
+  &&[data-intent-text='outline-icon']:active,
+  &&[data-intent-text='outline-text'],
+  &&[data-intent-text='outline-text']:active,
+  &&.reqore-menu-item[data-intent-text='outline'],
+  &&.reqore-menu-item[data-intent-text='outline']:active {
+    ${NoSurface}
+  }
+  &&[data-intent-text='outline-icon']:not(:disabled):not(:focus-visible):active {
+    outline: none;
+  }
+  @media ${reqoreMedia.hover} {
+    &&[data-intent-text='outline-icon']:hover,
+    &&[data-intent-text='outline-text']:hover,
+    &&.reqore-menu-item[data-intent-text='outline']:hover {
+      ${NoSurface}
+    }
+    &&[data-intent-text='outline-icon']:not(:disabled):not(:focus-visible):hover {
+      outline: none;
+    }
+  }
+  /* ...but a labelled one answers the pointer and the keyboard as its neighbours do: the same ring
+     under the pointer, and a faint fill in its intent under the pointer, on keyboard focus and while
+     pressed. With both switched off, a menu's Delete beside Clone was the one entry that did not
+     light up when pointed at or arrowed to. */
+  &&[data-intent-text='outline-text']:not(:disabled):focus-visible,
+  &&[data-intent-text='outline-text']:not(:disabled):active,
+  &&.reqore-menu-item[data-intent-text='outline']:not(:disabled):focus-visible,
+  &&.reqore-menu-item[data-intent-text='outline']:not(:disabled):active {
+    ${FaintIntentFill}
+  }
+  @media ${reqoreMedia.hover} {
+    &&[data-intent-text='outline-text']:not(:disabled):hover,
+    &&.reqore-menu-item[data-intent-text='outline']:not(:disabled):hover {
+      ${FaintIntentFill}
+    }
   }
 `;
 
 export const StyledButtonContent = styled.div.withConfig({
-  shouldForwardProp: omitStyleProps('wrap'),
+  shouldForwardProp: omitStyleProps('wrap', 'verticalContentAlign'),
 })`
   display: flex;
   align-items: center;
@@ -647,6 +802,16 @@ export const StyledButtonContent = styled.div.withConfig({
     !wrap && !description
       ? css`
           max-height: ${({ size }) => SIZE_TO_PX[size]}px;
+        `
+      : null}
+
+  /* Placed at the top or the bottom, the line of icon and words is as tall as it is, so the button's
+     justify-content can move it: filling the button, it would centre them whatever that said. */
+  ${({ verticalContentAlign }) =>
+    verticalContentAlign === 'top' || verticalContentAlign === 'bottom'
+      ? css`
+          flex: 0 0 auto;
+          height: auto;
         `
       : null}
 `;
@@ -783,6 +948,7 @@ const ReqoreButton = memo(
         fluid,
         fixed,
         alignSelf,
+        verticalContentAlign,
         intent,
         active,
         flat,
@@ -821,7 +987,16 @@ const ReqoreButton = memo(
     ) => {
       const animations = useReqoreProperty('animations');
       const shortcutHintsEnabled = useReqoreProperty('shortcutHints');
-      const theme = useReqoreTheme('main', customTheme, intent);
+      /* `theme.buttons.intentLook`: an intent the theme draws as TEXT is not a fill. The button is
+         then the ordinary button (no intent below this point) and the intent is its foreground. */
+      const baseTheme = useReqoreTheme('main', customTheme);
+      const intentLook = intent ? baseTheme.buttons?.intentLook?.[intent] : undefined;
+      const intentAsOutline = intentLook === 'outline';
+      const intentAsText = intentLook === 'text' || intentAsOutline;
+      const fillIntent = intentAsText ? undefined : intent;
+      /* An icon-only button whose intent is an outline is its icon in the intent: no surface. */
+      const intentOnIconOnly = intentAsOutline && !(label || children);
+      const theme = useReqoreTheme('main', customTheme, fillIntent);
       const fixedEffect = useReqoreEffect('buttons', theme, effect);
       const { targetRef, setRef } = useCombinedRefs(ref);
 
@@ -875,10 +1050,32 @@ const ReqoreButton = memo(
         [isLink, href, type, rest.disabled]
       );
 
-      // If color or intent was specified, set the color
-      const customColor = useMemo(
-        () => (intent ? theme.main : changeLightness(theme.main, 0.07)),
-        [intent, theme.main]
+      // If color or intent was specified, set the color. Otherwise a button takes
+      // `theme.buttons.main` when the theme names one (and the button's surface is not
+      // customised — a customTheme main, given or inherited, moves `main` off
+      // `originalMain`), else `main` a step lighter.
+      const customColor = useMemo(() => {
+        if (fillIntent) {
+          return theme.main;
+        }
+
+        const themedButtons =
+          theme.buttons?.main && (!theme.originalMain || theme.main === theme.originalMain)
+            ? getColorFromMaybeString(theme, theme.buttons.main)
+            : undefined;
+
+        return themedButtons ?? changeLightness(theme.main, 0.07);
+      }, [fillIntent, theme]);
+      // The intent as words: its colour, moved until it reads on this button.
+      const intentTextColor = useMemo(
+        () =>
+          intentAsText
+            ? getReadableAccentColor(
+                getColorFromMaybeString(baseTheme, intent) as TReqoreMultiTypeColor,
+                customColor as TReqoreMultiTypeColor
+              )
+            : undefined,
+        [intentAsText, baseTheme, intent, customColor]
       );
       const _flat = minimal ? flat : flat === true;
       const _children = useMemo(() => label || children, [label, children]);
@@ -917,9 +1114,9 @@ const ReqoreButton = memo(
         () => ({
           interactive: !readOnly && !rest.disabled,
           ...fixedEffect,
-          gradient: intent ? undefined : fixedEffect?.gradient,
+          gradient: fillIntent ? undefined : fixedEffect?.gradient,
         }),
-        [fixedEffect, intent, readOnly, rest.disabled]
+        [fixedEffect, fillIntent, readOnly, rest.disabled]
       );
 
       const indicatorConfig = useMemo(() => {
@@ -944,6 +1141,29 @@ const ReqoreButton = memo(
           {...{
             ...rest,
             ...(tooltipName ? { 'aria-label': tooltipName } : {}),
+            /* An intent drawn as text: a labelled button's words and icons are in it; an icon-only
+               button is the ordinary button and takes it under the pointer (see StyledButton). A
+               caller's own `style` still wins. */
+            ...(intentTextColor
+              ? {
+                  /* A labelled button that draws no surface (`transparent`: a menu's row, a text
+                     action) has no box for the outline to edge: its words and icon are the intent. */
+                  'data-intent-text': intentAsOutline
+                    ? _children
+                      ? transparent
+                        ? 'outline-text'
+                        : 'outline'
+                      : 'outline-icon'
+                    : _children
+                      ? 'label'
+                      : 'icon',
+                  style: {
+                    ...(_children && !intentAsOutline ? { color: intentTextColor } : {}),
+                    '--reqore-button-intent-text': intentTextColor,
+                    ...rest.style,
+                  },
+                }
+              : {}),
             effect: memoEffect,
             // The caller's tab stop wins — a grid or a diagram keeps one of its
             // buttons in the tab order and moves it — except that a disabled
@@ -955,11 +1175,12 @@ const ReqoreButton = memo(
             fluid,
             fixed,
             alignSelf,
+            verticalContentAlign,
             maxWidth,
             minimal,
-            transparent,
+            transparent: transparent || intentOnIconOnly,
             size,
-            intent,
+            intent: fillIntent,
             color: customColor,
             animate,
             flat: _flat,
@@ -978,7 +1199,13 @@ const ReqoreButton = memo(
           Component={StyledButton}
           ref={setRef}
         >
-          <StyledButtonContent size={size} wrap={wrap} description={description} flat={_flat}>
+          <StyledButtonContent
+            size={size}
+            wrap={wrap}
+            description={description}
+            flat={_flat}
+            verticalContentAlign={verticalContentAlign}
+          >
             {hasLeftIcon ? (
               <>
                 <ReqoreIcon

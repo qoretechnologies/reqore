@@ -3,6 +3,7 @@ import { IReqoreCommentFeedProps } from '../../components/CommentFeed';
 import { ReqoreComment, ReqoreCommentFeed } from '../../index';
 import { StoryMeta } from '../utils';
 import { argManager } from '../utils/args';
+import { STORY_PORTRAIT } from '../utils/images';
 
 const { createArg } = argManager<IReqoreCommentFeedProps>();
 
@@ -54,7 +55,7 @@ const Template = (args) => {
         title='Test comment'
         detail='2 hours ago'
         intent='danger'
-        image='https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png'
+        image={STORY_PORTRAIT}
       >
         This is a test of some kind
       </ReqoreComment>
@@ -136,7 +137,7 @@ export const Basic: Story = {
     docs: {
       description: {
         story:
-          'Renders CommentFeed in its default configuration.',
+          'Renders CommentFeed in its default configuration: comments with a person icon, one in the danger intent with a drawn portrait as its picture (in the story, so it loads without a network), and long log text that wraps.',
       },
     },
   },

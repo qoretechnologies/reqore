@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
  * The responsive header path, exercised for the first time.
  *
  * It used to be switched off in tests by `process.env.NODE_ENV !== 'test'`,
- * which was there because `useMeasure` reports `width: 0` in jsdom — nothing
+ * which was there because the measure reports `width: 0` in jsdom — nothing
  * measures — and `width < 480` alone would have rendered every panel in every
  * suite as a phone. That guard hid the same defect it was compensating for.
  *
@@ -14,11 +14,11 @@ import { describe, expect, it, vi } from 'vitest';
  */
 const measuredWidth = vi.hoisted(() => ({ value: 0 }));
 
-vi.mock('react-use', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('react-use')>();
+vi.mock('../src/hooks/useMeasuredSize', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/hooks/useMeasuredSize')>();
   return {
     ...actual,
-    useMeasure: () => [() => {}, { width: measuredWidth.value, height: 100 }],
+    useMeasuredSize: () => [() => {}, { width: measuredWidth.value, height: 100 }],
   };
 });
 

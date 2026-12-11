@@ -1,10 +1,17 @@
 import { rgba } from 'polished';
 import { forwardRef, memo, useMemo } from 'react';
 import { css } from 'styled-components';
+import { reqoreMedia } from '../../constants/breakpoints';
 import styled, { omitStyleProps, REQORE_CONTROL_GROUP_CHILD_PROPS } from '../../helpers/styled';
 import { PADDING_FROM_SIZE, RADIUS_FROM_SIZE, TOUCH_TARGET_PX, TSizes } from '../../constants/sizes';
 import { IReqoreTheme, TReqoreIntent } from '../../constants/theme';
-import { changeLightness, getMainBackgroundColor, getReadableColor } from '../../helpers/colors';
+import {
+  changeLightness,
+  getMainBackgroundColor,
+  getPanelHairlineColor,
+  getReadableColor,
+  getSecondaryTextEffect,
+} from '../../helpers/colors';
 import {
   getOneLessSize,
   resolvePadding,
@@ -35,6 +42,9 @@ import { getReqoreTextElement, ReqoreP } from '../Paragraph';
 import { ReqoreSpan } from '../Span';
 import ReqoreRowActionsMenu, {
   getCompactRowAction,
+  IReqoreRowActionDestructive,
+  isDestructiveRowAction,
+  ownLineRowActionProps,
   getRowActionLabel,
   hasRowActionLabel,
   IReqoreRowActionShortLabel,
@@ -42,9 +52,12 @@ import ReqoreRowActionsMenu, {
   TReqoreNarrowRowActions,
 } from '../RowActionsMenu';
 import { ReqoreTooltipComponent } from '../TooltipComponent';
+import { IReqoreAvatarProps, ReqoreAvatar } from '../Avatar';
 
 export interface IReqoreEntityRowAction
-  extends Omit<IReqoreButtonProps, 'children'>, IReqoreRowActionShortLabel {
+  extends Omit<IReqoreButtonProps, 'children'>,
+    IReqoreRowActionShortLabel,
+    IReqoreRowActionDestructive {
   /** Visible button label. */
   label?: string;
   /**
@@ -57,7 +70,20 @@ export interface IReqoreEntityRowAction
   actions?: IReqorePanelSubAction[];
   /** Extra props for the dropdown rendered when `actions` is set. */
   actionsProps?: IReqoreDropdownProps;
+  /**
+   * Turns this action into a group of actions drawn joined - one outline, the buttons touching (a stacked
+   * `ReqoreControlGroup`) - as `IReqorePanelAction.group` does, and named to match it. The group takes this
+   * action's `intent`, `size`, `customTheme`, `fixed`, `fluid` and `className`. Actions of the same look that
+   * belong together (Edit, Test) read as one set when they share a region (the law of common region), and an
+   * action drawn apart before them (a primary one) stands out from them. Narrow, where the actions are one to a
+   * line (`narrowActions='stack'`) or folded into a menu, a group's actions are listed one by one.
+   */
+  group?: IReqoreEntityRowAction[];
 }
+
+/** Every action a row draws, a group's one by one: what is counted, folded into a menu, or put one to a line. */
+const flattenRowActions = (actions: IReqoreEntityRowAction[]): IReqoreEntityRowAction[] =>
+  actions.flatMap((action) => (action.group?.length ? flattenRowActions(action.group) : [action]));
 
 /**
  * Opening a row's overflow menu must not also fire the row underneath it.
@@ -101,6 +127,12 @@ export interface IReqoreEntityRowProps
   icon?: IReqoreIconName;
   /** Image rendered inside the leading icon tile (overrides `icon` if both set). */
   iconImage?: string;
+  /**
+   * A person (or a team) in the leading slot, drawn as a `ReqoreAvatar` in place of the icon tile: their picture,
+   * or the person icon in a filled circle, or their initials. At the row's size unless it names one; named by the
+   * row's label unless it names itself. A row of members is a row of avatars, not of icon tiles.
+   */
+  avatar?: IReqoreAvatarProps;
   /** Custom color for the leading icon (defaults to intent or readable color). */
   iconColor?: TReqoreEffectColor;
   /** Additional props passed to the leading ReqoreIcon. */
@@ -117,6 +149,13 @@ export interface IReqoreEntityRowProps
    * width, in every mode.
    */
   narrowActions?: TReqoreNarrowRowActions;
+  /**
+   * Where the leading mark (icon, tile or avatar) and the trailing actions sit against the label and the
+   * description: `'center'` (default) on the row's middle, or `'start'` on the label's line. A row whose
+   * description runs to several lines takes `'start'`: centred, the mark and the actions drift to the
+   * middle of the text, and the eye has to hunt for them beside the line they belong to.
+   */
+  verticalAlign?: 'center' | 'start';
   /** What the menu button of `narrowActions='menu'` is called (its accessible name and tooltip). */
   actionsMenuLabel?: string;
   /** Hide the intent-tinted background. Mirrors `transparent` on other components. */
@@ -183,6 +222,7 @@ interface IStyledRowProps {
   $raised?: boolean;
   $padded: TReqorePadded;
   $paddingSize: TSizes;
+  $verticalAlign: 'center' | 'start';
 }
 
 export const ICON_TILE_SIZE_FROM_SIZE: Record<TSizes, number> = {
@@ -241,7 +281,7 @@ const StyledRow = styled(StyledEffect).withConfig({
           $intent ? theme.intents[$intent] : getMainBackgroundColor(theme),
           0.08
         )}`};
-  align-items: center;
+  align-items: ${({ $verticalAlign }) => $verticalAlign};
   width: ${({ $fluid }) => ($fluid ? '100%' : 'auto')};
   color: ${({ theme }) => getReadableColor(theme, undefined, undefined, true)};
   transition: background-color 0.15s ease-out;
@@ -303,14 +343,16 @@ const StyledRow = styled(StyledEffect).withConfig({
     $clickable &&
     css`
       cursor: pointer;
-      &:hover {
-        background-color: ${
-          $intent
-            ? rgba(theme.intents[$intent], $transparent ? 0.04 : 0.1)
-            : $transparent
-              ? rgba(changeLightness(getMainBackgroundColor(theme), 0.08), 0.08)
-              : rgba(changeLightness(getMainBackgroundColor(theme), 0.08), 1)
-        };
+      @media ${reqoreMedia.hover} {
+        &:hover {
+          background-color: ${
+            $intent
+              ? rgba(theme.intents[$intent], $transparent ? 0.04 : 0.1)
+              : $transparent
+                ? rgba(getPanelHairlineColor(theme), 0.08)
+                : rgba(getPanelHairlineColor(theme), 1)
+          };
+        }
       }
     `}
 
@@ -387,10 +429,12 @@ const ReqoreEntityRow = memo(
         badge,
         icon,
         iconImage,
+        avatar,
         iconColor,
         iconProps,
         actions,
         narrowActions = 'row',
+        verticalAlign = 'center',
         actionsMenuLabel,
         intent,
         transparent = false,
@@ -419,8 +463,13 @@ const ReqoreEntityRow = memo(
     ) => {
       const theme = useReqoreTheme('main', customTheme, undefined, undefined, inheritCustomTheme);
       const secondarySize = useMemo(() => getOneLessSize(size), [size]);
+      const descriptionTextEffect = useMemo(
+        (): IReqoreEffect => ({ ...getSecondaryTextEffect(theme, 0.7), ...descriptionEffect }),
+        [theme, descriptionEffect]
+      );
 
-      const hasIcon = (showIcon ?? (!!icon || !!iconImage)) && (!!icon || !!iconImage);
+      const hasAvatar = !!avatar && showIcon !== false;
+      const hasIcon = !hasAvatar && (showIcon ?? (!!icon || !!iconImage)) && (!!icon || !!iconImage);
       const interactive = !!(rest.onClick || rest.onDoubleClick);
       const hasBadge = badge !== undefined && badge !== null;
       // Default: tile follows opacity. Transparent rows hide the tile so the
@@ -433,21 +482,30 @@ const ReqoreEntityRow = memo(
          result is stamped as `data-narrow`; an attribute selector rewrites the
          grid so the actions move under the label. Shared with ReqoreSeverityRow. */
       const [containerRef, isNarrow, isPhoneWidth] = useNarrowContainer<HTMLDivElement>();
-      const loneAction = actions?.length === 1;
+      // a group's actions one by one (`group`): counted, folded into a menu, or put one to a line
+      const flatActions = useMemo(() => (actions ? flattenRowActions(actions) : undefined), [actions]);
+      const loneAction = flatActions?.length === 1;
       // Narrow, two or more actions are one menu button only where the caller asks for it.
-      const actionsAsMenu = isNarrow && narrowActions === 'menu' && (actions?.length ?? 0) > 1;
+      const actionsAsMenu = isNarrow && narrowActions === 'menu' && (flatActions?.length ?? 0) > 1;
       /* Narrow, a row that folds two or more into a menu keeps its one action where the menu would be - only
          while its container is wider than a phone. As narrow as a phone, the action goes under the label and
          spans the row like any lone action there. */
+      /* A lone destructive action stays at the end of the label's line on a phone too, its icon alone where
+         it has one: spanning the row it was a red bar a third of the row's height, under every row
+         (`isDestructiveRowAction`). */
+      const loneDestructive = loneAction && isDestructiveRowAction(flatActions?.[0]);
       const loneActionAtLineEnd =
-        isNarrow && !isPhoneWidth && narrowActions === 'menu' && loneAction;
+        isNarrow &&
+        loneAction &&
+        ((!isPhoneWidth && narrowActions === 'menu') || (isPhoneWidth && loneDestructive));
       // Narrow and stacked: one to a line. Otherwise narrow, they are a row of buttons under the label.
       const actionsStacked = isNarrow && narrowActions === 'stack';
       /* Under the label, stacked actions and a lone action are the row's width where the row's container is a
          phone's width or narrower - on a phone, or in as narrow a container on any screen - where a full-width
          row is the easiest target there is (Fitts's law). In a container wider than a phone, each is as wide as
          its label. The container is measured, not the screen. */
-      const actionsSpanRow = isNarrow && isPhoneWidth && (actionsStacked || loneAction);
+      const actionsSpanRow =
+        isNarrow && isPhoneWidth && (actionsStacked || loneAction) && !loneActionAtLineEnd;
       // an action on a line of its own: it is written out (an icon-only one says its tooltip), and may span it
       const actionsOnTheirOwnLine = actionsStacked || actionsSpanRow;
 
@@ -457,6 +515,103 @@ const ReqoreEntityRow = memo(
         return getReadableColor(theme, undefined, undefined, true) as TReqoreEffectColor;
       }, [iconColor, intent, theme]);
 
+      const renderAction = (
+        {
+          actions: subActions,
+          actionsProps,
+          shortLabel,
+          // read for a lone action (`loneDestructive`), never drawn by the button
+          destructive: _destructive,
+          group,
+          ...action
+        }: IReqoreEntityRowAction,
+        idx: number | string
+      ): React.ReactNode => {
+        /* A group is drawn joined, as a panel's is (`IReqorePanelAction.group`): one outline, the buttons
+           touching. One to a line, its actions are already listed one by one. */
+        if (group?.length) {
+          return (
+            <ReqoreControlGroup
+              key={idx}
+              stack
+              intent={action.intent}
+              customTheme={action.customTheme}
+              size={action.size ?? size}
+              fixed={action.fixed}
+              fluid={action.fluid}
+              className={[action.className, 'reqore-entity-row-action-group'].filter(Boolean).join(' ')}
+            >
+              {group.map((child, inGroup) => renderAction(child, `${idx}-${inGroup}`))}
+            </ReqoreControlGroup>
+          );
+        }
+
+        /* At the end of a narrow row's label line, an action says its short label, or is its icon
+         alone where it has a tooltip (`getCompactRowAction`): a long label took the line's room.
+         On a line of its own, and wide, it says its label. */
+        const compact = loneActionAtLineEnd
+          ? getCompactRowAction({ ...action, shortLabel })
+          : undefined;
+
+        return subActions?.length ? (
+          // An action carrying sub-actions is a menu, not a button — same
+          // contract as ReqorePanel. The click is stopped here because the row
+          // itself is commonly clickable: opening the menu must not also
+          // trigger the row.
+          <ReqoreDropdown
+            key={idx}
+            fixed
+            size={size}
+            intent={action.intent ?? intent}
+            {...action}
+            {...actionsProps}
+            /* Stacked, a menu is a button like the others (the row's width in a phone-width container), and an
+             icon-only one says what it is: its tooltip is its label, as a finger gets no tooltip
+             to read. */
+            {...(actionsOnTheirOwnLine
+              ? {
+                  ...ownLineRowActionProps(actionsSpanRow),
+                  fixed: !actionsSpanRow,
+                  label: hasRowActionLabel(action.label)
+                    ? action.label
+                    : getRowActionLabel({ tooltip: action.tooltip }),
+                }
+              : {})}
+            {...compact}
+            items={subActions.filter(isSubActionShown)}
+            onClick={stopRowClick}
+          />
+        ) : (
+          <ReqoreButton
+            key={idx}
+            size={size}
+            intent={action.intent ?? intent}
+            {...action}
+            {...(actionsOnTheirOwnLine
+              ? ownLineRowActionProps(actionsSpanRow)
+              : {})}
+            {...compact}
+            // After the spread, so it wraps the consumer's handler rather
+            // than being replaced by it. Applied even to an action with no
+            // handler of its own: an action button is a control, and a click
+            // that lands on one should never read as a click on the row.
+            // Without it both fire, and an action that toggles what the row
+            // toggles cancels itself out. Matches ReqoreSeverityRow.
+            onClick={withStoppedPropagation<HTMLButtonElement>(action.onClick)}
+          >
+            {/* Stacked, an icon-only action is a button of its own line: its tooltip is its
+              label, as a finger gets no tooltip to read. */}
+            {compact
+              ? compact.label
+              : hasRowActionLabel(action.label)
+                ? action.label
+                : actionsOnTheirOwnLine
+                  ? getRowActionLabel({ tooltip: action.tooltip })
+                  : undefined}
+          </ReqoreButton>
+        );
+      };
+
       return (
         <StyledContainer ref={containerRef} $fluid={fluid} className='reqore-entity-row-container'>
           <ReqoreTooltipComponent
@@ -464,7 +619,7 @@ const ReqoreEntityRow = memo(
             as='div'
             data-narrow={isNarrow || undefined}
             data-actions={
-              !isNarrow || !actions?.length ? undefined
+              !isNarrow || !flatActions?.length ? undefined
               : actionsAsMenu ? 'menu'
               : loneActionAtLineEnd ? 'end'
               : actionsStacked ? 'stack'
@@ -484,13 +639,23 @@ const ReqoreEntityRow = memo(
             $raised={raised}
             $clickable={interactive}
             disabled={disabled}
-            $hasIcon={hasIcon}
-            $iconHasBackground={resolvedIconHasBackground}
+            $hasIcon={hasIcon || hasAvatar}
+            // an avatar is as wide as its own size, not the icon tile's
+            $iconHasBackground={hasAvatar ? false : resolvedIconHasBackground}
             $padded={padded}
             $paddingSize={paddingSize ?? size}
+            $verticalAlign={verticalAlign}
             effect={effect}
             className={`${className || ''} reqore-entity-row`}
           >
+            {hasAvatar && (
+              <ReqoreAvatar
+                size={size}
+                label={typeof label === 'string' ? label : undefined}
+                {...avatar}
+                className={`reqore-entity-row-avatar ${avatar?.className || ''}`.trim()}
+              />
+            )}
             {hasIcon &&
               (resolvedIconHasBackground ? (
                 <StyledIconTile
@@ -531,7 +696,7 @@ const ReqoreEntityRow = memo(
                   <ReqoreP
                     as={getReqoreTextElement(description)}
                     size={secondarySize}
-                    effect={{ opacity: 0.7, ...descriptionEffect }}
+                    effect={descriptionTextEffect}
                     className='reqore-entity-row-description'
                   >
                     {description}
@@ -553,14 +718,14 @@ const ReqoreEntityRow = memo(
             {actionsAsMenu && (
               <ReqoreRowActionsMenu
                 className='reqore-entity-row-actions'
-                actions={actions}
+                actions={flatActions}
                 size={size}
                 intent={intent}
                 label={actionsMenuLabel}
                 rowLabel={rowLabelText(label)}
               />
             )}
-            {!actionsAsMenu && actions && actions.length > 0 && (
+            {!actionsAsMenu && flatActions && flatActions.length > 0 && (
               <ReqoreControlGroup
                 gapSize='small'
                 className='reqore-entity-row-actions'
@@ -571,72 +736,7 @@ const ReqoreEntityRow = memo(
                 fluid={actionsSpanRow}
                 wrap={isNarrow && !actionsStacked && !loneActionAtLineEnd}
               >
-                {actions.map(
-                  ({ actions: subActions, actionsProps, shortLabel, ...action }, idx) => {
-                    /* At the end of a narrow row's label line, an action says its short label, or is its icon
-                     alone where it has a tooltip (`getCompactRowAction`): a long label took the line's room.
-                     On a line of its own, and wide, it says its label. */
-                    const compact = loneActionAtLineEnd
-                      ? getCompactRowAction({ ...action, shortLabel })
-                      : undefined;
-
-                    return subActions?.length ? (
-                      // An action carrying sub-actions is a menu, not a button — same
-                      // contract as ReqorePanel. The click is stopped here because the row
-                      // itself is commonly clickable: opening the menu must not also
-                      // trigger the row.
-                      <ReqoreDropdown
-                        key={idx}
-                        fixed
-                        size={size}
-                        intent={action.intent ?? intent}
-                        {...action}
-                        {...actionsProps}
-                        /* Stacked, a menu is a button like the others (the row's width in a phone-width container), and an
-                         icon-only one says what it is: its tooltip is its label, as a finger gets no tooltip
-                         to read. */
-                        {...(actionsOnTheirOwnLine
-                          ? {
-                              fluid: actionsSpanRow,
-                              fixed: !actionsSpanRow,
-                              label: hasRowActionLabel(action.label)
-                                ? action.label
-                                : getRowActionLabel({ tooltip: action.tooltip }),
-                            }
-                          : {})}
-                        {...compact}
-                        items={subActions.filter(isSubActionShown)}
-                        onClick={stopRowClick}
-                      />
-                    ) : (
-                      <ReqoreButton
-                        key={idx}
-                        size={size}
-                        intent={action.intent ?? intent}
-                        {...action}
-                        {...(actionsOnTheirOwnLine ? { fluid: actionsSpanRow, wrap: true } : {})}
-                        {...compact}
-                        // After the spread, so it wraps the consumer's handler rather
-                        // than being replaced by it. Applied even to an action with no
-                        // handler of its own: an action button is a control, and a click
-                        // that lands on one should never read as a click on the row.
-                        // Without it both fire, and an action that toggles what the row
-                        // toggles cancels itself out. Matches ReqoreSeverityRow.
-                        onClick={withStoppedPropagation<HTMLButtonElement>(action.onClick)}
-                      >
-                        {/* Stacked, an icon-only action is a button of its own line: its tooltip is its
-                          label, as a finger gets no tooltip to read. */}
-                        {compact
-                          ? compact.label
-                          : hasRowActionLabel(action.label)
-                            ? action.label
-                            : actionsOnTheirOwnLine
-                              ? getRowActionLabel({ tooltip: action.tooltip })
-                              : undefined}
-                      </ReqoreButton>
-                    );
-                  }
-                )}
+                {(actionsStacked ? flatActions : actions!).map((action, idx) => renderAction(action, idx))}
               </ReqoreControlGroup>
             )}
           </ReqoreTooltipComponent>

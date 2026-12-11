@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import {
   ReqoreContent,
   ReqoreLayoutContent,
@@ -665,4 +665,98 @@ test('Highlighted and pending work on a horizontal timeline', () => {
   expect(document.querySelector('.reqore-timeline-horizontal')).toBeTruthy();
   expect(items()[1].getAttribute('aria-current')).toBe('step');
   expect(items()[2].querySelector('.reqore-timeline-pending-icon')).toBeTruthy();
+});
+
+/**
+ * `narrowLayout='under'`: in a box narrower than 480px the body goes under the marker and the
+ * title, from just past the line down the marker's middle, and the line still joins the markers.
+ * The box measured is the timeline's own, so the observer reports its width.
+ */
+class TimelineResizeObserver {
+  static width = 360;
+  readonly disconnect = vi.fn();
+  constructor(readonly callback: ResizeObserverCallback) {}
+  observe(target: Element) {
+    this.callback(
+      [{ target, contentRect: { width: TimelineResizeObserver.width } } as ResizeObserverEntry],
+      this as unknown as ResizeObserver
+    );
+  }
+}
+
+const STEPS = [
+  { title: 'Connect the accounts', content: 'Two accounts refused the sign-in.', icon: 'Number1' },
+  { title: 'Run the import again', content: 'Available once step 1 is finished.', icon: 'Number2' },
+] as const;
+
+const renderInABox = (width: number, props: Record<string, unknown>) => {
+  const original = globalThis.ResizeObserver;
+  TimelineResizeObserver.width = width;
+  (globalThis as Record<string, unknown>).ResizeObserver = TimelineResizeObserver;
+  try {
+    render(
+      <ReqoreUIProvider>
+        <ReqoreLayoutContent>
+          <ReqoreContent>
+            <ReqoreTimeline items={[...STEPS]} {...props} />
+          </ReqoreContent>
+        </ReqoreLayoutContent>
+      </ReqoreUIProvider>
+    );
+  } finally {
+    globalThis.ResizeObserver = original;
+  }
+  return document.querySelector<HTMLElement>('.reqore-timeline')!;
+};
+
+test('narrowLayout="under" puts the body under the marker and the title in a narrow box, the line still joining the markers', () => {
+  const timeline = renderInABox(360, { narrowLayout: 'under' });
+
+  expect(timeline.getAttribute('data-narrow')).toBe('true');
+  const [first] = Array.from(timeline.querySelectorAll<HTMLElement>('.reqore-timeline-item'));
+  // the item is a grid of marker | title, and the content wrapper steps aside so its parts are
+  // the grid's: the title beside the marker, the body across both columns under them
+  expect(window.getComputedStyle(first).display).toBe('grid');
+  const content = first.querySelector('.reqore-timeline-heading')!.parentElement!;
+  expect(window.getComputedStyle(content).display).toBe('contents');
+  // the line is drawn down the marker's middle (26px marker at the default size), measured against
+  // the whole item, so it runs past the body to the next marker; the last item has none
+  const line = first.querySelector<HTMLElement>('.reqore-timeline-line')!;
+  expect(window.getComputedStyle(line).display).not.toBe('none');
+  expect(window.getComputedStyle(line).left).toBe('13px');
+  expect(window.getComputedStyle(line.parentElement!).position).toBe('static');
+  const [, last] = Array.from(timeline.querySelectorAll<HTMLElement>('.reqore-timeline-item'));
+  expect(window.getComputedStyle(last.querySelector('.reqore-timeline-line')!).display).toBe('none');
+  // the body starts just past the line (13 + 1 + 8), the title beside the marker
+  const body = first.querySelector('.reqore-timeline-content')!.closest<HTMLElement>(
+    '.reqore-timeline-heading ~ *'
+  )!;
+  expect(window.getComputedStyle(body).marginLeft).toBe('22px');
+  expect(window.getComputedStyle(content.querySelector('.reqore-timeline-heading')!).marginLeft).toBe(
+    '0px'
+  );
+  // the same elements as on a wide box: the body is not remounted when the box crosses the width
+  expect(screen.getByText('Two accounts refused the sign-in.')).toBeTruthy();
+});
+
+test('narrowLayout="under" keeps the body beside the markers in a wide box, and the default keeps it in a narrow one', () => {
+  for (const [width, props] of [
+    [640, { narrowLayout: 'under' }],
+    [360, {}],
+    [360, { narrowLayout: 'beside' }],
+    // a horizontal timeline has no body to move
+    [360, { narrowLayout: 'under', direction: 'horizontal', responsive: false }],
+  ] as const) {
+    const timeline = renderInABox(width, props);
+    expect(timeline.getAttribute('data-narrow')).toBeNull();
+    const [first] = Array.from(timeline.querySelectorAll<HTMLElement>('.reqore-timeline-item'));
+    expect(window.getComputedStyle(first).display).not.toBe('grid');
+    cleanup();
+  }
+});
+
+test('A ref given to the timeline still gets its list element when it measures its own box', () => {
+  const ref = { current: null as HTMLOListElement | null };
+  renderInABox(360, { narrowLayout: 'under', ref });
+  expect(ref.current?.classList.contains('reqore-timeline')).toBe(true);
 });
