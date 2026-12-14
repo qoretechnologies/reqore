@@ -31,6 +31,7 @@ import {
   getReadableColor,
   getReadableColorFrom,
   isAchromatic,
+  shouldDarken,
 } from '../../helpers/colors';
 import styled, {
   listReqoreStyleProps,
@@ -365,6 +366,17 @@ export const REQORE_TAG_STYLE_PROPS = listReqoreStyleProps<
 
 // The layout flags a containing `ReqoreControlGroup` hands the tag are not the element's either
 // (`fill` is an SVG attribute, so a `span` would keep it).
+
+/**
+ * The wash of a minimal tag with no colour, over whatever surface it sits on. On a light theme it is
+ * the black wash it always was. On a dark theme a black wash over a near-black surface is the surface
+ * itself (rgb(17, 17, 20) on rgb(20, 20, 23)), so the tag read as words floating on the page; there it
+ * is a wash of white, the theme's text colour, as faint as the black one is on light.
+ */
+export const uncolouredMinimalWash = (theme: IReqoreTheme, hovered?: boolean): string =>
+  shouldDarken(theme.main)
+    ? rgba(changeLightness('#000000', 0.05), hovered ? 0.4 : 0.3)
+    : rgba(getReadableColorFrom(theme.main), hovered ? 0.14 : 0.08);
 export const StyledTag = styled(StyledEffect).withConfig({
   shouldForwardProp: omitStyleProps(...REQORE_TAG_STYLE_PROPS, ...REQORE_CONTROL_GROUP_CHILD_PROPS),
 })<IReqoreTagStyle>`
@@ -509,7 +521,7 @@ export const StyledTag = styled(StyledEffect).withConfig({
       background-color: ${minimal
         ? color
           ? rgba(color, 0.2)
-          : rgba(changeLightness('#000000', 0.05), 0.3)
+          : uncolouredMinimalWash(theme)
         : color || changeLightness(theme.main, 0.1)};
       color: ${minimal && color && color !== 'transparent'
         ? isAchromatic(color)
@@ -541,7 +553,7 @@ export const StyledTag = styled(StyledEffect).withConfig({
                 background-color: ${minimal
                   ? color
                     ? rgba(color, 0.5)
-                    : rgba(changeLightness('#000000', 0.05), 0.4)
+                    : uncolouredMinimalWash(theme, true)
                   : color || changeLightness(theme.main, 0.15)};
                 color: ${minimal
                   ? getReadableColor(theme, undefined, undefined, false, theme.originalMain)

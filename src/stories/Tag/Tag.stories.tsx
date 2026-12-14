@@ -1201,3 +1201,69 @@ export const ATagInASentenceFlowsLikeText: Story = {
     });
   },
 };
+
+/** The channels of a computed `rgb(…)` / `rgba(…)`; alpha 1 when it has none. */
+const colourChannels = (colour: string): [number, number, number, number] => {
+  const [r, g, b, a = 1] = colour.match(/[\d.]+/g)!.map(Number);
+  return [r, g, b, a];
+};
+
+/** What a tag's wash looks like on the surface it sits on: the first opaque background behind it. */
+const expectWashReadsAsAChip = async (canvasElement: HTMLElement) => {
+  const tags = await waitFor(() => {
+    const found = Array.from(canvasElement.querySelectorAll<HTMLElement>('.reqore-tag'));
+    expect(found.length).toBeGreaterThan(0);
+    return found;
+  });
+  for (const tag of tags) {
+    let behind = tag.parentElement;
+    while (behind && colourChannels(getComputedStyle(behind).backgroundColor)[3] < 1) {
+      behind = behind.parentElement;
+    }
+    const surface = colourChannels(getComputedStyle(behind ?? document.body).backgroundColor);
+    const [r, g, b, a] = colourChannels(getComputedStyle(tag).backgroundColor);
+    const chip = [r, g, b].map((channel, index) => surface[index] * (1 - a) + channel * a);
+    const apart = Math.max(...chip.map((channel, index) => Math.abs(channel - surface[index])));
+    // a chip a reader sees as one: at least 12 levels from its surface on some channel
+    await expect(
+      apart,
+      `the "${tag.textContent}" chip against its surface`
+    ).toBeGreaterThanOrEqual(12);
+  }
+};
+
+const UncolouredMinimalTags = () => (
+  <ReqoreTagGroup>
+    <ReqoreTag minimal label='Data provider' />
+    <ReqoreTag minimal label='Records' />
+    <ReqoreTag minimal label='Transactions' />
+    <ReqoreTag minimal size='small' label='Small' />
+  </ReqoreTagGroup>
+);
+
+export const MinimalWithoutColour: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders minimal tags with no colour on the dark theme: each is a faint white wash, so it reads as a chip, not as words on the page.',
+      },
+    },
+  },
+  render: () => <UncolouredMinimalTags />,
+  play: async ({ canvasElement }) => expectWashReadsAsAChip(canvasElement),
+};
+
+export const MinimalWithoutColourLight: Story = {
+  args: { mainTheme: '#f4f4f4' } as Story['args'],
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders the same minimal tags with no colour on a light theme: each keeps its grey wash, a chip against the page.',
+      },
+    },
+  },
+  render: () => <UncolouredMinimalTags />,
+  play: async ({ canvasElement }) => expectWashReadsAsAChip(canvasElement),
+};
