@@ -1,12 +1,13 @@
 import classNames from 'classnames';
 import _size from 'lodash/size';
-import { mix, parseToRgb, rgba, saturate, tint } from 'polished';
-import React, { forwardRef, HTMLAttributes, useCallback, useMemo } from 'react';
+import { getContrast, mix, parseToRgb, rgba, saturate, tint } from 'polished';
+import React, { forwardRef, HTMLAttributes, useCallback, useContext, useMemo } from 'react';
 import { css } from 'styled-components';
 import { ReqorePopover, useReqoreTheme } from '../..';
 import { reqoreMedia } from '../../constants/breakpoints';
 import { CONTROL_ICON_OPACITY } from '../../constants/colors';
 import { SYSTEM_FONT } from '../../constants/fonts';
+import { IReqoreSurface, ReqoreSurfaceContext } from '../../context/SurfaceContext';
 import {
   BADGE_RADIUS_FROM_RADIUS_SIZE,
   BADGE_RADIUS_FROM_SIZE,
@@ -303,6 +304,10 @@ export interface IReqoreTagStyle extends IReqoreTagProps {
   /** Set for a `soft` or `text` tag only: a solid tag keeps its original rules. */
   $appearance?: TReqoreTagAppearance;
   $appearanceColors?: IReqoreTagAppearanceColors;
+  /** A minimal tag on a known surface (`ReqoreSurfaceContext`): its wash and its words, worked out there. */
+  $minimalColours?: IReqoreMinimalTagColours;
+  /** A minimal tag coloured `transparent`: it draws no wash. */
+  $transparent?: boolean;
 }
 
 /**
@@ -405,7 +410,11 @@ const MINIMAL_WORDS_SHARE = 0.3;
  * toward is placed so that beside white words, a dark surface's, it gives the light tint of the colour a minimal tag's
  * words always were; beside black words, a light surface's, it gives a dark shade of the colour, which reads there.
  */
-export const minimalWordsColour = (color: string): string => {
+export const minimalWordsColour = (color: string): string =>
+  `color-mix(in srgb, ${minimalWordsToward(color)} ${MINIMAL_WORDS_SHARE * 100}%, currentColor)`;
+
+/** The colour a minimal tag's words are pulled toward, `MINIMAL_WORDS_SHARE` of them (`minimalWordsColour`). */
+const minimalWordsToward = (color: string): string => {
   const { red, green, blue } = parseToRgb(saturate(1, tint(0.8, color)));
   const toward = (channel: number) =>
     Math.min(
@@ -413,9 +422,90 @@ export const minimalWordsColour = (color: string): string => {
       Math.max(0, Math.round((channel - (1 - MINIMAL_WORDS_SHARE) * 255) / MINIMAL_WORDS_SHARE))
     );
 
-  return `color-mix(in srgb, rgb(${toward(red)}, ${toward(green)}, ${toward(blue)}) ${
-    MINIMAL_WORDS_SHARE * 100
-  }%, currentColor)`;
+  return `rgb(${toward(red)}, ${toward(green)}, ${toward(blue)})`;
+};
+
+/** WCAG's least contrast for small text: what a minimal tag's words reach on its wash. */
+export const MINIMAL_TAG_WORDS_CONTRAST = 4.5;
+
+export interface IReqoreMinimalTagColours {
+  background: string;
+  hoverBackground: string;
+  words: string;
+}
+
+const isOpaqueColour = (colour: string): boolean => {
+  try {
+    const parsed = parseToRgb(colour);
+
+    return !('alpha' in parsed) || parsed.alpha === 1;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * A minimal tag's wash and words on a surface its host knows (`ReqoreSurfaceContext`): the wash the CSS draws from
+ * the words around it (`uncolouredMinimalWash`), or a coloured tag's tint, and those words where they reach
+ * `MINIMAL_TAG_WORDS_CONTRAST` on it (and on its hover wash, for a tag that can be pressed). Where they do not, dark
+ * words under a darker wash on a mid-grey or an amber button, a link's blue in a title, the words are the readable
+ * one of white and black on the wash, pulled toward a coloured tag's colour where that still reads. A tag coloured
+ * `transparent` draws no wash. Undefined where the surface or the words are not one opaque colour.
+ */
+export const getMinimalTagColours = (
+  { surface, words }: IReqoreSurface,
+  color?: string,
+  transparent?: boolean,
+  interactive?: boolean
+): IReqoreMinimalTagColours | undefined => {
+  if (!isOpaqueColour(surface) || !isOpaqueColour(words)) {
+    return undefined;
+  }
+
+  const coloured = !transparent && !!color && !isAchromatic(color as TReqoreHexColor);
+  const grey = !transparent && !!color && !coloured;
+  let background: string;
+  let hoverBackground: string;
+  let restChip: string;
+  let hoverChip: string;
+
+  if (coloured) {
+    background = rgba(color, 0.2);
+    hoverBackground = rgba(color, 0.5);
+    restChip = mix(0.2, color, surface);
+    hoverChip = mix(0.5, color, surface);
+  } else {
+    const [restOpacity, restShare] = MINIMAL_WASH_STEPS[Number(grey)];
+    const [hoverOpacity, hoverShare] = MINIMAL_WASH_STEPS[1 + Number(grey)];
+    const restWash = mix(restShare / 100, words, '#000000');
+    const hoverWash = mix(hoverShare / 100, words, '#000000');
+
+    background = transparent ? 'transparent' : rgba(restWash, restOpacity / 100);
+    hoverBackground = rgba(hoverWash, hoverOpacity / 100);
+    restChip = transparent ? surface : mix(restOpacity / 100, restWash, surface);
+    hoverChip = mix(hoverOpacity / 100, hoverWash, surface);
+  }
+
+  const chips = interactive ? [restChip, hoverChip] : [restChip];
+  const leastContrast = (candidate: string) =>
+    Math.min(...chips.map((chip) => getContrast(candidate, chip)));
+  const wordsFrom = (base: string) =>
+    coloured ? mix(MINIMAL_WORDS_SHARE, minimalWordsToward(color), base) : base;
+  const hostWords = wordsFrom(words);
+
+  if (leastContrast(hostWords) >= MINIMAL_TAG_WORDS_CONTRAST) {
+    return { background, hoverBackground, words: hostWords };
+  }
+
+  const readable =
+    leastContrast('#ffffff') >= leastContrast('#000000') ? '#ffffff' : '#000000';
+  const readableWords = wordsFrom(readable);
+
+  return {
+    background,
+    hoverBackground,
+    words: leastContrast(readableWords) >= MINIMAL_TAG_WORDS_CONTRAST ? readableWords : readable,
+  };
 };
 
 export const StyledTag = styled(StyledEffect).withConfig({
@@ -555,21 +645,35 @@ export const StyledTag = styled(StyledEffect).withConfig({
      was white on white; and before that an achromatic one fell through to the
      readable colour for the colour at FULL strength: a near-white muted intent is
      light, so that returned BLACK on a near-black page. */
-  ${({ theme, color, labelKey, minimal, $appearanceColors }: IReqoreTagStyle) => {
+  ${({
+    theme,
+    color,
+    labelKey,
+    minimal,
+    $appearanceColors,
+    $minimalColours,
+    $transparent,
+  }: IReqoreTagStyle) => {
     if ($appearanceColors) {
       return undefined;
     }
 
     return css`
       background-color: ${minimal
-        ? color && color !== 'transparent' && !isAchromatic(color)
-          ? rgba(color, 0.2)
-          : uncolouredMinimalWash(false, !!color && color !== 'transparent')
+        ? $minimalColours
+          ? $minimalColours.background
+          : $transparent
+            ? 'transparent'
+            : color && color !== 'transparent' && !isAchromatic(color)
+              ? rgba(color, 0.2)
+              : uncolouredMinimalWash(false, !!color && color !== 'transparent')
         : color || changeLightness(theme.main, 0.1)};
       color: ${minimal
-        ? color && color !== 'transparent' && !isAchromatic(color)
-          ? minimalWordsColour(color)
-          : 'inherit'
+        ? $minimalColours
+          ? $minimalColours.words
+          : !$transparent && color && color !== 'transparent' && !isAchromatic(color)
+            ? minimalWordsColour(color)
+            : 'inherit'
         : color && color !== 'transparent'
           ? getReadableColorFrom(color)
           : getReadableColorFrom(changeLightness(theme.main, 0.1))};
@@ -580,7 +684,7 @@ export const StyledTag = styled(StyledEffect).withConfig({
     `;
   }}
 
-  ${({ theme, color, interactive, minimal, effect, $appearanceColors }) =>
+  ${({ theme, color, interactive, minimal, effect, $appearanceColors, $minimalColours, $transparent }) =>
     interactive && !$appearanceColors
       ? css`
           cursor: pointer;
@@ -594,12 +698,14 @@ export const StyledTag = styled(StyledEffect).withConfig({
               ${!effect?.gradient &&
               css`
                 background-color: ${minimal
-                  ? color && color !== 'transparent' && !isAchromatic(color)
-                    ? rgba(color, 0.5)
-                    : uncolouredMinimalWash(true, !!color && color !== 'transparent')
+                  ? $minimalColours
+                    ? $minimalColours.hoverBackground
+                    : !$transparent && color && !isAchromatic(color)
+                      ? rgba(color, 0.5)
+                      : uncolouredMinimalWash(true, !$transparent && !!color)
                   : color || changeLightness(theme.main, 0.15)};
                 color: ${minimal
-                  ? 'inherit'
+                  ? ($minimalColours?.words ?? 'inherit')
                   : color
                     ? getReadableColorFrom(color)
                     : getReadableColor(theme, undefined, undefined)};
@@ -1045,6 +1151,10 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
     const interactive = !!onClick && !rest.disabled && !readOnly;
 
     const tagColor = getCustomColor(intent);
+    /* A minimal tag on a surface its host knows works out its wash and its words there; elsewhere the CSS takes
+       the words around it. `transparent` is a colour a caller names for no wash: resolved, it is the page's. */
+    const surface = useContext(ReqoreSurfaceContext);
+    const transparentColour = !intent && color === 'transparent';
     /* A soft or text tag with no intent and no colour takes its colour from
        effect.color, the one other place a caller can name one. */
     const appearanceColor =
@@ -1062,6 +1172,14 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
        readable shade already — left in the effect it would repaint the label in the
        raw colour, which is what the appearance exists to avoid. */
     const effectColorIsTagColor = !!appearanceColors && !tagColor && !!rest.effect?.color;
+
+    const minimalColours = useMemo(
+      () =>
+        minimal && surface && !appearanceColors && !rest.effect?.gradient
+          ? getMinimalTagColours(surface, tagColor, transparentColour, interactive)
+          : undefined,
+      [minimal, surface, appearanceColors, rest.effect?.gradient, tagColor, transparentColour, interactive]
+    );
 
     const effect = useMemo(
       () => ({
@@ -1086,6 +1204,8 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
         color={tagColor}
         $appearance={appearanceColors ? appearance : undefined}
         $appearanceColors={appearanceColors}
+        $minimalColours={minimalColours}
+        $transparent={transparentColour}
         className={`${className || ''} reqore-tag`}
         size={size}
         ref={ref}

@@ -14,7 +14,7 @@ import {
   ReqoreTagGroup,
   ReqoreVerticalSpacer,
 } from '../../index';
-import { expectMinimalTagsReadOnTheirSurface } from '../utils/tagContrast';
+import { computedChannels, expectMinimalTagsReadOnTheirSurface } from '../utils/tagContrast';
 import { withViewport } from '../utils/viewport';
 import { StoryMeta } from '../utils';
 import { ALL_SIZES, RadiusSizeArg, SizeArg, argManager } from '../utils/args';
@@ -1292,6 +1292,23 @@ const MinimalTagsOfEveryKind = () => (
   </ReqoreTagGroup>
 );
 
+/** A minimal tag whose colour is `transparent`: no wash at all, so it is kept out of the chip check. */
+const TRANSPARENT_TAG = 'minimal-transparent-tag';
+
+/** Every minimal tag reads on its surface, and the transparent one draws no wash. */
+const expectMinimalTagsOnEverySurface = async (canvasElement: HTMLElement) => {
+  await waitFor(() => expect(canvasElement.querySelectorAll('.reqore-tag').length).toBeGreaterThan(20));
+  await expectMinimalTagsReadOnTheirSurface(canvasElement, `.reqore-tag:not(.${TRANSPARENT_TAG})`);
+
+  const transparent = canvasElement.querySelector<HTMLElement>(`.${TRANSPARENT_TAG}`);
+
+  await expect(transparent, 'the transparent tag').toBeTruthy();
+  await expect(
+    computedChannels(getComputedStyle(transparent!).backgroundColor)[3],
+    'the transparent tag draws no wash'
+  ).toBe(0);
+};
+
 const BADGES = [
   1,
   { label: 'in da middle', align: 'center' as const },
@@ -1312,6 +1329,7 @@ const MinimalTagSurfaces = ({ theme }: { theme: 'dark' | 'light' }) => {
     <ReqoreControlGroup vertical gapSize='big' fluid>
       <div data-surface={`the ${theme} page`}>
         <MinimalTagsOfEveryKind />
+        <ReqoreTag minimal color='transparent' label='Transparent' className={TRANSPARENT_TAG} />
       </div>
       <ReqorePanel data-surface={`a ${otherName} panel`} customTheme={{ main: other }} padded flat>
         <MinimalTagsOfEveryKind />
@@ -1322,6 +1340,14 @@ const MinimalTagSurfaces = ({ theme }: { theme: 'dark' | 'light' }) => {
           { surface: `a ${otherName} button`, props: { customTheme: { main: other } }, label: `${otherName} button` },
           { surface: 'a blue button', props: { customTheme: { main: '#1f5bb8' as const } }, label: 'Blue button' },
           { surface: 'an intent button', props: { intent: 'success' as const }, label: 'Success button' },
+          // Mid-tone surfaces, where the button's own words are dark and a darker wash under them does not read.
+          { surface: 'a muted button', props: { intent: 'muted' as const }, label: 'Muted button' },
+          { surface: 'an amber button', props: { intent: 'pending' as const }, label: 'Pending button' },
+          {
+            surface: 'a brown button',
+            props: { customTheme: { main: '#a66321' as const } },
+            label: 'Brown button',
+          },
         ].map(({ surface, props, label }) => (
           <div key={surface} data-surface={surface}>
             <ReqoreButton {...props} fluid badge={BADGES}>
@@ -1330,6 +1356,20 @@ const MinimalTagSurfaces = ({ theme }: { theme: 'dark' | 'light' }) => {
           </div>
         ))}
       </ReqoreControlGroup>
+      <ReqorePanel
+        data-surface='a red title bar'
+        customTheme={{ main: '#ff0000' }}
+        label='Orders'
+        badge={3}
+        flat
+      />
+      <ReqorePanel
+        data-surface={`a title drawn as a link on the ${theme} theme`}
+        label='Panel title as a link'
+        labelProps={{ as: 'a', href: '#' } as React.HTMLAttributes<HTMLAnchorElement>}
+        badge={[10, 0]}
+        flat
+      />
       <div data-surface={`a data view on the ${theme} theme`}>
         <ReqoreDataView showTypes data={{ order: 'SO-1042', paid: true, items: 3 }} />
       </div>
@@ -1355,17 +1395,15 @@ export const MinimalTagsReadOnEverySurface: Story = {
       description: {
         story:
           'Renders minimal tags of every kind (no colour, each intent, a grey one, a colour of their own) on the dark ' +
-          'page, on a light panel, on a white, a light, a blue and an intent button (as badges), in a data view and in a ' +
-          'key-value table. Each takes its words and its wash from the surface it sits on: its words reach 4.5:1 ' +
-          'against its chip, and its chip stands apart from the surface.',
+          'page, on a light panel, on a white, a light, a blue, an intent, a muted, an amber and a brown button (as ' +
+          'badges), on a red title bar and a title drawn as a link (as badges), in a data view and in a key-value ' +
+          'table. Each takes its words and its wash from the surface it sits on: its words reach 4.5:1 against its ' +
+          'chip, and its chip stands apart from the surface. A minimal tag coloured transparent draws no wash.',
       },
     },
   },
   render: () => <MinimalTagSurfaces theme='dark' />,
-  play: async ({ canvasElement }) => {
-    await waitFor(() => expect(canvasElement.querySelectorAll('.reqore-tag').length).toBeGreaterThan(20));
-    await expectMinimalTagsReadOnTheirSurface(canvasElement);
-  },
+  play: async ({ canvasElement }) => expectMinimalTagsOnEverySurface(canvasElement),
 };
 
 export const MinimalTagsReadOnEverySurfaceLight: Story = {
@@ -1375,15 +1413,13 @@ export const MinimalTagsReadOnEverySurfaceLight: Story = {
       description: {
         story:
           'Renders the same minimal tags on a light theme: on the white page, on a dark panel, on a white, a dark, a ' +
-          'blue and an intent button (as badges), in a data view and in a key-value table. Each takes its words and its ' +
-          'wash from the surface it sits on: dark words in a coloured tag are a dark shade of its colour, and every ' +
-          'tag reaches 4.5:1 against its chip and stands apart from its surface.',
+          'blue, an intent, a muted, an amber and a brown button (as badges), on a red title bar and a title drawn as a ' +
+          'link (as badges), in a data view and in a key-value table. Each takes its words and its wash from the ' +
+          'surface it sits on: dark words in a coloured tag are a dark shade of its colour, and every tag reaches ' +
+          '4.5:1 against its chip and stands apart from its surface. A minimal tag coloured transparent draws no wash.',
       },
     },
   },
   render: () => <MinimalTagSurfaces theme='light' />,
-  play: async ({ canvasElement }) => {
-    await waitFor(() => expect(canvasElement.querySelectorAll('.reqore-tag').length).toBeGreaterThan(20));
-    await expectMinimalTagsReadOnTheirSurface(canvasElement);
-  },
+  play: async ({ canvasElement }) => expectMinimalTagsOnEverySurface(canvasElement),
 };

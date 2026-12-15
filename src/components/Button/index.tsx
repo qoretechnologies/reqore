@@ -1,7 +1,7 @@
 import { REQORE_MARQUEE_HOST, REQORE_MARQUEE_TEXT } from '../../hooks/useMarqueeOnHover';
 import { size } from 'lodash';
-import { rgba, saturate, tint } from 'polished';
-import React, { forwardRef, memo, useCallback, useMemo } from 'react';
+import { mix, parseToRgb, rgba, saturate, tint } from 'polished';
+import React, { forwardRef, memo, useCallback, useContext, useMemo } from 'react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { css, keyframes } from 'styled-components';
 import { reqoreMedia } from '../../constants/breakpoints';
@@ -26,11 +26,14 @@ import {
   getColorFromMaybeString,
   getFocusRingColor,
   getGradientMix,
+  getMainBackgroundColor,
+  getOpaqueColor,
   getReadableAccentColor,
   getReadableColor,
   getReadableColorFrom,
   isAchromatic,
 } from '../../helpers/colors';
+import { IReqoreSurface, ReqoreSurfaceContext } from '../../context/SurfaceContext';
 import { shortcutHasModifier, TReqoreKeyboardShortcut } from '../../helpers/shortcuts';
 import styled, {
   listReqoreStyleProps,
@@ -1119,6 +1122,45 @@ const ReqoreButton = memo(
         [fixedEffect, fillIntent, readOnly, rest.disabled]
       );
 
+      /* The surface the badges sit on, and the words drawn on it: a minimal badge reads there (see
+         ReqoreSurfaceContext). A button whose colour lets what is behind it show (`muted`) is laid
+         over the surface it sits on, when one is known, or the page's. A minimal or transparent
+         button, or a gradient, is no one colour. */
+      const outerSurface = useContext(ReqoreSurfaceContext);
+      const badgeSurface = useMemo<IReqoreSurface | null>(() => {
+        if (minimal || transparent || intentOnIconOnly || memoEffect.gradient) {
+          return null;
+        }
+
+        const { alpha = 1 } = parseToRgb(customColor) as { alpha?: number };
+
+        return {
+          surface:
+            alpha < 1
+              ? mix(
+                  alpha,
+                  getOpaqueColor(customColor),
+                  outerSurface?.surface ?? getMainBackgroundColor(baseTheme)
+                )
+              : customColor,
+          words:
+            intentTextColor && _children && !intentAsOutline
+              ? intentTextColor
+              : getReadableColorFrom(customColor, true),
+        };
+      }, [
+        minimal,
+        transparent,
+        intentOnIconOnly,
+        memoEffect.gradient,
+        customColor,
+        outerSurface,
+        baseTheme,
+        intentTextColor,
+        _children,
+        intentAsOutline,
+      ]);
+
       const indicatorConfig = useMemo(() => {
         if (!indicator) {
           return undefined;
@@ -1286,19 +1328,23 @@ const ReqoreButton = memo(
                   </StyledInvisibleContent>
                 )}
                 {(badge || badge === 0) && wrap ? (
-                  <ButtonBadge content={badge} size={size} wrap active={active} />
+                  <ReqoreSurfaceContext.Provider value={badgeSurface}>
+                    <ButtonBadge content={badge} size={size} wrap active={active} />
+                  </ReqoreSurfaceContext.Provider>
                 ) : null}
               </StyledAnimatedTextWrapper>
             )}
             {(badge || badge === 0) && !wrap ? (
-              <ButtonBadge
-                content={badge}
-                size={size}
-                compact={_compact}
-                wrapGroup={false}
-                wrap={false}
-                active={active}
-              />
+              <ReqoreSurfaceContext.Provider value={badgeSurface}>
+                <ButtonBadge
+                  content={badge}
+                  size={size}
+                  compact={_compact}
+                  wrapGroup={false}
+                  wrap={false}
+                  active={active}
+                />
+              </ReqoreSurfaceContext.Provider>
             ) : null}
             {!hasRightIcon ? (
               _children ? (

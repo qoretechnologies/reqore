@@ -43,6 +43,7 @@ import {
   getSecondaryTextEffect,
   getThemePanelSurface,
 } from '../../helpers/colors';
+import { IReqoreSurface, ReqoreSurfaceContext } from '../../context/SurfaceContext';
 import styled, {
   listReqoreStyleProps,
   omitStyleProps,
@@ -2954,6 +2955,19 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
     }, [intent, theme, contentEffect, interactive]);
 
     const opacity = rest.transparent ? 0 : rest.opacity;
+    /* What the title's badges sit on, and the words drawn there: a minimal badge reads on it even
+       where the title is drawn in another colour (a link). A see-through panel, or a gradient, is no
+       one colour. */
+    const titleSurface = useMemo<IReqoreSurface | null>(
+      () =>
+        (opacity ?? 1) < 1 || transformedContentEffect.gradient
+          ? null
+          : {
+              surface: getPanelBackgroundColor(theme),
+              words: getReadableColor(theme, undefined, undefined, true),
+            },
+      [opacity, transformedContentEffect.gradient, theme]
+    );
     const noHorizontalPadding = opacity === 0 && flat && !intent && !rest.raised;
 
     // The media frame's outer corners follow the panel's INNER curve: its radius, less the 1px
@@ -3860,6 +3874,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
                       const labelRow = (
                         <StyledPanelTitleHeaderLabelAndBadge className='reqore-panel-title-label-row'>
                           {inlineWithLabel && panelIcon}
+                          <ReqoreSurfaceContext.Provider value={titleSurface}>
                           <ReqoreTitleAndBadges
                             ref={titleLineRef}
                             badge={badge}
@@ -3925,6 +3940,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
                               label
                             )}
                           </ReqoreTitleAndBadges>
+                          </ReqoreSurfaceContext.Provider>
                           {labelActions?.length
                             ? labelActions
                                 .filter(isActionShown)
@@ -3982,12 +3998,14 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
                     })()
                   ) : null}
                   {breadcrumbs && (badge || badge === 0) ? (
-                    <ButtonBadge
-                      size={getOneHigherSize(panelSize)}
-                      content={badge}
-                      wrapGroup={isSmall}
-                      margin={label ? 'left' : 'none'}
-                    />
+                    <ReqoreSurfaceContext.Provider value={titleSurface}>
+                      <ButtonBadge
+                        size={getOneHigherSize(panelSize)}
+                        content={badge}
+                        wrapGroup={isSmall}
+                        margin={label ? 'left' : 'none'}
+                      />
+                    </ReqoreSurfaceContext.Provider>
                   ) : null}
                   <ReqorePanelNonResponsiveActions
                     // The narrow bar keeps its controls in the trailing group, so this row —

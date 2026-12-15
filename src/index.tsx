@@ -277,6 +277,8 @@ export { default as ReqoreContext } from './context/ReqoreContext';
 export { NARROW_DIALOG_WIDTHS } from './context/ReqoreContext';
 export type { IReqoreDialogWidths, IReqorePanelDefaults } from './context/ReqoreContext';
 export { default as ReqoreThemeContext } from './context/ThemeContext';
+export { ReqoreSurfaceContext } from './context/SurfaceContext';
+export type { IReqoreSurface } from './context/SurfaceContext';
 export { useCloneThroughFragments } from './hooks/useCloneThroughFragments';
 export { default as useLatestZIndex } from './hooks/useLatestZIndex';
 export { useReqorePaging } from './hooks/usePaging';
