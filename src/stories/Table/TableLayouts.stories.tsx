@@ -358,6 +358,8 @@ export const ActionsShownOnHoverOnATouchScreen: Story = {
   globals: PHONE_STORY.globals,
   parameters: {
     ...PHONE_STORY.parameters,
+    // Not captured: a reviewer found nothing in its frame for a picture to check. The play is the guard.
+    qlip: { ...PHONE_STORY.parameters.qlip, skip: true },
     docs: {
       description: {
         story:

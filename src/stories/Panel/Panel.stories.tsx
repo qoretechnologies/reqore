@@ -2703,7 +2703,7 @@ export const ATitleSettlesWhenItsBoxFollowsItsText: Story = {
     docs: {
       description: {
         story:
-          'Four collapsed panels at a phone\'s width (343px), each with a "this browser" badge, in a host that lays its title bars out as a column, so a title\'s box is as wide as what it holds - as some apps\' pages do on a phone. Each title and its badge settle: the badge goes under the title, the title keeps that line at its own size, each header is only as tall as its title, badge and collapse button, and each panel draws a handful of times and stops. A title that shrank to fit beside its badge took its line, fitted there at full size, gave the line back, no longer fitted, and shrank again, forever: "Notifications", "Reviewers" and "Tokens" did, and under the play\'s `act` the page never came back. The width a title claims on a row\'s line was a height in the column, so each header was as tall as its name was wide.',
+          'Four collapsed panels at a phone\'s width (343px), each with a "this browser" badge, in a host that lays its title bars out as a grid whose first track is only as wide as what the title holds, as some apps\' pages do on a phone. Each title and its badge settle, the title whole at its own size; each header is only as tall as its title and badge; the collapse button sits on the right of the bar, beside the title; and each panel draws a handful of times and stops.',
       },
     },
   },
@@ -2711,10 +2711,11 @@ export const ATitleSettlesWhenItsBoxFollowsItsText: Story = {
     settlingCommits.clear();
   },
   render: () => (
-    <div className='column-title-bars' style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      {/* the host's own layout of a title bar, which Reqore does not draw itself */}
+    <div className='content-sized-title-bars' style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      {/* the host's own layout of a title bar, which Reqore does not draw itself: the title in a track as wide
+          as what it holds, the bar's actions on its right */}
       <style>
-        {'.column-title-bars .reqore-panel-title { flex-direction: column; align-items: flex-start; gap: 8px; }'}
+        {'.content-sized-title-bars .reqore-panel-title { display: grid; grid-template-columns: minmax(0, max-content) auto; justify-content: space-between; align-items: start; column-gap: 8px; }'}
       </style>
       {SETTLING_TITLES.map((title) => (
         <div key={title} data-settling={title} style={{ width: 343 }}>
@@ -2766,6 +2767,17 @@ export const ATitleSettlesWhenItsBoxFollowsItsText: Story = {
         Math.max(...held.map((box) => box.bottom)) - Math.min(...held.map((box) => box.top));
 
       expect(header.getBoundingClientRect().height).toBeLessThanOrEqual(heldHeight + 1);
+
+      // the collapse button is on the right of the bar, beside the title, not under it
+      const bar = header.parentElement as HTMLElement;
+      const actions = requiredElement(':scope > .reqore-panel-title-actions', `${title}'s actions`, bar);
+      const headerBox = header.getBoundingClientRect();
+      const actionsBox = actions.getBoundingClientRect();
+      expect(actionsBox.left, title).toBeGreaterThanOrEqual(headerBox.right - 0.5);
+      expect(actionsBox.top, title).toBeLessThan(headerBox.bottom);
+      expect(Math.abs(actionsBox.right - bar.getBoundingClientRect().right), title).toBeLessThanOrEqual(
+        parseFloat(getComputedStyle(bar).paddingRight) + 1
+      );
     }
   },
 };

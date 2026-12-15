@@ -1092,6 +1092,8 @@ export const SplitButtonKeepsItsWordsOnAPhone: Story = {
 
 export const TitleSizesFromTheTheme: Story = {
   parameters: {
+    // Not captured: a reviewer found nothing in its frame for a picture to check. The play is the guard.
+    qlip: { skip: true },
     docs: {
       description: {
         story:
