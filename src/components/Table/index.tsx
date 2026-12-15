@@ -5,7 +5,6 @@ import { TReqoreFilterRanking } from '../../helpers/search';
 import classNames from 'classnames';
 import { size as count, isArray } from 'lodash';
 import React, {
-  Fragment,
   useCallback,
   useEffect,
   useId,
@@ -27,10 +26,9 @@ import {
   useReqoreTheme,
 } from '../..';
 import { TReqorePaginationType, getPagingObjectFromType } from '../../constants/paging';
+import { ReqoreSearchEmpty } from '../Message/searchEmpty';
 import {
   NO_ITEMS_MESSAGE,
-  SEARCH_EMPTY_FOR,
-  SEARCH_EMPTY_HINT,
   SEARCH_EMPTY_MESSAGE,
 } from '../../constants/emptyState';
 import {
@@ -1563,6 +1561,8 @@ const ReqoreTable = ({
     }
     onColumnFiltersChange?.({});
   };
+  /** The way an emptied table's message clears its searches. */
+  const searchesClear = { label: clearFiltersLabel, onClick: clearSearches };
 
   /* A narrow table's search is a button until it is used (see `searchFoldsBelowWidth`). Open, the field
      takes the toolbar's whole line; empty, Escape or leaving it closes it and gives the button the focus
@@ -2135,46 +2135,34 @@ const ReqoreTable = ({
                       >
                         {namesSearches && emptyMessageProp === undefined ? null : emptyText}
                         {namesSearches ? (
-                          /* What emptied the table, after what it emptied: "Nothing to show for: “invoices”",
-                             then how to get the rows back, and the way to clear the searches under them: beside
-                             the words, a button a line taller than them sat on their line out of step with it.
-                             A host's own `emptyMessage` is said as it is, and the searches follow on a line of
-                             their own. */
-                          <ReqoreControlGroup vertical gapSize='small' className='reqore-table-empty-searches'>
-                            <span className='reqore-table-empty-for'>
-                              {emptyMessageProp === undefined ? `${SEARCH_EMPTY_FOR} ` : null}
-                              {[
-                                ...(query ? [<span key='query'>“{query}”</span>] : []),
-                                ...leaves
-                                  .filter((column) => filters[column.dataId] !== undefined)
-                                  .map((column) => (
-                                    <span key={column.dataId}>
+                          /* What emptied the table, in the sentence that says it, and the way to clear the searches
+                             under it (`ReqoreSearchEmpty`, as a collection says it). A host's own `emptyMessage` is
+                             said as it is, and the searches follow it. */
+                          <ReqoreSearchEmpty
+                            classPrefix='reqore-table'
+                            size={size}
+                            hostSaysItself={emptyMessageProp !== undefined}
+                            searches={[
+                              ...(query ? [{ key: 'query', says: `“${query}”` }] : []),
+                              ...leaves
+                                .filter((column) => filters[column.dataId] !== undefined)
+                                .map((column) => ({
+                                  key: column.dataId,
+                                  says: (
+                                    <>
                                       {column.header?.label ?? column.header?.children} “{filters[column.dataId]}”
-                                    </span>
-                                  )),
-                              ].map((search, index) => (
-                                <Fragment key={search.key}>
-                                  {index ? ', ' : null}
-                                  {search}
-                                </Fragment>
-                              ))}
-                            </span>
-                            {emptyMessageProp === undefined ? (
-                              <span className='reqore-table-empty-hint'>{SEARCH_EMPTY_HINT}</span>
-                            ) : null}
-                            {!normalizedFilters.length || columnFilters === undefined || onColumnFiltersChange ? (
-                              <ReqoreButton
-                                size={size}
-                                minimal
-                                fixed
-                                icon='CloseLine'
-                                className='reqore-table-empty-clear'
-                                onClick={clearSearches}
-                              >
-                                {clearFiltersLabel}
-                              </ReqoreButton>
-                            ) : null}
-                          </ReqoreControlGroup>
+                                    </>
+                                  ),
+                                })),
+                            ]}
+                            clear={
+                              !normalizedFilters.length ||
+                              columnFilters === undefined ||
+                              onColumnFiltersChange
+                                ? searchesClear
+                                : undefined
+                            }
+                          />
                         ) : null}
                       </ReqoreMessage>
                     )

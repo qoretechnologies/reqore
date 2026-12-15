@@ -11,6 +11,7 @@ import { waitFor } from '@testing-library/react';
 import { noop } from 'lodash';
 import { sleep } from '../../helpers/utils';
 import { StoryMeta } from '../utils';
+import { expectSearchEmptyOnOneLine } from '../utils/searchEmpty';
 import { argManager, IntentArg, SizeArg } from '../utils/args';
 import { ReqoreModal } from '../../components/Modal';
 import { expectControlsInside } from '../utils/controlsInside';
@@ -155,7 +156,7 @@ export const SearchKeepsEveryTypedCharacter: Story = {
     docs: {
       description: {
         story:
-          'Renders a filterable collection of a hundred items whose search box is focused when it opens. Typing "cat" filters the items on every key and the box keeps every character; "XY" typed after its first letter reads "cXYat", the caret staying where it was put.',
+          'Renders a filterable collection of a hundred items whose search box is focused when it opens. Typing "cat" filters the items on every key and the box keeps every character; "XY" typed after its first letter reads "cXYat", the caret staying where it was put, and the emptied list says what it has nothing for and how to get its items back on one line.',
       },
     },
   },
@@ -184,6 +185,13 @@ export const SearchKeepsEveryTypedCharacter: Story = {
     search.setSelectionRange(1, 1);
     await userEvent.type(search, 'XY', { skipClick: true });
     await waitFor(() => expect(search.value).toBe('cXYat'));
+    // nothing holds "cXYat": the list says so on one line
+    await waitFor(() =>
+      expect(canvasElement.querySelector('.reqore-collection-empty-for')?.textContent).toBe(
+        'Nothing to show for: “cXYat”'
+      )
+    );
+    await expectSearchEmptyOnOneLine(canvasElement, 'reqore-collection');
   },
 };
 
@@ -1409,7 +1417,7 @@ export const ASearchThatHidesEveryItemSaysSo: Story = {
     docs: {
       description: {
         story:
-          'A searchable collection of items in a 1440px and a 390px box, searched for "zzz", which none of them holds: it names the search that hid them in its sentence, "Nothing to show for: “zzz”", and says "Try another search, or fewer filters." under it. Cleared, the items are back; the picture is taken searched.',
+          'A searchable collection of items in a 1440px and a 390px box, searched for "zzz", which none of them holds: it names the search that hid them in its sentence, "Nothing to show for: “zzz”", and says "Try another search, or fewer filters." after it on the same line, wrapping only where the narrow box runs out of room. Cleared, the items are back; the picture is taken searched.',
       },
     },
   },
@@ -1445,6 +1453,7 @@ export const ASearchThatHidesEveryItemSaysSo: Story = {
         'Try another search, or fewer filters.'
       );
       expect(box.querySelector('.reqore-collection-empty-searched')).toBeTruthy();
+      await expectSearchEmptyOnOneLine(box, 'reqore-collection');
       // cleared, the items are back; searched again, so the picture is what the story is about
       await userEvent.clear(search);
       await waitFor(() => expect(box.querySelector('.reqore-collection-empty')).toBeNull());

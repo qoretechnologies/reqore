@@ -4,6 +4,7 @@ import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test';
 import type { IReqoreTableProps } from '../../components/Table';
 import { ReqoreButton, ReqoreControlGroup, ReqoreTable } from '../../index';
 import { StoryMeta } from '../utils';
+import { expectSearchEmptyOnOneLine } from '../utils/searchEmpty';
 
 type Story = StoryObj<typeof ReqoreTable>;
 const meta: StoryMeta<typeof ReqoreTable> = {
@@ -33,20 +34,15 @@ const Controlled = (args: IReqoreTableProps) => {
   );
 };
 
-/** The searches the empty table names are on a line of their own, and the button that clears them is under them. */
+/** The empty table's sentence names its searches on one line, and the button that clears them is under it. */
 const expectClearUnderTheSearches = async (canvasElement: HTMLElement) => {
-  const clear = await within(canvasElement).findByRole('button', { name: 'Clear filters' });
-  const searches = canvasElement.querySelector<HTMLElement>('.reqore-table-empty-searches > :first-child')!;
-  await waitFor(() =>
-    expect(clear.getBoundingClientRect().top).toBeGreaterThanOrEqual(searches.getBoundingClientRect().bottom - 0.5)
-  );
-  // as wide as what it says, not the message's width
-  expect(clear.getBoundingClientRect().width).toBeLessThan(searches.parentElement!.getBoundingClientRect().width / 2);
+  await within(canvasElement).findByRole('button', { name: 'Clear filters' });
+  await expectSearchEmptyOnOneLine(canvasElement, 'reqore-table', { clear: true });
 };
 
 export const ColumnFilters: Story = {
   parameters: { docs: { description: { story:
-    'The caller selects a category. Changing it replaces the previous column search, and the table immediately shows the matching row. Searching both columns for words no row has, the empty table names both searches on one line and offers Clear filters under them.' } } },
+    'The caller selects a category. Changing it replaces the previous column search, and the table immediately shows the matching row. Searching both columns for words no row has, the empty table names both searches and says how to get the rows back on one line, and offers Clear filters on a line of its own under them, a size smaller than the table.' } } },
   render: (args) => <Controlled {...args} />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -77,7 +73,7 @@ const changed = fn();
 export const OnColumnFiltersChange: Story = {
   args: { columnFilters: { category: 'Flower' }, onColumnFiltersChange: changed },
   parameters: { docs: { description: { story:
-    'Clearing the column searches reports the proposed empty selection. The table keeps the caller’s selection until the caller supplies the new filters: it still names Category “Flower”, with Clear filters under it.' } } },
+    'Clearing the column searches reports the proposed empty selection. The table keeps the caller’s selection until the caller supplies the new filters: it still names Category “Flower”, with how to get the rows back on the same line and Clear filters on a line of its own under them, a size smaller than the table.' } } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByRole('button', { name: 'Clear filters' }));

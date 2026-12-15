@@ -8,8 +8,6 @@ import { ReqoreErrorBoundary, ReqoreP, useReqoreProperty } from '../..';
 import { TReqorePaginationType } from '../../constants/paging';
 import {
   NO_ITEMS_MESSAGE,
-  SEARCH_EMPTY_FOR,
-  SEARCH_EMPTY_HINT,
   SEARCH_EMPTY_MESSAGE,
 } from '../../constants/emptyState';
 import { PADDING_FROM_SIZE } from '../../constants/sizes';
@@ -25,6 +23,7 @@ import { IReqoreColumnsProps, StyledColumns } from '../Columns';
 import ReqoreControlGroup from '../ControlGroup';
 import ReqoreInput, { IReqoreInputProps } from '../Input';
 import ReqoreMessage from '../Message';
+import { ReqoreSearchEmpty } from '../Message/searchEmpty';
 import {
   IReqorePanelAction,
   IReqorePanelProps,
@@ -554,22 +553,14 @@ export const ReqoreCollection = memo(
                 >
                   {searchedFor && emptyMessageProp === undefined ? null : emptyText}
                   {searchedFor ? (
-                    /* What emptied the list, after what it emptied, and how to get the items back:
-                       "Nothing to show for: “invoices”". A host's own `emptyMessage` is said as it is,
-                       and the search follows on a line of its own. */
-                    <ReqoreControlGroup
-                      vertical
-                      gapSize='small'
-                      className='reqore-collection-empty-searches'
-                    >
-                      <span className='reqore-collection-empty-for'>
-                        {emptyMessageProp === undefined ? `${SEARCH_EMPTY_FOR} ` : null}
-                        <span>“{searchedFor}”</span>
-                      </span>
-                      {emptyMessageProp === undefined ? (
-                        <span className='reqore-collection-empty-hint'>{SEARCH_EMPTY_HINT}</span>
-                      ) : null}
-                    </ReqoreControlGroup>
+                    /* What emptied the list, in the sentence that says it (`ReqoreSearchEmpty`, as a table
+                       says it). A host's own `emptyMessage` is said as it is, and the search follows it. */
+                    <ReqoreSearchEmpty
+                      classPrefix='reqore-collection'
+                      size={rest.size}
+                      hostSaysItself={emptyMessageProp !== undefined}
+                      searches={[{ key: 'query', says: `“${searchedFor}”` }]}
+                    />
                   ) : null}
                 </ReqoreMessage>
               )

@@ -55,6 +55,7 @@ import {
 } from '../utils/stickyStacking';
 import { buttonSays } from '../utils/buttonSays';
 import { requiredElement } from '../utils/required';
+import { expectSearchEmptyOnOneLine } from '../utils/searchEmpty';
 import { withMouse } from '../utils/mouse';
 import { PHONE_STORY, withTouchScreen } from '../utils/touchScreen';
 import { withViewport } from '../utils/viewport';
@@ -1359,7 +1360,7 @@ export const NoDataMessage: Story = {
     docs: {
       description: {
         story:
-          'A table searched for "asjkghakshgjkashg", which no row holds: it names the search that hid every row in its sentence, "Nothing to show for: “asjkghakshgjkashg”", says "Try another search, or fewer filters." under it and offers Clear filters.',
+          'A table searched for "asjkghakshgjkashg", which no row holds: it names the search that hid every row in its sentence, "Nothing to show for: “asjkghakshgjkashg”", says "Try another search, or fewer filters." after it on the same line, and offers Clear filters on a line of its own under them, a size smaller than the table.',
       },
     },
   },
@@ -1367,7 +1368,7 @@ export const NoDataMessage: Story = {
     filterable: true,
     filter: 'asjkghakshgjkashg',
   },
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, args }) => {
     const empty = () => canvasElement.querySelector<HTMLElement>('.reqore-table-empty');
     // the search that emptied it, after what it has nothing for, then how to get the rows back
     await waitFor(() =>
@@ -1381,6 +1382,8 @@ export const NoDataMessage: Story = {
     expect(canvasElement.querySelector('.reqore-table-empty-searched')).toBeTruthy();
     // and the way back
     expect(within(empty()!).getByRole('button', { name: /Clear filters/ })).toBeTruthy();
+    // the sentence on one line, the way back on its own under it
+    await expectSearchEmptyOnOneLine(empty()!, 'reqore-table', { clear: true, size: args.size });
   },
 };
 

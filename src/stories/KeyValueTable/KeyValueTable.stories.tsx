@@ -8,6 +8,7 @@ import { TReqorePaginationType } from '../../constants/paging';
 import { sleep } from '../../helpers/utils';
 import { Exportable as ExportableTable } from '../Table/Table.stories';
 import { StoryMeta } from '../utils';
+import { expectSearchEmptyOnOneLine } from '../utils/searchEmpty';
 import { CustomIntentArg, FlatArg, IntentArg, SizeArg, argManager } from '../utils/args';
 
 const { createArg } = argManager<IReqoreKeyValueTableProps>();
@@ -342,7 +343,7 @@ export const NoDataMessage: Story = {
     docs: {
       description: {
         story:
-          'A key-value table searched for "asjkghakshgjkashg", which no row holds: it names the search that hid every row in its sentence, "Nothing to show for: “asjkghakshgjkashg”", says "Try another search, or fewer filters." under it and offers Clear filters.',
+          'A key-value table searched for "asjkghakshgjkashg", which no row holds: it names the search that hid every row in its sentence, "Nothing to show for: “asjkghakshgjkashg”", says "Try another search, or fewer filters." after it on the same line, and offers Clear filters on a line of its own under them, a size smaller than the table.',
       },
     },
   },
@@ -350,7 +351,7 @@ export const NoDataMessage: Story = {
     filterable: true,
     filter: 'asjkghakshgjkashg',
   },
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, args }) => {
     const empty = () => canvasElement.querySelector<HTMLElement>('.reqore-table-empty');
     await waitFor(() =>
       expect(empty()?.querySelector('.reqore-table-empty-for')?.textContent).toBe(
@@ -361,6 +362,8 @@ export const NoDataMessage: Story = {
       'Try another search, or fewer filters.'
     );
     expect(within(empty()!).getByRole('button', { name: /Clear filters/ })).toBeTruthy();
+    // the sentence on one line, the way back on its own under it
+    await expectSearchEmptyOnOneLine(empty()!, 'reqore-table', { clear: true, size: args.size });
   },
 };
 

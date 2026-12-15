@@ -145,3 +145,34 @@ describe('a list a filter of the page emptied (`filtered`)', () => {
     expect(document.querySelector('.reqore-table-empty-searched')).toBeTruthy();
   });
 });
+
+// "Nothing to show for: “zzz”" and how to get the items back are one sentence, on one line where it fits; the
+// way to clear the searches is on a line of its own under it (`ReqoreSearchEmpty`, the same in both lists).
+describe('the sentence an emptied list says', () => {
+  test.each(['table', 'collection'] as const)('is one sentence in a %s', (list) => {
+    renderInProvider(
+      list === 'table' ? (
+        <ReqoreTable columns={COLUMNS} data={ROWS} filterable filter='zzz' />
+      ) : (
+        <ReqoreCollection items={ITEMS} filterable defaultQuery='zzz' />
+      )
+    );
+
+    const says = document.querySelector(`.reqore-${list}-empty-says`);
+
+    expect(says?.textContent).toBe(`${SEARCH_EMPTY_FOR} “zzz”. ${SEARCH_EMPTY_HINT}`);
+    expect(says?.querySelector(`.reqore-${list}-empty-for`)).toBeTruthy();
+    expect(says?.querySelector(`.reqore-${list}-empty-hint`)).toBeTruthy();
+  });
+
+  test('is followed, in a table, by the way to clear its searches, apart from it', () => {
+    renderInProvider(<ReqoreTable columns={COLUMNS} data={ROWS} filterable filter='zzz' />);
+
+    const says = document.querySelector('.reqore-table-empty-says');
+    const clear = document.querySelector('.reqore-table-empty-clear');
+
+    expect(clear).toBeTruthy();
+    expect(says?.contains(clear)).toBe(false);
+    expect(says?.nextElementSibling).toBe(clear);
+  });
+});
