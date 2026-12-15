@@ -207,6 +207,16 @@ export const StyledReqoreControlGroup = styled(StyledEffect).withConfig({
  * with their own defaults, where an absent key and an undefined one are the
  * same thing.
  */
+/**
+ * The hairline between two flat children joined in a stack. A flat child has no border, so two of them side by side
+ * meet with nothing between them and read as one wide button with two labels. The line is drawn inside the child
+ * (an inset shadow), so it takes no room, in the child's own text colour made faint: it shows on a dark fill and on
+ * a light one alike, and follows a custom theme without the group reading it.
+ */
+const STACK_SEAM_COLOR = 'color-mix(in srgb, currentColor 18%, transparent)';
+const STACK_SEAM_ACROSS = `inset 1px 0 0 0 ${STACK_SEAM_COLOR}`;
+const STACK_SEAM_DOWN = `inset 0 1px 0 0 ${STACK_SEAM_COLOR}`;
+
 /** A group folded to its "⋯" alone keeps that button's width: one object, for the memoised group. */
 const FOLDED_AWAY_STYLE: React.CSSProperties = { minWidth: 'max-content' };
 
@@ -624,10 +634,25 @@ const ReqoreControlGroup = memo(
                 : {}
             : {};
 
+          // The seam: on every flat child but the first, on its leading edge (left in a row, top in a column).
+          // Not in a group that wraps (its rows have no single leading edge), not on a minimal child (it has no
+          // fill to join), not on a child with an intent (an intent drawn as an outline is a shadow of its own),
+          // and never over a shadow the child is given.
+          const seam =
+            childIsFlat &&
+            !wrap &&
+            !isFirstChild &&
+            !(props?.minimal ?? minimal) &&
+            !(props?.intent || intent) &&
+            props?.style?.boxShadow === undefined
+              ? { boxShadow: isVertical ? STACK_SEAM_DOWN : STACK_SEAM_ACROSS }
+              : {};
+
           newProps = {
             ...newProps,
             style: {
               ...collapseMargin,
+              ...seam,
               // Squared corners are injected as an explicit `0` (not `undefined`)
               // so the inline style wins over a child's own border-radius — most
               // importantly `pill`, whose large styled-components radius otherwise
