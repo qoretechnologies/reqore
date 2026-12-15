@@ -446,3 +446,23 @@ const StyledButton = styled.button<IReqoreButtonStyle>`
   rows. How to apply: `ReqoreTable`'s `selectionStyle` defaults to `'checkbox'`; `'circle'` stays for a host that
   asks for it. Change the default, never a story's props, when the look is wrong in every table. Gate:
   `__tests__/table.test.tsx` (a row is selected with a square box).
+- **2026-12-15 — A list a search emptied says it in one sentence on one line: "Nothing to show for: “invoices”. Try
+  another search, or fewer filters.", wrapping only where the line runs out; Clear filters goes on a line of its own
+  under it, a size smaller than the list's controls, a small gap away.** Why: a reviewer found the sentence and its hint
+  on two lines a waste of space; only the button belongs on its own line. How to apply: a table, a key-value table and
+  a collection draw it with one piece, `ReqoreSearchEmpty` (`src/components/Message/searchEmpty.tsx`); a new searchable
+  list uses it too. Gate: `expectSearchEmptyOnOneLine` (`src/stories/utils/searchEmpty.ts`) in every story that empties
+  a list, and `__tests__/emptyListMessage.test.tsx`.
+- **2026-12-15 — A minimal tag takes its colours from the surface it sits on, never from its theme: its words are the
+  words around it (`currentColor`), its wash a darkened copy of them.** Why: a badge on a white button took a dark
+  theme's white wash and white words and was invisible, and a coloured minimal tag drew a light tint on light surfaces
+  too. A tag's theme is the app's, what it sits on is whatever the host put it on. How to apply: colour a minimal or
+  inline element from `currentColor` (`uncolouredMinimalWash`, `minimalWordsColour` in `src/components/Tag`), and make
+  every container that sets `color` set the words it draws there, never its surface colour. Gate: `Form/Tag · Minimal
+  Tags Read On Every Surface` and `… Light` (`expectMinimalTagsReadOnTheirSurface`: 4.5:1 for each tag's words on its
+  chip, its chip apart from its surface) and `__tests__/uncolouredMinimalTagShows.test.tsx`.
+- **2026-12-15 — A control group joins its flat children with no line unless it asks for `seams`; a seam it asks for is
+  a shade darker than the fill.** Why: a reviewer wanted the hairline at a stack's joins to be the host's choice, off by
+  default (a destructive entry and its action read as one control), and darker when drawn. How to apply: pass `seams`
+  where two joined flat buttons must read as two; never draw a line between a stack's children by hand. Gate:
+  `__tests__/controlGroup-stack.test.tsx` and `Form/Control Group · Stacked Flat Buttons Show The Seam`.
