@@ -1068,29 +1068,34 @@ export const StackedFlatButtonsShowTheSeam: Story = {
     docs: {
       description: {
         story:
-          'Renders flat buttons joined in a stack, in a row, in a column and on a light fill. A faint hairline in the ' +
-          "button's own text colour marks each seam, so two joined buttons read as two; the first button has none, and " +
-          'a stack of bordered buttons keeps its shared border.',
+          'Renders flat buttons joined in a stack that asks for its seams (`seams`), in a row, in a column and on a ' +
+          'light fill: a hairline a shade darker than the fill marks each seam, so two joined buttons read as two, and ' +
+          'the first button has none. A stack that does not ask (the default) joins its buttons with no line, and a ' +
+          'stack of bordered buttons keeps its shared border.',
       },
     },
   },
   render: () => (
     <ReqoreControlGroup vertical gapSize='big'>
-      <ReqoreControlGroup stack flat className='seam-row'>
+      <ReqoreControlGroup stack flat seams className='seam-row'>
         <ReqoreButton icon='EditLine'>Edit connection</ReqoreButton>
         <ReqoreButton icon='AddLine'>New connection</ReqoreButton>
         <ReqoreButton icon='DeleteBinLine'>Remove</ReqoreButton>
       </ReqoreControlGroup>
-      <ReqoreControlGroup stack flat vertical className='seam-column'>
+      <ReqoreControlGroup stack flat seams vertical className='seam-column'>
         <ReqoreButton icon='EditLine'>Edit connection</ReqoreButton>
         <ReqoreButton icon='AddLine'>New connection</ReqoreButton>
       </ReqoreControlGroup>
-      <ReqoreControlGroup stack flat className='seam-light' customTheme={{ main: '#ffffff' }}>
+      <ReqoreControlGroup stack flat seams className='seam-light' customTheme={{ main: '#ffffff' }}>
         <ReqoreButton>Day</ReqoreButton>
         <ReqoreButton>Week</ReqoreButton>
         <ReqoreButton>Month</ReqoreButton>
       </ReqoreControlGroup>
-      <ReqoreControlGroup stack className='seam-bordered'>
+      <ReqoreControlGroup stack flat className='seam-default'>
+        <ReqoreButton icon='EditLine'>Edit connection</ReqoreButton>
+        <ReqoreButton icon='AddLine'>New connection</ReqoreButton>
+      </ReqoreControlGroup>
+      <ReqoreControlGroup stack seams className='seam-bordered'>
         <ReqoreButton flat={false}>First</ReqoreButton>
         <ReqoreButton flat={false}>Second</ReqoreButton>
       </ReqoreControlGroup>
@@ -1112,5 +1117,9 @@ export const StackedFlatButtonsShowTheSeam: Story = {
     await expect(seamOf(bottom)).toMatch(/ 0px 1px 0px 0px inset$/);
     // bordered buttons share their border and get no line of their own
     for (const button of buttonsOf('seam-bordered')) await expect(seamOf(button)).toBe('none');
+    // a stack that does not ask for seams joins its buttons with no line
+    for (const button of buttonsOf('seam-default')) await expect(seamOf(button)).toBe('none');
+    // the line is a shade darker than the fill: a wash of black, never a light line on a dark button
+    await expect(seamOf(buttonsOf('seam-row')[1])).toMatch(/^rgba\(0, 0, 0, 0\.3\) /);
   },
 };

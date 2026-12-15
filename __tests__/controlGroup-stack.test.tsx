@@ -48,3 +48,39 @@ test('stacked ControlGroup squares the inner corners of pill children', () => {
   expect(last.style.borderTopRightRadius).not.toBe('0px');
   expect(last.style.borderTopRightRadius).not.toBe('');
 });
+
+// A stack draws a hairline between its flat children only when it asks for it (`seams`): joined without one,
+// they read as one control, as a segmented pick or an entry with its own action does.
+test('a stack draws seams between its flat children only when it asks for them', () => {
+  const stack = (props: { seams?: boolean }) => (
+    <ReqoreUIProvider>
+      <ReqoreLayoutContent>
+        <ReqoreContent>
+          <ReqoreControlGroup stack flat {...props}>
+            <ReqoreButton>First</ReqoreButton>
+            <ReqoreButton>Second</ReqoreButton>
+            <ReqoreControlGroup>
+              <ReqoreButton>Nested</ReqoreButton>
+              <ReqoreButton>Nested second</ReqoreButton>
+            </ReqoreControlGroup>
+          </ReqoreControlGroup>
+        </ReqoreContent>
+      </ReqoreLayoutContent>
+    </ReqoreUIProvider>
+  );
+  const shadowsOf = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll<HTMLElement>('.reqore-button')).map(
+      (button) => button.style.boxShadow
+    );
+
+  // by default no flat child has a line
+  expect(shadowsOf(render(stack({})).container)).toEqual(['', '', '', '']);
+  // asked for, every flat child but the first of each group has one, a shade darker than its fill,
+  // and a nested group follows its parent's
+  expect(shadowsOf(render(stack({ seams: true })).container)).toEqual([
+    '',
+    'inset 1px 0 0 0 rgba(0, 0, 0, 0.3)',
+    '',
+    'inset 1px 0 0 0 rgba(0, 0, 0, 0.3)',
+  ]);
+});

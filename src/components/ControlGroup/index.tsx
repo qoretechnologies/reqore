@@ -41,6 +41,12 @@ export interface IReqoreControlGroupComponentProps
     IWithReqoreCustomTheme,
     IWithReqoreEffect {
   stack?: boolean;
+  /**
+   * Draw a hairline at each seam of a stack's flat children (`stack`): a flat child has no border, so two of them
+   * side by side meet with nothing between them. Off by default: the joined children then read as one control,
+   * as a segmented pick or an entry with its own action does. A nested group follows its parent's.
+   */
+  seams?: boolean;
   fixed?: boolean;
   rounded?: boolean;
   responsive?: boolean;
@@ -208,12 +214,13 @@ export const StyledReqoreControlGroup = styled(StyledEffect).withConfig({
  * same thing.
  */
 /**
- * The hairline between two flat children joined in a stack. A flat child has no border, so two of them side by side
- * meet with nothing between them and read as one wide button with two labels. The line is drawn inside the child
- * (an inset shadow), so it takes no room, in the child's own text colour made faint: it shows on a dark fill and on
- * a light one alike, and follows a custom theme without the group reading it.
+ * The hairline between two flat children joined in a stack (`seams`). A flat child has no border, so two of them
+ * side by side meet with nothing between them and read as one wide button with two labels. The line is drawn
+ * inside the child (an inset shadow), so it takes no room, and it is a shade darker than the child's own fill: a
+ * wash of black, which darkens a dark fill and a light one alike and follows a custom theme without the group
+ * reading it.
  */
-const STACK_SEAM_COLOR = 'color-mix(in srgb, currentColor 18%, transparent)';
+const STACK_SEAM_COLOR = 'rgba(0, 0, 0, 0.3)';
 const STACK_SEAM_ACROSS = `inset 1px 0 0 0 ${STACK_SEAM_COLOR}`;
 const STACK_SEAM_DOWN = `inset 0 1px 0 0 ${STACK_SEAM_COLOR}`;
 
@@ -244,6 +251,7 @@ const ReqoreControlGroup = memo(
     rounded = true,
     wrap,
     stack,
+    seams = false,
     isInsideStackGroup,
     isInsideVerticalGroup,
     isMasterGroupRounded,
@@ -634,11 +642,13 @@ const ReqoreControlGroup = memo(
                 : {}
             : {};
 
-          // The seam: on every flat child but the first, on its leading edge (left in a row, top in a column).
+          // The seam, where the group asks for it (`seams`): on every flat child but the first, on its leading
+          // edge (left in a row, top in a column).
           // Not in a group that wraps (its rows have no single leading edge), not on a minimal child (it has no
           // fill to join), not on a child with an intent (an intent drawn as an outline is a shadow of its own),
           // and never over a shadow the child is given.
           const seam =
+            seams &&
             childIsFlat &&
             !wrap &&
             !isFirstChild &&
@@ -672,6 +682,10 @@ const ReqoreControlGroup = memo(
                   isMasterGroupRounded: isChild ? isMasterGroupRounded : rounded,
                   isInsideStackGroup: isStack,
                   isInsideVerticalGroup: isVertical,
+                  // a nested group follows its parent's seams; nothing else is handed them
+                  ...(childType === ReqoreControlGroup && seams && props?.seams === undefined
+                    ? { seams }
+                    : {}),
                   isFirst: isChild ? getIsFirst(index) : undefined,
                   isLast: isChild ? getIsLast(index) : undefined,
                   isLastInFirstGroup: getIsLastInFirstGroup(index),
@@ -707,6 +721,7 @@ const ReqoreControlGroup = memo(
         customTheme,
         isMasterGroupRounded,
         wrap,
+        seams,
       ]
     );
 
