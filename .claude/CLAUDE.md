@@ -414,3 +414,30 @@ const StyledButton = styled.button<IReqoreButtonStyle>`
 - **Docusaurus:** `yarn docs:dev` for user guides + API docs.
 - **TypeDoc:** `yarn docs:api` generates API reference from JSDoc comments.
 - **Inline:** JSDoc comments on public props/methods for editor tooltips.
+
+## Learned rules
+
+- **2026-12-15 — A list a search emptied names the search in its sentence, after what it has nothing for:
+  "Nothing to show for: “invoices”", then "Try another search, or fewer filters."** Why: a reviewer read the
+  search on a line of its own, under a sentence that never mentioned it, as noise. How to apply: the words live in
+  `src/constants/emptyState.ts` (`SEARCH_EMPTY_FOR`, `SEARCH_EMPTY_HINT`); `ReqoreTable` and `ReqoreCollection`
+  both draw them, and a new searchable list draws them too. Gate: `__tests__/emptyListMessage.test.tsx`.
+- **2026-12-15 — No table column is narrower than the buttons it draws.** Why: a set width was honoured below its
+  header's button and its row actions, and the buttons ran past the column and out of the table. How to apply: a
+  set width is the width for words (they end in an ellipsis), never for buttons, which cannot be cut:
+  `floorColumnsAtTheirButtons` floors every column at one button of the table's size and a column of row actions
+  at its widest row's buttons. Gate: `__tests__/tableHeaderFloor.test.ts`, the table meta's set-width check and
+  `Collections/Table · Compact Centered Runtime Columns`.
+- **2026-12-15 — A control drawn disabled is a disabled control, out of the tab order; an enabled one is never
+  drawn dim.** Why: a disabled row's actions were dimmed with the row and out of the pointer's reach, but still a Tab
+  away, and Enter ran them. How to apply: when a container is disabled, pass `disabled` to the buttons it draws
+  (or make it `inert`, as `ReqoreAccordion` and `ReqoreCardStack` do), and do not dim them a second time. Gate:
+  `Collections/Table · Row Actions Menu From The Keyboard`.
+- **2026-12-15 — A matrix story draws every variant its description names.** Why: `Collections/Table · Sizes` said
+  "every size, side by side" and drew one small table. How to apply: when a description names a scale (sizes,
+  intents, looks), render one instance per step and assert that each step differs from the last.
+- **2026-12-15 — What a card holds keeps room from its corner's curve across and down, in proportion to the
+  corner.** Why: a fixed one-step gap (3px at a micro padding) put a card's words against its 26px curve. How to
+  apply: `clearCorner`'s `setDown` keeps the content inside the curve by `CORNER_CLEARANCE_SHARE` (a quarter) of
+  the corner, or the step where that is more. Gate: `src/stories/utils/cornerClearance.ts`
+  (`Theme/Corner clearance`).
