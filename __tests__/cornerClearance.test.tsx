@@ -58,11 +58,14 @@ describe('clearCorner', () => {
     expect(clearCorner(6, 0)).toBe(6);
   });
 
-  test('a label set down from the edge keeps its step inside the curve, not the whole radius', () => {
+  test('a label set down from the edge keeps a quarter of its corner inside the curve, not the whole radius', () => {
     // a feature card padded 24px under a massive corner: the curve no longer reaches 24px down
     expect(clearCorner(24, 36, 1, { top: 24, gap: 8 })).toBe(24);
-    // a statistic padded 9px down and 15px in: 17px keeps its 3px step inside the 35px curve
-    expect(clearCorner(15, 36, 1, { top: 9, gap: 3 })).toBe(17);
+    // a statistic padded 9px down and 15px in: 32px keeps a quarter of the 35px curve (8.75px)
+    // inside it, where its 3px step put its words against the curve at 17px
+    expect(clearCorner(15, 36, 1, { top: 9, gap: 3 })).toBe(32);
+    // a small corner keeps the step, where that is more than a quarter of it (6px against 3.25px)
+    expect(clearCorner(6, 14, 1, { top: 8, gap: 6 })).toBe(9);
     // a top within its step of the edge (a panel's title) still clears the whole radius
     expect(clearCorner(6, 14, 1, { top: 6, gap: 6 })).toBe(13);
     // a top below the curve needs only its padding
@@ -196,9 +199,10 @@ describe("a container's label clears its corner", () => {
     expect(getComputedStyle(padded).paddingLeft).toBe('9px');
     expect(getComputedStyle(padded).paddingRight).toBe('9px');
     expect(getComputedStyle(vertical).paddingLeft).toBe('0px');
-    // 7.5px down in a 35px corner, the curve still reaches: 19px keeps the 3px step inside it
-    expect(getComputedStyle(massive).paddingLeft).toBe('19px');
-    expect(getComputedStyle(massive).paddingRight).toBe('19px');
+    // 7.5px down in a 35px corner, a quarter of the corner inside the curve is past its end: the
+    // whole radius
+    expect(getComputedStyle(massive).paddingLeft).toBe('35px');
+    expect(getComputedStyle(massive).paddingRight).toBe('35px');
   });
 
   test("a statistic's padded sides clear a radiusSize far above its padding", () => {
@@ -217,8 +221,8 @@ describe("a container's label clears its corner", () => {
     );
 
     // The massive corner is 36px, less the 1px border; the micro padding (3 × 5) was 15px. Set
-    // 9px down, the label keeps its 3px step inside the curve at 17px, not the whole 35px.
-    expect(style('.reqore-statistic').paddingLeft).toBe('17px');
+    // 9px down, the label keeps a quarter of the corner inside the curve at 32px.
+    expect(style('.reqore-statistic').paddingLeft).toBe('32px');
   });
 
   test('a card keeps its own padding, and its width, under a corner far above it', () => {

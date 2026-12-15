@@ -3,7 +3,8 @@
 /*
  * What a rounded container draws at its top-left corner starts clear of the corner: at least the
  * corner's radius in from the container's outer edge, or, where the container's top padding sets
- * it well below the edge (a card's), at least a step inside the curve.
+ * it well below the edge (a card's), inside the curve by at least a step, or a quarter of the
+ * corner where that is more.
  *
  * Seen in a dashboard, where a panel's label sat too close to its rounded corner: a 14px
  * `theme.panel.radius` on a `small` panel put its title 7px in, under the curve, because a title
@@ -11,6 +12,7 @@
  */
 
 import { expect } from 'storybook/test';
+import { CORNER_CLEARANCE_SHARE } from '../../constants/sizes';
 
 /**
  * A rounded container, and where in it the label it draws at its corner lives. `setDown`: its top
@@ -38,8 +40,11 @@ const CONTAINERS = [
   },
 ] as const;
 
-/** The least a set-down label keeps inside its corner's curve: the smallest size's step. */
-const LEAST_STEP_INSIDE_THE_CURVE = 3;
+/**
+ * The least a set-down label keeps inside its corner's curve: the smallest size's step, or a share of the
+ * corner (`CORNER_CLEARANCE_SHARE`) where that is more, so it keeps room from a big curve across and down.
+ */
+const leastInsideTheCurve = (radius: number) => Math.max(3, radius * CORNER_CLEARANCE_SHARE);
 
 const TRANSPARENT = /^(transparent|rgba\(\d+,\s*\d+,\s*\d+,\s*0\))$/;
 
@@ -81,7 +86,7 @@ const topLeftOfContent = (labels: HTMLElement[]): { left: number; top: number } 
 /**
  * Every rounded container under `root` that draws a corner (a surface or an edge) starts what it
  * holds at its top-left at least its corner radius in from its outer edge; a set-down label (a
- * card's) at least a step inside the corner's curve, or past it. Returns how many were measured,
+ * card's) inside the corner's curve by at least a step or a quarter of the corner, or past it. Returns how many were measured,
  * so a story can say how many it expected — a selector that matches nothing would otherwise pass
  * by measuring nothing.
  */
@@ -119,14 +124,14 @@ export const expectLabelsClearTheirCorners = (root: ParentNode = document.body):
         continue;
       }
 
-      // past the corner's square it is clear; inside it, its top-left keeps a step inside the curve
+      // past the corner's square it is clear; inside it, its top-left keeps its clearance inside the curve
       const fromCentre =
         inset >= radius || down >= radius ? 0 : Math.hypot(radius - inset, radius - down);
       expect(
         fromCentre,
         `${container} "${name}" starts ${inset.toFixed(1)}px in and ${down.toFixed(1)}px down, ` +
           `${(radius - fromCentre).toFixed(1)}px inside its ${radius}px corner's curve`
-      ).toBeLessThanOrEqual(radius - LEAST_STEP_INSIDE_THE_CURVE + 0.5);
+      ).toBeLessThanOrEqual(radius - leastInsideTheCurve(radius) + 0.5);
     }
   }
 

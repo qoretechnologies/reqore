@@ -30,7 +30,7 @@ const meta = {
     docs: {
       description: {
         component:
-          'What a rounded container draws at its corner starts clear of it: a panel\'s title and an accordion\'s header start at least the corner\'s radius in from the container\'s edge (`clearCorner` in `constants/sizes`), whatever the size\'s own padding, and a callout\'s, a statistic\'s or a card\'s icon and text, which their top padding sets well below the edge, keep at least a step inside the corner\'s curve, so a big corner moves them in only as far as the curve reaches and the card keeps its own width — the theme\'s `panel.radius` or a `radiusSize` decides the corner, and the size decided the padding, so a 14px corner on a small panel used to put its title 7px in. A panel keeps one left edge: its padded content and its bottom actions move in with its title.',
+          'What a rounded container draws at its corner starts clear of it: a panel\'s title and an accordion\'s header start at least the corner\'s radius in from the container\'s edge (`clearCorner` in `constants/sizes`), whatever the size\'s own padding, and a callout\'s, a statistic\'s or a card\'s icon and text, which their top padding sets well below the edge, keep inside the corner\'s curve by a quarter of the corner (at least a step), so they keep room from it across and down, and a big corner moves them in only as far as the curve reaches and the card keeps its own width — the theme\'s `panel.radius` or a `radiusSize` decides the corner, and the size decided the padding, so a 14px corner on a small panel used to put its title 7px in. A panel keeps one left edge: its padded content and its bottom actions move in with its title.',
       },
     },
   },
@@ -138,7 +138,7 @@ export const OtherContainers: Story = {
     docs: {
       description: {
         story:
-          'Renders the other containers that draw at a corner, small, with the theme\'s 14px corner or a `radiusSize` well above their padding: callouts (micro and tiny, accent left and top), an accordion, a statistic, a feature card, a testimonial, and a stacked collection (its square rows clipped into one block that takes the theme\'s corner). The accordion starts its header at least its corner radius in from its edge; each callout, the statistic, the feature card and the testimonial keep their icon and text at least a step inside the curve of their corner; each stacked row\'s body starts where its title does.',
+          'Renders the other containers that draw at a corner, small, with the theme\'s 14px corner or a `radiusSize` well above their padding: callouts (micro and tiny, accent left and top), an accordion, a statistic, a feature card, a testimonial, and a stacked collection (its square rows clipped into one block that takes the theme\'s corner). The accordion starts its header at least its corner radius in from its edge; each callout, the statistic, the feature card and the testimonial keep their icon and text inside the curve of their corner by a quarter of the corner (at least a step), clear of it across and down; each stacked row\'s body starts where its title does.',
       },
     },
   },

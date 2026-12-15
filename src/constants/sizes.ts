@@ -375,6 +375,13 @@ export const resolvePanelRadius = (
   radiusSize ? resolveRadius(size, radiusSize) : (theme?.panel?.radius ?? RADIUS_FROM_SIZE[size]);
 
 /**
+ * How far inside a corner's curve, as a share of the corner's radius, a label set down below the
+ * edge keeps its top-left (`clearCorner`'s `setDown`): a quarter, so a bigger curve keeps more room
+ * around what it holds.
+ */
+export const CORNER_CLEARANCE_SHARE = 0.25;
+
+/**
  * The side padding that keeps a rounded container's label clear of its corner: the container's
  * own `padding`, or as much as it takes for the label to start `radius` px in from the outer edge
  * when that is more. `border` is the width of the edge the padding sits inside.
@@ -390,11 +397,13 @@ export const resolvePanelRadius = (
  *
  * `setDown` is for a label that starts well below the top edge, as a card's does under its top
  * padding (a feature card's, a testimonial's, a statistic's, a callout's: two and a half or three
- * times their step). Such a label's top-left corner is clear once it lies `gap` px inside the
- * curve, which takes less than the whole radius: a massive corner on a feature card padded 24px
- * made it 35px a side, and the card's box 22px wider than its padding asks. A label whose top is
- * within `gap` of the edge still clears the whole radius (a panel's title, whose top padding is its
- * step), and one that starts below the curve needs only its padding.
+ * times their step). Such a label's top-left corner is clear once it lies inside the curve by `gap`
+ * px, or by `CORNER_CLEARANCE_SHARE` of the corner where that is more, which takes less than the
+ * whole radius: a massive corner on a feature card padded 24px made it 35px a side, and the card's
+ * box 22px wider than its padding asks. The share keeps the label off a big curve across and down
+ * alike: a step of a micro padding (3px) put a card's words against its 26px corner. A label whose
+ * top is within that of the edge still clears the whole radius (a panel's title, whose top padding
+ * is its step), and one that starts below the curve needs only its padding.
  */
 export const clearCorner = (
   padding: number,
@@ -412,8 +421,8 @@ export const clearCorner = (
     return padding;
   }
 
-  // the curve's centre is `corner` in from both edges; the label's corner keeps `gap` inside it
-  const reach = corner - setDown.gap;
+  // the curve's centre is `corner` in from both edges; the label's corner keeps its clearance inside it
+  const reach = corner - Math.max(setDown.gap, corner * CORNER_CLEARANCE_SHARE);
   const rise = corner - setDown.top;
 
   if (rise >= reach) {
