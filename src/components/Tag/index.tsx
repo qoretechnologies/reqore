@@ -1,6 +1,6 @@
 import classNames from 'classnames';
 import _size from 'lodash/size';
-import { mix, rgba, saturate, tint } from 'polished';
+import { mix, parseToRgb, rgba, saturate, tint } from 'polished';
 import React, { forwardRef, HTMLAttributes, useCallback, useMemo } from 'react';
 import { css } from 'styled-components';
 import { ReqorePopover, useReqoreTheme } from '../..';
@@ -31,7 +31,6 @@ import {
   getReadableColor,
   getReadableColorFrom,
   isAchromatic,
-  shouldDarken,
 } from '../../helpers/colors';
 import styled, {
   listReqoreStyleProps,
@@ -368,15 +367,57 @@ export const REQORE_TAG_STYLE_PROPS = listReqoreStyleProps<
 // (`fill` is an SVG attribute, so a `span` would keep it).
 
 /**
- * The wash of a minimal tag with no colour, over whatever surface it sits on. On a light theme it is
- * the black wash it always was. On a dark theme a black wash over a near-black surface is the surface
- * itself (rgb(17, 17, 20) on rgb(20, 20, 23)), so the tag read as words floating on the page; there it
- * is a wash of white, the theme's text colour, as faint as the black one is on light.
+ * A minimal tag draws on the surface it sits on, so its colours come from that surface, not from its theme: a tag's
+ * theme is the app's or an ancestor's custom one, while what it sits on may be a white button, a light panel or a
+ * coloured one (a badge on a white button drew white words on a white wash). The words around a tag are drawn to read
+ * on that surface, so a minimal tag starts from them (`currentColor`): its words are those words, or those words
+ * pulled toward its colour, and its wash is a little of them.
  */
-export const uncolouredMinimalWash = (theme: IReqoreTheme, hovered?: boolean): string =>
-  shouldDarken(theme.main)
-    ? rgba(changeLightness('#000000', 0.05), hovered ? 0.4 : 0.3)
-    : rgba(getReadableColorFrom(theme.main), hovered ? 0.14 : 0.08);
+
+/**
+ * The wash of a minimal tag with no colour, or a grey one: a darkened copy of the words around it, laid thinly over
+ * the surface. Under light words (a dark or a coloured surface) it is a little lighter than a near-black surface and a
+ * little darker than a coloured one, so the words keep their contrast; under dark words (a light surface) it is a
+ * grey, darker than the surface. One mix serves every surface, with no theme to ask: on a dark theme it is within a
+ * level or two of the white wash at 8% it was, on a light one of the black wash at 30%.
+ *
+ * `[opacity, share of the words]` per strength: at rest, under the pointer (or a grey colour at rest, `muted`, which
+ * adds nothing a wash of the words does not, so it is a step stronger: a 20% wash of grey over white was the white),
+ * and a grey one under the pointer.
+ */
+const MINIMAL_WASH_STEPS = [
+  [30, 43],
+  [40, 49],
+  [50, 53],
+] as const;
+
+export const uncolouredMinimalWash = (hovered?: boolean, grey?: boolean): string => {
+  const [opacity, words] = MINIMAL_WASH_STEPS[Number(!!hovered) + Number(!!grey)];
+
+  return `color-mix(in srgb, color-mix(in srgb, currentColor ${words}%, black) ${opacity}%, transparent)`;
+};
+
+/** How much of a minimal tag's words is its colour; the rest is the words around it (`minimalWordsColour`). */
+const MINIMAL_WORDS_SHARE = 0.3;
+
+/**
+ * The words of a minimal tag with a colour: the words around it pulled toward its colour. The colour it is pulled
+ * toward is placed so that beside white words, a dark surface's, it gives the light tint of the colour a minimal tag's
+ * words always were; beside black words, a light surface's, it gives a dark shade of the colour, which reads there.
+ */
+export const minimalWordsColour = (color: string): string => {
+  const { red, green, blue } = parseToRgb(saturate(1, tint(0.8, color)));
+  const toward = (channel: number) =>
+    Math.min(
+      255,
+      Math.max(0, Math.round((channel - (1 - MINIMAL_WORDS_SHARE) * 255) / MINIMAL_WORDS_SHARE))
+    );
+
+  return `color-mix(in srgb, rgb(${toward(red)}, ${toward(green)}, ${toward(blue)}) ${
+    MINIMAL_WORDS_SHARE * 100
+  }%, currentColor)`;
+};
+
 export const StyledTag = styled(StyledEffect).withConfig({
   shouldForwardProp: omitStyleProps(...REQORE_TAG_STYLE_PROPS, ...REQORE_CONTROL_GROUP_CHILD_PROPS),
 })<IReqoreTagStyle>`
@@ -499,19 +540,21 @@ export const StyledTag = styled(StyledEffect).withConfig({
             asBadge ? BADGE_SIZE_TO_PX[size] : TAG_SIZE_TO_PX[size]}px;
         `}
 
-  /* How a MINIMAL tag colours its label.
+  /* How a MINIMAL tag colours its label: from the words around it, which are drawn to read on the
+     surface the tag sits on (see uncolouredMinimalWash).
 
      Minimal paints the colour at 20% alpha, so what the label actually sits on
-     is mostly the surface underneath — not the colour. For a CHROMATIC colour a
-     light tint of it reads on either theme. For an ACHROMATIC one there is no
-     tint to take: a 20% wash of grey over the surface IS the surface, so the
-     label is read against the surface, exactly as the no-colour case does.
+     is mostly the surface underneath — not the colour. For a CHROMATIC colour the
+     label is those words pulled toward the colour (minimalWordsColour): a light
+     tint of it on a dark surface, a dark shade of it on a light one. For an
+     ACHROMATIC one there is no tint to take: a 20% wash of grey over the surface
+     IS the surface, so the label is the words around it, exactly as the no-colour
+     case does.
 
-     It used to fall through to the readable colour for the colour at FULL
-     strength. A near-white muted intent is light, so that returned BLACK, and
-     the tag rendered black text on a 20% wash over a near-black page — reported
-     as "black text on a dark grey background; it's very hard to read", and true
-     of every minimal tag with a grey intent. */
+     It used to take a light tint on every surface, so on a light one the label
+     was white on white; and before that an achromatic one fell through to the
+     readable colour for the colour at FULL strength: a near-white muted intent is
+     light, so that returned BLACK on a near-black page. */
   ${({ theme, color, labelKey, minimal, $appearanceColors }: IReqoreTagStyle) => {
     if ($appearanceColors) {
       return undefined;
@@ -519,14 +562,14 @@ export const StyledTag = styled(StyledEffect).withConfig({
 
     return css`
       background-color: ${minimal
-        ? color
+        ? color && color !== 'transparent' && !isAchromatic(color)
           ? rgba(color, 0.2)
-          : uncolouredMinimalWash(theme)
+          : uncolouredMinimalWash(false, !!color && color !== 'transparent')
         : color || changeLightness(theme.main, 0.1)};
-      color: ${minimal && color && color !== 'transparent'
-        ? isAchromatic(color)
-          ? getReadableColorFrom(changeLightness(theme.main, 0.1))
-          : saturate(1, tint(0.8, color))
+      color: ${minimal
+        ? color && color !== 'transparent' && !isAchromatic(color)
+          ? minimalWordsColour(color)
+          : 'inherit'
         : color && color !== 'transparent'
           ? getReadableColorFrom(color)
           : getReadableColorFrom(changeLightness(theme.main, 0.1))};
@@ -551,12 +594,12 @@ export const StyledTag = styled(StyledEffect).withConfig({
               ${!effect?.gradient &&
               css`
                 background-color: ${minimal
-                  ? color
+                  ? color && color !== 'transparent' && !isAchromatic(color)
                     ? rgba(color, 0.5)
-                    : uncolouredMinimalWash(theme, true)
+                    : uncolouredMinimalWash(true, !!color && color !== 'transparent')
                   : color || changeLightness(theme.main, 0.15)};
                 color: ${minimal
-                  ? getReadableColor(theme, undefined, undefined, false, theme.originalMain)
+                  ? 'inherit'
                   : color
                     ? getReadableColorFrom(color)
                     : getReadableColor(theme, undefined, undefined)};

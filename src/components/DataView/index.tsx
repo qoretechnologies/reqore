@@ -408,7 +408,9 @@ const Tree = styled.div<IStyledThemeProps>`
   min-width: 0;
   width: 100%;
   font-size: ${({ $size, $theme }) => getTextSize($theme, $size)}px;
-  color: ${({ $theme }) => $theme.text.color || $theme.main};
+  /* The words the view says: its theme's text, readable on its surface. It fell back to the surface colour
+     (\`main\`), so whatever took its colour from the view (a minimal tag's words) was drawn in the surface's. */
+  color: ${({ $theme }) => getReadableColor($theme)};
 
   /* Force monospace on every tag we render inside the view — keys,
      values and type labels — so the tree reads like one consistent

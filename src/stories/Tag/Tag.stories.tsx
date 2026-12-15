@@ -3,7 +3,18 @@ import { expect, waitFor } from 'storybook/test';
 import { noop } from 'lodash';
 import { IReqoreTagProps } from '../../components/Tag';
 import { IReqoreTagGroup } from '../../components/Tag/group';
-import { ReqoreP, ReqoreTag, ReqoreTagGroup, ReqoreVerticalSpacer } from '../../index';
+import {
+  ReqoreButton,
+  ReqoreControlGroup,
+  ReqoreDataView,
+  ReqoreKeyValueTable,
+  ReqoreP,
+  ReqorePanel,
+  ReqoreTag,
+  ReqoreTagGroup,
+  ReqoreVerticalSpacer,
+} from '../../index';
+import { expectMinimalTagsReadOnTheirSurface } from '../utils/tagContrast';
 import { withViewport } from '../utils/viewport';
 import { StoryMeta } from '../utils';
 import { ALL_SIZES, RadiusSizeArg, SizeArg, argManager } from '../utils/args';
@@ -1266,4 +1277,113 @@ export const MinimalWithoutColourLight: Story = {
   },
   render: () => <UncolouredMinimalTags />,
   play: async ({ canvasElement }) => expectWashReadsAsAChip(canvasElement),
+};
+
+/** A minimal tag of every kind: no colour, each intent, a grey one and a colour of the caller's. */
+const MinimalTagsOfEveryKind = () => (
+  <ReqoreTagGroup>
+    <ReqoreTag minimal label='Records' />
+    <ReqoreTag minimal intent='info' label='Info' />
+    <ReqoreTag minimal intent='success' label='Success' />
+    <ReqoreTag minimal intent='warning' label='Warning' />
+    <ReqoreTag minimal intent='danger' label='Danger' />
+    <ReqoreTag minimal intent='muted' label='Muted' />
+    <ReqoreTag minimal color='#7d4cdb' label='Purple' />
+  </ReqoreTagGroup>
+);
+
+const BADGES = [
+  1,
+  { label: 'in da middle', align: 'center' as const },
+  { label: 'right align', align: 'right' as const },
+  2,
+];
+
+/**
+ * Minimal tags of every kind on the theme's page and on what a page puts them on: a panel and buttons the other way
+ * round from the theme (light on a dark theme, dark on a light one), a white, a blue and an intent button (as badges),
+ * a data view and a key-value table.
+ */
+const MinimalTagSurfaces = ({ theme }: { theme: 'dark' | 'light' }) => {
+  const other = theme === 'dark' ? ('#ffffff' as const) : ('#1e1e1e' as const);
+  const otherName = theme === 'dark' ? 'light' : 'dark';
+
+  return (
+    <ReqoreControlGroup vertical gapSize='big' fluid>
+      <div data-surface={`the ${theme} page`}>
+        <MinimalTagsOfEveryKind />
+      </div>
+      <ReqorePanel data-surface={`a ${otherName} panel`} customTheme={{ main: other }} padded flat>
+        <MinimalTagsOfEveryKind />
+      </ReqorePanel>
+      <ReqoreControlGroup vertical fluid>
+        {[
+          { surface: 'a white button', props: { intent: 'white' as const }, label: 'White button' },
+          { surface: `a ${otherName} button`, props: { customTheme: { main: other } }, label: `${otherName} button` },
+          { surface: 'a blue button', props: { customTheme: { main: '#1f5bb8' as const } }, label: 'Blue button' },
+          { surface: 'an intent button', props: { intent: 'success' as const }, label: 'Success button' },
+        ].map(({ surface, props, label }) => (
+          <div key={surface} data-surface={surface}>
+            <ReqoreButton {...props} fluid badge={BADGES}>
+              {label}
+            </ReqoreButton>
+          </div>
+        ))}
+      </ReqoreControlGroup>
+      <div data-surface={`a data view on the ${theme} theme`}>
+        <ReqoreDataView showTypes data={{ order: 'SO-1042', paid: true, items: 3 }} />
+      </div>
+      <div data-surface={`a key-value table on the ${theme} theme`}>
+        <ReqoreKeyValueTable
+          data={{ status: 'Shipped', channel: 'Web' }}
+          valueRenderer={({ value }) => (
+            <ReqoreTag
+              minimal
+              intent={value === 'Shipped' ? 'success' : undefined}
+              label={String(value)}
+            />
+          )}
+        />
+      </div>
+    </ReqoreControlGroup>
+  );
+};
+
+export const MinimalTagsReadOnEverySurface: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders minimal tags of every kind (no colour, each intent, a grey one, a colour of their own) on the dark ' +
+          'page, on a light panel, on a white, a light, a blue and an intent button (as badges), in a data view and in a ' +
+          'key-value table. Each takes its words and its wash from the surface it sits on: its words reach 4.5:1 ' +
+          'against its chip, and its chip stands apart from the surface.',
+      },
+    },
+  },
+  render: () => <MinimalTagSurfaces theme='dark' />,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelectorAll('.reqore-tag').length).toBeGreaterThan(20));
+    await expectMinimalTagsReadOnTheirSurface(canvasElement);
+  },
+};
+
+export const MinimalTagsReadOnEverySurfaceLight: Story = {
+  args: { mainTheme: '#ffffff' } as Story['args'],
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders the same minimal tags on a light theme: on the white page, on a dark panel, on a white, a dark, a ' +
+          'blue and an intent button (as badges), in a data view and in a key-value table. Each takes its words and its ' +
+          'wash from the surface it sits on: dark words in a coloured tag are a dark shade of its colour, and every ' +
+          'tag reaches 4.5:1 against its chip and stands apart from its surface.',
+      },
+    },
+  },
+  render: () => <MinimalTagSurfaces theme='light' />,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelectorAll('.reqore-tag').length).toBeGreaterThan(20));
+    await expectMinimalTagsReadOnTheirSurface(canvasElement);
+  },
 };
