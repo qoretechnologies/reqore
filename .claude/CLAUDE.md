@@ -467,3 +467,12 @@ const StyledButton = styled.button<IReqoreButtonStyle>`
   where two joined flat buttons must read as two; never draw a line between a stack's children by hand. Gate:
   `__tests__/controlGroup-stack.test.tsx` and `Form/Control Group · Stacked Flat Buttons Show The Seam`.
 - **2026-12-15 — A minimal tag on a solid surface its host paints reads there: its words reach 4.5:1 on its own wash, and where the host's words do not, it takes white or black.** Why: a tag coloured from `currentColor` alone drew dark words under a darker wash on a mid-grey or an amber button (1.9:1, 4.35:1) and a link's blue in a panel title (1.4:1). How to apply: a component that paints one colour behind minimal tags provides `ReqoreSurfaceContext` (its surface and its words) around them, as `ReqoreButton` does for its badges and `ReqorePanel` for its title's, and `null` where it paints no one colour; the tag works it out in `getMinimalTagColours`. A minimal tag coloured `transparent` draws no wash. Gate: `Form/Tag · Minimal Tags Read On Every Surface` and `… Light` (muted, amber, brown, red-title and link-title surfaces) and `__tests__/minimalTagReadsOnItsSurface.test.tsx`.
+- **2026-12-15 — A layout measurement is read in the box's own px, never through a transform: divide what
+  `getBoundingClientRect` gives by `getLayoutScale(element)` (`src/helpers/layout.ts`) wherever it meets a padding,
+  a gap, a border or a font size.** Why: a modal scales in from half its size, and a title fit that read the bar
+  while it did took three lines of a bar half its width and put the close button under a two-line title for good (a
+  transform ending is no resize, so nothing measured again); `clientWidth` hid it only by rounding. How to apply: a
+  measuring effect in a component that can sit in a modal or a drawer takes the scale once and divides every box
+  width and position by it; at rest the scale is 1 and fractions are kept. The bottom bar's least-width check
+  (`getBottomActionsLeastWidth` against `clientWidth`) still mixes the two. Gate: `Dialogs/Modal · A Two Line Title
+  Keeps Its Close Beside It On A Phone`.

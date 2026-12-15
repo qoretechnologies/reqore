@@ -33,6 +33,7 @@ import {
   TSizes,
 } from '../../constants/sizes';
 import { getHeadingSize, getTextSize } from '../../helpers/typeScale';
+import { getLayoutScale } from '../../helpers/layout';
 import { IReqoreTheme, TReqoreIntent } from '../../constants/theme';
 import {
   changeLightness,
@@ -3268,9 +3269,12 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
       /* Every width here is read to the layout's own precision, never rounded to whole px: where a host
          sizes the title's box by what it holds, the room is the title's own width, and rounded to a
          whole px a title 115.06px wide read 115, did not fit, shrank, and put its badge under it for
-         good, while one 108.8px wide read 109 and kept its badge beside it. `clientWidth` rounds. */
+         good, while one 108.8px wide read 109 and kept its badge beside it. `clientWidth` rounds.
+         And in the panel's own px, as its padding and gaps are: a dialog scales in, and a box read
+         while it does is drawn smaller than it is laid out (`getLayoutScale`). */
+      const scale = getLayoutScale(parent);
       const innerWidth = (element: HTMLElement, elementStyle = getComputedStyle(element)) =>
-        element.getBoundingClientRect().width -
+        element.getBoundingClientRect().width / scale -
         (parseFloat(elementStyle.borderLeftWidth) || 0) -
         (parseFloat(elementStyle.borderRightWidth) || 0);
       const gap = parseFloat(style.columnGap) || parseFloat(style.gap) || 0;
@@ -3289,7 +3293,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
 
         return (
           total +
-          child.getBoundingClientRect().width +
+          child.getBoundingClientRect().width / scale +
           (parseFloat(marginLeft) || 0) +
           (parseFloat(marginRight) || 0)
         );
@@ -3310,12 +3314,11 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
       const headerRoom = !header
         ? 0
         : wrapActions
-          ? header.getBoundingClientRect().right -
-            (parseFloat(getComputedStyle(header).paddingRight) || 0) -
-            parent.getBoundingClientRect().right
+          ? (header.getBoundingClientRect().right - parent.getBoundingClientRect().right) / scale -
+            (parseFloat(getComputedStyle(header).paddingRight) || 0)
           : innerWidth(header) -
             Array.from(header.children).reduce(
-              (total, child) => total + child.getBoundingClientRect().width,
+              (total, child) => total + child.getBoundingClientRect().width / scale,
               0
             );
       const narrowActions = isNarrow
@@ -3323,7 +3326,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
             .closest('.reqore-panel-title')
             ?.querySelector<HTMLElement>(`:scope > .${NON_RESPONSIVE_ACTIONS_CLASS}`)
         : undefined;
-      const actionsRoom = narrowActions ? getWidthAboveMinimum(narrowActions) : 0;
+      const actionsRoom = narrowActions ? getWidthAboveMinimum(narrowActions) / scale : 0;
       const next = Math.max(
         0,
         innerWidth(parent, style) - padding - siblings - gaps + Math.max(0, headerRoom) + actionsRoom
@@ -3417,7 +3420,12 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
           const measure = (text: string) =>
             context.measureText(text).width + letterSpacing * text.length;
           const name = measure(label);
-          const before = node.getBoundingClientRect().left - header.getBoundingClientRect().left;
+          /* Every box below in the bar's own px, as its padding, gaps and the canvas's widths are: a dialog
+             scales in, and measured while it did, the title took three lines of a bar half its width, and the
+             close button went under it for good (`getLayoutScale`). */
+          const scale = getLayoutScale(header);
+          const before =
+            (node.getBoundingClientRect().left - header.getBoundingClientRect().left) / scale;
 
           next = Math.ceil(before + name) + 1;
 
@@ -3436,7 +3444,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
             const barStyle = getComputedStyle(bar);
             // to the layout's own precision, as the title's room is: `clientWidth` rounds to whole px
             const barInner =
-              bar.getBoundingClientRect().width -
+              bar.getBoundingClientRect().width / scale -
               (parseFloat(barStyle.borderLeftWidth) || 0) -
               (parseFloat(barStyle.borderRightWidth) || 0) -
               (parseFloat(barStyle.paddingLeft) || 0) -
@@ -3453,10 +3461,12 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
                 .map((child) => child.getBoundingClientRect())
                 .filter((box) => box.width > 0);
 
-              return controls.length
-                ? Math.max(...controls.map((box) => box.right)) -
+              return (
+                (controls.length
+                  ? Math.max(...controls.map((box) => box.right)) -
                     Math.min(...controls.map((box) => box.left))
-                : group.getBoundingClientRect().width;
+                  : group.getBoundingClientRect().width) / scale
+              );
             };
             const actionsWidth =
               boxChildren.reduce((sum, child) => sum + spanOf(child), 0) +
@@ -3498,7 +3508,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
             /* What the line breaks on: the groups as they are drawn, not their controls' span (a folding group
                of one icon is 40px, its button 32). Icons are as wide under the title as beside it. */
             const actionsBoxWidth =
-              boxChildren.reduce((sum, child) => sum + child.getBoundingClientRect().width, 0) +
+              boxChildren.reduce((sum, child) => sum + child.getBoundingClientRect().width / scale, 0) +
               boxGap * Math.max(0, boxChildren.length - 1);
 
             if (

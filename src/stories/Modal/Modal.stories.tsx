@@ -748,6 +748,53 @@ export const OnAPhone: Story = {
   },
 };
 
+export const ATwoLineTitleKeepsItsCloseBesideItOnAPhone: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          'A full-width dialog on a phone (390 px) whose title, "Reference workflows, services and more", takes two lines. The close button stays on the right of the title, on its line, and the title is whole: under the title it would cost the dialog a line for one icon.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreModal
+      isOpen
+      icon='LinksLine'
+      label='Reference workflows, services and more'
+      width='100%'
+      blur={3}
+      onClose={noop}
+    >
+      <ReqoreP>Pick what this message is about.</ReqoreP>
+    </ReqoreModal>
+  ),
+  play: async () => {
+    await _testsWaitForText('Pick what this message is about.');
+    // the title has had its frames to measure itself and settle
+    await sleep(300);
+    const modal = requiredElement('.reqore-modal', 'the dialog');
+    const header = requiredElement('.reqore-panel-title-header', 'the title', modal);
+    const actions = requiredElement('.reqore-panel-title-actions', 'the title bar’s actions', modal);
+    const title = header.getBoundingClientRect();
+    const close = actions.getBoundingClientRect();
+    const where = `title ${title.left}–${title.right} × ${title.top}–${title.bottom}, close ${close.left}–${close.right} × ${close.top}–${close.bottom}`;
+
+    // on the title's line: the close button starts above the title's last line ends, to its right
+    await expect(close.top, `the close button is on the title's line (${where})`).toBeLessThan(title.bottom);
+    await expect(close.left, `the close button is right of the title (${where})`).toBeGreaterThanOrEqual(
+      title.right - 1
+    );
+    // the title is whole
+    for (const box of [header, ...Array.from(header.querySelectorAll<HTMLElement>('*'))]) {
+      await expect(box.scrollWidth, `${box.className} keeps its words`).toBeLessThanOrEqual(box.clientWidth + 1);
+    }
+  },
+};
+
 const REPORT_ACTIONS: IReqoreModalProps['bottomActions'] = [
   { label: 'Cancel', position: 'left', minimal: true, flat: true, className: 'story-cancel' },
   {
