@@ -441,3 +441,8 @@ const StyledButton = styled.button<IReqoreButtonStyle>`
   apply: `clearCorner`'s `setDown` keeps the content inside the curve by `CORNER_CLEARANCE_SHARE` (a quarter) of
   the corner, or the step where that is more. Gate: `src/stories/utils/cornerClearance.ts`
   (`Theme/Corner clearance`).
+- **2026-12-15 — A table selects its rows with a square box.** Why: a reviewer compared a table drawing square boxes
+  with tables drawing the round glyph beside it, and found the square one right for a column that builds a set of
+  rows. How to apply: `ReqoreTable`'s `selectionStyle` defaults to `'checkbox'`; `'circle'` stays for a host that
+  asks for it. Change the default, never a story's props, when the look is wrong in every table. Gate:
+  `__tests__/table.test.tsx` (a row is selected with a square box).

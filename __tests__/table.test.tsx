@@ -1961,3 +1961,32 @@ describe('<Table /> select-all with paging', () => {
     expect(selectionBar().getByRole('button', { name: 'Select all 6 rows' })).toBeTruthy();
   });
 });
+
+test('A row is selected with a square box unless the table asks for the round glyph', () => {
+  const selectBox = (selectionStyle?: 'circle' | 'checkbox') => {
+    const { container, unmount } = render(
+      <ReqoreUIProvider>
+        <ReqoreLayoutContent>
+          <ReqoreTable
+            columns={[{ dataId: 'name', header: { label: 'Name' } }]}
+            data={[{ _selectId: 1, name: 'Item 1' }]}
+            selectable
+            selectionStyle={selectionStyle}
+          />
+        </ReqoreLayoutContent>
+      </ReqoreUIProvider>
+    );
+    const drawn = container.querySelector(
+      '.reqore-table-row [data-reqore-table-column-id="selectbox"] svg'
+    )!.outerHTML;
+    unmount();
+    return drawn;
+  };
+
+  const square = selectBox('checkbox');
+  const round = selectBox('circle');
+
+  expect(square).not.toBe(round);
+  // a reader building a set of rows expects a box, so that is what a table draws by default
+  expect(selectBox()).toBe(square);
+});

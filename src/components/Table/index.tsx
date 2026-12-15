@@ -328,9 +328,9 @@ export interface IReqoreTableProps extends IReqorePanelProps {
    */
   selectToggleAllTooltip?: string;
   /**
-   * How a row's selection control is drawn. `'circle'` (default) is the round
-   * glyph the table has always drawn; `'checkbox'` is a square box — the shape
-   * a person expects when the column means "build a set of rows".
+   * How a row's selection control is drawn. `'checkbox'` (default, since 0.79.0) is a square box,
+   * the shape a person expects when the column means "build a set of rows"; `'circle'` is the round
+   * glyph the table drew before.
    */
   selectionStyle?: 'circle' | 'checkbox';
 
@@ -887,7 +887,7 @@ const ReqoreTable = ({
   rowHeight,
   overscanRowCount,
   selectToggleAllTooltip = paging ? 'Toggle selection on this page' : 'Toggle selection on all data',
-  selectionStyle = 'circle',
+  selectionStyle = 'checkbox',
   renderExpandedRow,
   defaultExpanded,
   expanded,
