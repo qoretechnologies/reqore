@@ -83,10 +83,17 @@ jobs:
       # scrape it here and expose the dashboard link for the Discord message —
       # this replaces the old dead Storybook/Chromatic links. Runs even on test
       # failure (qlip captures-on-error, so the build still exists).
+      # It fails the run when the story tests ran with an upload token and no
+      # build was uploaded: qlip reports a failed upload ("[qlip] upload failed:
+      # fetch failed") without failing the tests, and a green run then had no
+      # build for anyone to review.
       - name: Resolve qlip build link
         id: qlip
         env:
           VISUAL_REVIEW_SERVER: ${{ vars.VISUAL_REVIEW_SERVER }}
+          # read only to tell whether one is set; a fork's pull request has none
+          QLIP_UPLOAD_TOKEN: ${{ secrets.QLIP_UPLOAD_TOKEN }}
+          STORY_TESTS: ${{ steps.story_tests.outcome }}
         if: always()
         run: |
           # Strip any ANSI colour codes so the scraped URL/id stay clean.
@@ -99,6 +106,11 @@ jobs:
             echo "build_id=$BUILD_ID" >> "$GITHUB_OUTPUT"
             # Dashboard builds are global (no project): /builds/<buildId>.
             echo "url=$SERVER/builds/$BUILD_ID" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -z "$BUILD_ID" ] && [ -n "$QLIP_UPLOAD_TOKEN" ] && { [ "$STORY_TESTS" = success ] || [ "$STORY_TESTS" = failure ]; }; then
+            REASON=$(grep -aE '\[qlip\] upload' qlip-output.log 2>/dev/null | tail -1 | sed -E 's/\x1b\[[0-9;]*m//g' || true)
+            echo "::error title=No visual build::The story tests ran with an upload token, but no visual build was uploaded: ${REASON:-qlip printed no upload line}"
+            exit 1
           fi
 
       - name: Save release version to outputs
