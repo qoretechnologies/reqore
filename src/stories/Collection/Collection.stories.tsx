@@ -1409,7 +1409,7 @@ export const ASearchThatHidesEveryItemSaysSo: Story = {
     docs: {
       description: {
         story:
-          'A searchable collection of items in a 1440px and a 390px box, searched for "zzz", which none of them holds: it says "Nothing to show. Try another search, or fewer filters.", because a search is what hid them. Cleared, the items are back; the picture is taken searched.',
+          'A searchable collection of items in a 1440px and a 390px box, searched for "zzz", which none of them holds: it names the search that hid them in its sentence, "Nothing to show for: “zzz”", and says "Try another search, or fewer filters." under it. Cleared, the items are back; the picture is taken searched.',
       },
     },
   },
@@ -1436,9 +1436,13 @@ export const ASearchThatHidesEveryItemSaysSo: Story = {
       expect(box.querySelector('.reqore-collection-empty')).toBeNull();
       await userEvent.type(search, 'zzz');
       await waitFor(() =>
-        expect(emptyMessageIn(box), `${width}px`).toBe(
-          'Nothing to show. Try another search, or fewer filters.'
-        )
+        expect(
+          box.querySelector('.reqore-collection-empty-for')?.textContent,
+          `${width}px`
+        ).toBe('Nothing to show for: “zzz”')
+      );
+      expect(box.querySelector('.reqore-collection-empty-hint')?.textContent).toBe(
+        'Try another search, or fewer filters.'
       );
       expect(box.querySelector('.reqore-collection-empty-searched')).toBeTruthy();
       // cleared, the items are back; searched again, so the picture is what the story is about

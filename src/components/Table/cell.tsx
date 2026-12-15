@@ -76,6 +76,7 @@ export const StyledTableCell = styled.div.withConfig({
     pinOffset,
     pinEdge,
     maxHeight,
+    $actions,
   }: IReqoreTableCellStyle) => {
     const getOriginalBackgroundColor = () => {
       let color = theme.main;
@@ -180,12 +181,14 @@ export const StyledTableCell = styled.div.withConfig({
       transition: background-color 0.2s ease-out;
       /* A pinned cell stays opaque on a disabled row: the cells scrolling under it would show through
          a cell at 20% (a disabled row's text ran under its actions column). Its content is dimmed
-         instead, by its own paint laid over it at 80%, which is what 20% over that paint looked like. */
-      opacity: ${disabled && !pin ? 0.2 : 1};
+         instead, by its own paint laid over it at 80%, which is what 20% over that paint looked like.
+         A cell of actions is not dimmed: its buttons are disabled, and say so in the disabled look. */
+      opacity: ${disabled && !pin && !$actions ? 0.2 : 1};
       pointer-events: ${disabled ? 'none' : undefined};
 
       ${disabled &&
       pin &&
+      !$actions &&
       css`
         &::before {
           content: '';

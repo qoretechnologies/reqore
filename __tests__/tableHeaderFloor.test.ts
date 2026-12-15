@@ -1,12 +1,16 @@
 import { createElement, isValidElement } from 'react';
 import { IReqoreTableColumn } from '../src/components/Table';
 import {
+  floorColumnsAtTheirButtons,
+  foldActionsColumns,
   getColumnHeaderWidth,
   getColumnRenderedWidth,
   getCutHeaderWords,
+  getRowActionCounts,
   prepareColumns,
   withWholeHeaderLabel,
 } from '../src/components/Table/helpers';
+import { SIZE_TO_PX } from '../src/constants/sizes';
 
 /*
  * A column given a width keeps it: its header never stretches it, and a header with more words than the width holds
@@ -121,5 +125,88 @@ describe('the tooltip of a cut header', () => {
 
     expect(typeof tooltip).toBe('object');
     expect(isValidElement((tooltip as { content: unknown }).content)).toBe(true);
+  });
+});
+
+/*
+ * A column is never narrower than the buttons it draws, which cannot be cut: its header's, and its row actions side
+ * by side. A width set narrower ran them past the column (`Collections/Table › Compact Centered Runtime Columns`).
+ */
+const PING: IReqoreTableColumn = {
+  dataId: 'ping',
+  width: 25,
+  header: { icon: 'SignalTowerLine' },
+  cell: { actions: () => [{ icon: 'SignalTowerLine' }] },
+};
+const ROW_ACTIONS: IReqoreTableColumn = {
+  dataId: 'settings',
+  width: 100,
+  cell: {
+    // the second row draws four
+    actions: (row) =>
+      row.many
+        ? [{ icon: 'EditLine' }, { icon: 'InformationLine' }, { icon: 'FileCopyLine' }, { icon: 'DeleteBinLine' }]
+        : [{ icon: 'EditLine' }],
+  },
+};
+const ROWS = [{ many: false }, { many: true }];
+
+describe('a column holds the buttons it draws', () => {
+  it('counts the most buttons a row draws in each column of actions', () => {
+    expect(getRowActionCounts([PING, ROW_ACTIONS, NARROW], ROWS)).toEqual({ ping: 1, settings: 4 });
+  });
+
+  it('never asks a hidden column for its actions', () => {
+    const actions = vi.fn(() => []);
+
+    expect(getRowActionCounts([{ ...ROW_ACTIONS, show: false, cell: { actions } }], ROWS)).toEqual({});
+    expect(actions).not.toHaveBeenCalled();
+  });
+
+  it('is as wide as one button, below a set width its header button cannot fit in', () => {
+    const [column] = floorColumnsAtTheirButtons(prepareColumns([PING], {}, 'small'), { ping: 1 }, 'small');
+
+    expect(getColumnRenderedWidth(column)).toBe(SIZE_TO_PX.small);
+  });
+
+  it("is as wide as its widest row's buttons, side by side", () => {
+    const counts = getRowActionCounts([ROW_ACTIONS], ROWS);
+    const [column] = floorColumnsAtTheirButtons(prepareColumns([ROW_ACTIONS], {}, 'small'), counts, 'small');
+
+    expect(getColumnRenderedWidth(column)).toBe(4 * SIZE_TO_PX.small);
+  });
+
+  it('keeps a width that holds its buttons, and a column with no buttons but its header keeps one', () => {
+    const wide = { ...ROW_ACTIONS, width: 200 };
+    const [kept, narrow] = floorColumnsAtTheirButtons(
+      prepareColumns([wide, { ...NARROW, width: 20 }], {}, 'normal'),
+      { settings: 4 },
+      'normal'
+    );
+
+    expect(getColumnRenderedWidth(kept)).toBe(200);
+    expect(getColumnRenderedWidth(narrow)).toBe(SIZE_TO_PX.normal);
+  });
+
+  it("floors a group's columns", () => {
+    const [group] = floorColumnsAtTheirButtons(
+      [{ dataId: 'group', header: { label: 'Group', columns: [{ ...PING, width: 10 }] } }],
+      { ping: 1 },
+      'normal'
+    );
+
+    expect(getColumnRenderedWidth(group.header!.columns![0])).toBe(SIZE_TO_PX.normal);
+  });
+
+  it('gives way to a fold: a folded column holds its one menu button', () => {
+    const counts = getRowActionCounts([ROW_ACTIONS], ROWS);
+    const [column] = foldActionsColumns(
+      floorColumnsAtTheirButtons(prepareColumns([ROW_ACTIONS], {}, 'small'), counts, 'small'),
+      ['settings'],
+      'small',
+      false
+    );
+
+    expect(getColumnRenderedWidth(column)).toBe(SIZE_TO_PX.small);
   });
 });

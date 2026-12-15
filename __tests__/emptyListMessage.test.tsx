@@ -8,7 +8,12 @@ import {
   ReqoreTable,
   ReqoreUIProvider,
 } from '../src';
-import { NO_ITEMS_MESSAGE, SEARCH_EMPTY_MESSAGE } from '../src/constants/emptyState';
+import {
+  NO_ITEMS_MESSAGE,
+  SEARCH_EMPTY_FOR,
+  SEARCH_EMPTY_HINT,
+  SEARCH_EMPTY_MESSAGE,
+} from '../src/constants/emptyState';
 
 const renderInProvider = (element: ReactElement) =>
   render(
@@ -23,6 +28,10 @@ const ITEMS = [{ label: 'Orders' }, { label: 'Invoices' }];
 const COLUMNS = [{ dataId: 'name', header: { label: 'Name' } }];
 const ROWS = [{ name: 'Orders' }, { name: 'Invoices' }];
 
+/** The sentence an emptied list says: what it has nothing for, then the searches it names. */
+const searchedFor = (list: 'table' | 'collection') =>
+  document.querySelector(`.reqore-${list}-empty-for`)?.textContent;
+
 // An empty list never asks the reader to change a search they never made.
 describe('an empty collection', () => {
   test('with nothing searched says there is nothing yet', () => {
@@ -32,10 +41,22 @@ describe('an empty collection', () => {
     expect(screen.queryByText(SEARCH_EMPTY_MESSAGE)).toBeNull();
   });
 
-  test('emptied by a search asks for another search', () => {
+  test('emptied by a search names it after what it has nothing for, and asks for another', () => {
     renderInProvider(<ReqoreCollection items={ITEMS} filterable defaultQuery='zzz' />);
 
-    expect(screen.getByText(SEARCH_EMPTY_MESSAGE)).toBeTruthy();
+    expect(searchedFor('collection')).toBe(`${SEARCH_EMPTY_FOR} “zzz”`);
+    expect(screen.getByText(SEARCH_EMPTY_HINT)).toBeTruthy();
+    expect(screen.queryByText(SEARCH_EMPTY_MESSAGE)).toBeNull();
+  });
+
+  test("emptied by a search says the caller's own words, and the search under them", () => {
+    renderInProvider(
+      <ReqoreCollection items={ITEMS} filterable defaultQuery='zzz' emptyMessage='No variables match' />
+    );
+
+    expect(screen.getByText('No variables match')).toBeTruthy();
+    expect(searchedFor('collection')).toBe('“zzz”');
+    expect(screen.queryByText(SEARCH_EMPTY_HINT)).toBeNull();
   });
 
   test("says the caller's own message with nothing searched, or its own for no items", () => {
@@ -65,18 +86,45 @@ describe('an empty table', () => {
     expect(screen.queryByText(SEARCH_EMPTY_MESSAGE)).toBeNull();
   });
 
-  test('emptied by a search asks for another search', () => {
+  test('emptied by a search names it after what it has nothing for, and asks for another', () => {
     renderInProvider(<ReqoreTable columns={COLUMNS} data={ROWS} filterable filter='zzz' />);
 
-    expect(screen.getByText(SEARCH_EMPTY_MESSAGE)).toBeTruthy();
+    expect(searchedFor('table')).toBe(`${SEARCH_EMPTY_FOR} “zzz”`);
+    expect(screen.getByText(SEARCH_EMPTY_HINT)).toBeTruthy();
+    expect(screen.queryByText(SEARCH_EMPTY_MESSAGE)).toBeNull();
   });
 
-  test('emptied by a column filter asks for another search', () => {
+  test('emptied by a column filter names the column and the filter', () => {
     renderInProvider(
       <ReqoreTable columns={[{ ...COLUMNS[0], filter: 'zzz' }]} data={ROWS} />
     );
 
-    expect(screen.getByText(SEARCH_EMPTY_MESSAGE)).toBeTruthy();
+    expect(searchedFor('table')).toBe(`${SEARCH_EMPTY_FOR} Name “zzz”`);
+    expect(screen.getByText(SEARCH_EMPTY_HINT)).toBeTruthy();
+  });
+
+  test('emptied by a search and a column filter names both, in one sentence', () => {
+    renderInProvider(
+      <ReqoreTable columns={[{ ...COLUMNS[0], filter: 'zz' }]} data={ROWS} filterable filter='zzz' />
+    );
+
+    expect(searchedFor('table')).toBe(`${SEARCH_EMPTY_FOR} “zzz”, Name “zz”`);
+  });
+
+  test("emptied by a search says the caller's own words, and the search under them", () => {
+    renderInProvider(
+      <ReqoreTable
+        columns={COLUMNS}
+        data={ROWS}
+        filterable
+        filter='zzz'
+        emptyMessage='No tickets match'
+      />
+    );
+
+    expect(screen.getByText('No tickets match')).toBeTruthy();
+    expect(searchedFor('table')).toBe('“zzz”');
+    expect(screen.queryByText(SEARCH_EMPTY_HINT)).toBeNull();
   });
 });
 

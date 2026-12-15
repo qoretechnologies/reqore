@@ -290,6 +290,11 @@ export interface IReqoreTableCellStyle {
   maxHeight?: number;
   /** The table's last row, drawn without a line under it: the table's edge is the line there. */
   last?: boolean;
+  /**
+   * The cell draws the row's actions. On a disabled row their buttons are disabled, and draw the disabled
+   * look themselves, so the cell does not dim them again.
+   */
+  $actions?: boolean;
 }
 
 interface IReqoreTableCellContentProps extends IReqoreTableRowData {
@@ -436,6 +441,10 @@ const ReqoreTableRow = memo(
                       drawLabel ? undefined : getRowActionLabel({ label, tooltip: action.tooltip })
                     }
                     {...action}
+                    /* A disabled row's actions are disabled, out of the tab order as the row is: dimmed
+                       with it and out of the pointer's reach, they were still a Tab away, and Enter ran
+                       them. */
+                    disabled={action.disabled || data?._disabled}
                     {...(compact ? { 'aria-label': compact['aria-label'] } : {})}
                     label={compact ? compact.label : drawLabel ? label : undefined}
                     tooltip={
@@ -603,6 +612,7 @@ const ReqoreTableRow = memo(
             size={size}
             label={rowActionsMenuLabel}
             fill
+            disabled={data[index]._disabled}
           />
         );
       }
@@ -645,6 +655,7 @@ const ReqoreTableRow = memo(
                 tooltip,
                 padded: cell?.padded ?? (cell?.actions ? 'none' : undefined),
                 disabled: data[index]._disabled,
+                $actions: !!cell?.actions,
                 /* A selected row is marked as a whole, in the selection colour (the wrapper's
                    \`data-reqore-table-row-selected\` rules), not by tinting each cell in an intent:
                    a cell's words took the colour readable on \`selectedRowIntent\`, so a theme whose

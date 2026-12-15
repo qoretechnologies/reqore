@@ -252,6 +252,8 @@ export interface IReqoreRowActionsMenuProps {
   /** Take the whole box it is drawn in - a table cell - as the inline actions there do. */
   fill?: boolean;
   intent?: IReqoreButtonProps['intent'];
+  /** The row is disabled: the button is too, out of the tab order, and opens nothing. */
+  disabled?: boolean;
   className?: string;
 }
 
@@ -274,6 +276,7 @@ export const ReqoreRowActionsMenu = memo(
     rowLabel,
     fill,
     intent,
+    disabled,
     className,
   }: IReqoreRowActionsMenuProps) => {
     // what the button and its menu are called: for the row they are in, where it has words
@@ -349,6 +352,7 @@ export const ReqoreRowActionsMenu = memo(
         showCaret={false}
         size={size}
         intent={intent}
+        disabled={disabled}
         flat
         minimal={!fill}
         fixed={!fill}

@@ -6,7 +6,12 @@ import { useUpdateEffect } from 'react-use';
 import { css } from 'styled-components';
 import { ReqoreErrorBoundary, ReqoreP, useReqoreProperty } from '../..';
 import { TReqorePaginationType } from '../../constants/paging';
-import { NO_ITEMS_MESSAGE, SEARCH_EMPTY_MESSAGE } from '../../constants/emptyState';
+import {
+  NO_ITEMS_MESSAGE,
+  SEARCH_EMPTY_FOR,
+  SEARCH_EMPTY_HINT,
+  SEARCH_EMPTY_MESSAGE,
+} from '../../constants/emptyState';
 import { PADDING_FROM_SIZE } from '../../constants/sizes';
 import { useReqoreTheme } from '../../hooks/useTheme';
 import { IReqoreTheme } from '../../constants/theme';
@@ -164,8 +169,10 @@ export interface IReqoreCollectionProps
   onQueryChange?: (query: string | number) => void;
 
   /**
-   * What a collection says when a search has hidden all its items. Defaults to
-   * `'Nothing to show. Try another search, or fewer filters.'`.
+   * What a collection says when a search has hidden all its items; the search follows it on a line
+   * of its own. By default the collection names it in its sentence, `'Nothing to show for:
+   * “invoices”'`, and says `'Try another search, or fewer filters.'` under it; emptied by a filter of
+   * the page's own (`filtered`), it says `'Nothing to show. Try another search, or fewer filters.'`.
    */
   emptyMessage?: string;
   /**
@@ -328,6 +335,8 @@ export const ReqoreCollection = memo(
     /* The search sentence only while a search is what emptied the list: many lists in an app with no message
        of their own told a reader to change a search they never typed (a list of variables, say). */
     const searched = String(query ?? '') !== '' || !!filtered;
+    // what the reader typed, which the collection names (a page's own filter it cannot)
+    const searchedFor = String(query ?? '');
     const emptyText = searched
       ? (emptyMessageProp ?? SEARCH_EMPTY_MESSAGE)
       : (noItemsMessageProp ?? emptyMessageProp ?? NO_ITEMS_MESSAGE);
@@ -543,7 +552,25 @@ export const ReqoreCollection = memo(
                     searched && 'reqore-collection-empty-searched'
                   )}
                 >
-                  {emptyText}
+                  {searchedFor && emptyMessageProp === undefined ? null : emptyText}
+                  {searchedFor ? (
+                    /* What emptied the list, after what it emptied, and how to get the items back:
+                       "Nothing to show for: “invoices”". A host's own `emptyMessage` is said as it is,
+                       and the search follows on a line of its own. */
+                    <ReqoreControlGroup
+                      vertical
+                      gapSize='small'
+                      className='reqore-collection-empty-searches'
+                    >
+                      <span className='reqore-collection-empty-for'>
+                        {emptyMessageProp === undefined ? `${SEARCH_EMPTY_FOR} ` : null}
+                        <span>“{searchedFor}”</span>
+                      </span>
+                      {emptyMessageProp === undefined ? (
+                        <span className='reqore-collection-empty-hint'>{SEARCH_EMPTY_HINT}</span>
+                      ) : null}
+                    </ReqoreControlGroup>
+                  ) : null}
                 </ReqoreMessage>
               )
             ) : (
@@ -724,7 +751,9 @@ export const ReqoreCollection = memo(
       _showAs,
       columnsGap,
       emptyText,
+      emptyMessageProp,
       searched,
+      searchedFor,
       maxItemHeight,
       rest,
       rounded,

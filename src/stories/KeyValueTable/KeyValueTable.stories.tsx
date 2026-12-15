@@ -342,13 +342,25 @@ export const NoDataMessage: Story = {
     docs: {
       description: {
         story:
-          'Renders KeyValueTable with a custom no-data message.',
+          'A key-value table searched for "asjkghakshgjkashg", which no row holds: it names the search that hid every row in its sentence, "Nothing to show for: “asjkghakshgjkashg”", says "Try another search, or fewer filters." under it and offers Clear filters.',
       },
     },
   },
   args: {
     filterable: true,
     filter: 'asjkghakshgjkashg',
+  },
+  play: async ({ canvasElement }) => {
+    const empty = () => canvasElement.querySelector<HTMLElement>('.reqore-table-empty');
+    await waitFor(() =>
+      expect(empty()?.querySelector('.reqore-table-empty-for')?.textContent).toBe(
+        'Nothing to show for: “asjkghakshgjkashg”'
+      )
+    );
+    expect(empty()!.querySelector('.reqore-table-empty-hint')?.textContent).toBe(
+      'Try another search, or fewer filters.'
+    );
+    expect(within(empty()!).getByRole('button', { name: /Clear filters/ })).toBeTruthy();
   },
 };
 

@@ -14,8 +14,8 @@ import { IReqoreCustomTableBodyCellProps } from '../../components/Table/cell';
 import { IReqoreCustomHeaderCellProps } from '../../components/Table/header';
 import { IReqoreCustomTableRowProps } from '../../components/Table/row';
 import { TReqorePaginationType } from '../../constants/paging';
-import { SIZES, SIZE_TO_PX, TEXT_FROM_SIZE, TOUCH_TARGET_PX } from '../../constants/sizes';
-import { sleep } from '../../helpers/utils';
+import { SIZES, SIZE_TO_PX, TEXT_FROM_SIZE, TOUCH_TARGET_PX, TSizes } from '../../constants/sizes';
+import { getOneLessSize, sleep } from '../../helpers/utils';
 import {
   ReqoreButton,
   ReqoreControlGroup,
@@ -711,6 +711,8 @@ export const ScrollChange: Story = {
 
 export const ScrollToTopFloats: Story = {
   parameters: {
+    // Not captured: a reviewer found nothing in its frame for a picture to check. The play is the guard.
+    qlip: { skip: true },
     docs: {
       description: {
         story:
@@ -942,7 +944,7 @@ export const CompactCenteredRuntimeColumns: Story = {
     docs: {
       description: {
         story:
-          'Renders Table in a compact, centered layout with runtime-derived columns.',
+          'Renders a small, striped, selectable table with centred columns of set widths: a status icon, a link icon, a 150px "Authorization" column, and two columns of row actions pinned right, given less room than their buttons take (one ping button in 25px, and four actions in 130px, which the small size draws at 117px). Every column holds its buttons: each actions column is as wide as its row\'s buttons side by side, none runs past its column or the table, and every header holds its button whole.',
       },
     },
   },
@@ -1058,6 +1060,25 @@ export const CompactCenteredRuntimeColumns: Story = {
       await expect(Math.abs(rowRect.left - headerRect.left)).toBeLessThanOrEqual(1);
       await expect(Math.abs(rowRect.width - headerRect.width)).toBeLessThanOrEqual(1);
     }
+
+    // every button is inside its column: a header's, and each row's actions side by side
+    const expectButtonsInside = (cell: Element, what: string) => {
+      const box = cell.getBoundingClientRect();
+      for (const button of Array.from(cell.querySelectorAll('button'))) {
+        const drawn = button.getBoundingClientRect();
+        expect(drawn.left, what).toBeGreaterThanOrEqual(box.left - 0.5);
+        expect(drawn.right, what).toBeLessThanOrEqual(box.right + 0.5);
+      }
+    };
+    headerCells.forEach((header, index) => expectButtonsInside(header, `header ${index}`));
+    for (const row of Array.from(canvasElement.querySelectorAll('.reqore-table-row'))) {
+      Array.from(row.children).forEach((cell, index) => expectButtonsInside(cell, `cell ${index}`));
+    }
+    // the four actions are as wide as their column holds them, the ping button too
+    const settings = rowCells.find(
+      (cell) => cell.getAttribute('data-reqore-table-column-id') === 'settings'
+    ) as HTMLElement;
+    await expect(settings.querySelectorAll('button')).toHaveLength(4);
   },
 };
 
@@ -1338,7 +1359,7 @@ export const NoDataMessage: Story = {
     docs: {
       description: {
         story:
-          'A table searched for "asjkghakshgjkashg", which no row holds: a search hid every row, so it says "Nothing to show. Try another search, or fewer filters.", names the search it was given and offers Clear filters.',
+          'A table searched for "asjkghakshgjkashg", which no row holds: it names the search that hid every row in its sentence, "Nothing to show for: “asjkghakshgjkashg”", says "Try another search, or fewer filters." under it and offers Clear filters.',
       },
     },
   },
@@ -1348,14 +1369,17 @@ export const NoDataMessage: Story = {
   },
   play: async ({ canvasElement }) => {
     const empty = () => canvasElement.querySelector<HTMLElement>('.reqore-table-empty');
+    // the search that emptied it, after what it has nothing for, then how to get the rows back
     await waitFor(() =>
-      expect(empty()?.textContent).toContain(
-        'Nothing to show. Try another search, or fewer filters.'
+      expect(empty()?.querySelector('.reqore-table-empty-for')?.textContent).toBe(
+        'Nothing to show for: “asjkghakshgjkashg”'
       )
     );
+    expect(empty()!.querySelector('.reqore-table-empty-hint')?.textContent).toBe(
+      'Try another search, or fewer filters.'
+    );
     expect(canvasElement.querySelector('.reqore-table-empty-searched')).toBeTruthy();
-    // the search that emptied it, and the way back
-    expect(empty()!.textContent).toContain('“asjkghakshgjkashg”');
+    // and the way back
     expect(within(empty()!).getByRole('button', { name: /Clear filters/ })).toBeTruthy();
   },
 };
@@ -1648,15 +1672,87 @@ const tapToSelectThePage = async (
   return button;
 };
 
+/** The other tables of `SelectAllSelectsThePage`: fifteen rows each, five to a page, each in a look of its own. */
+const SELECT_ALL_LOOKS: { id: string; label: string; props: Partial<IReqoreTableProps> }[] = [
+  { id: 'panel', label: 'In a panel', props: { flat: false } },
+  { id: 'small', label: 'Small', props: { size: 'small' } },
+  {
+    id: 'actions',
+    label: 'With actions',
+    props: {
+      actions: [{ icon: 'AddLine', label: 'Add item' }],
+      columns: [
+        { dataId: 'name', header: { label: 'Name' }, grow: 1 },
+        { dataId: 'group', header: { label: 'Group' }, grow: 1 },
+        {
+          dataId: 'actions',
+          header: { icon: 'MoreLine', tooltip: 'Actions' },
+          width: 80,
+          align: 'center',
+          cell: {
+            actions: () => [
+              { icon: 'EditLine', tooltip: 'Edit' },
+              { icon: 'DeleteBinLine', tooltip: 'Delete', intent: 'danger' },
+            ],
+          },
+        },
+      ],
+    },
+  },
+];
+
+const SELECT_ALL_LOOK_ROWS = Array.from({ length: 15 }, (_, i) => ({
+  _selectId: i + 1,
+  name: `Item ${i + 1}`,
+  group: i % 2 ? 'Inventory' : 'Purchasing',
+}));
+
+/** The quiet table the story's args draw, then the other looks beside and under it. */
+const SelectAllTables = (args: IReqoreTableProps) => (
+  <div
+    style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 24, alignItems: 'start' }}
+  >
+    <div data-select-all='quiet'>
+      <ReqoreTable {...args} />
+    </div>
+    {SELECT_ALL_LOOKS.map(({ id, label, props }) => (
+      <div key={id} data-select-all={id}>
+        <ReqoreTable
+          label={label}
+          columns={args.columns}
+          data={SELECT_ALL_LOOK_ROWS}
+          selectable
+          paging={{ itemsPerPage: 5, showPagesAs: 'buttons' }}
+          {...props}
+        />
+      </div>
+    ))}
+  </div>
+);
+
+/** In each of the other looks, a click on the header checkbox selects its page, and its line says so. */
+const selectThePageInEveryLook = async (canvasElement: HTMLElement) => {
+  for (const { id } of SELECT_ALL_LOOKS) {
+    const box = canvasElement.querySelector<HTMLElement>(`[data-select-all="${id}"]`)!;
+    const table = within(box);
+    await waitFor(() => expect(box.querySelectorAll('.reqore-table-row')).toHaveLength(5));
+    await userEvent.click(box.querySelector('.reqore-table-header-cell')!);
+    const words = await table.findByText('All 5 rows on this page are selected.');
+    await expect(words).toBeVisible();
+    expectOnOneLine(words, table.getByRole('button', { name: 'Select all 15 rows' }));
+  }
+};
+
 export const SelectAllSelectsThePage: Story = {
   parameters: {
     docs: {
       description: {
         story:
-          "Renders thirty rows, ten to a page, in a quiet list's look (no uppercase header, no header dividers). A click on the header checkbox selects the ten rows of the page; a quiet line on the table's top edge says so in secondary text and, on the same line, offers a minimal button to select all thirty rows.",
+          "Renders thirty rows, ten to a page, in a quiet list's look (no uppercase header, no header dividers), and beside and under it three more tables of fifteen rows, five to a page: one in a panel (not flat), one small, and one with an action in its toolbar and two in each row. A click on each header checkbox selects the rows of its page; a quiet line on each table's top edge says so in secondary text and, on the same line, offers a minimal button to select all its rows.",
       },
     },
   },
+  render: (args) => <SelectAllTables {...args} />,
   args: {
     columns: [
       { dataId: 'name', header: { label: 'Name' }, grow: 1 },
@@ -1677,16 +1773,18 @@ export const SelectAllSelectsThePage: Story = {
     selectionStyle: 'checkbox',
   },
   play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    await waitFor(() => expect(canvasElement.querySelectorAll('.reqore-table-row')).toHaveLength(10));
-    await userEvent.click(canvasElement.querySelector('.reqore-table-header-cell')!);
+    // the quiet list the args draw; the other looks are checked after it
+    const quiet = requiredElement('[data-select-all="quiet"]', 'the quiet list', canvasElement);
+    const canvas = within(quiet);
+    await waitFor(() => expect(quiet.querySelectorAll('.reqore-table-row')).toHaveLength(10));
+    await userEvent.click(quiet.querySelector('.reqore-table-header-cell')!);
     await expect(await canvas.findByText('All 10 rows on this page are selected.')).toBeVisible();
     const selectAll = canvas.getByRole('button', { name: 'Select all 30 rows' });
     await expect(selectAll).toBeVisible();
     await expect(args.onSelectedChange).toHaveBeenLastCalledWith([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     // a quiet line right above the table: no band of its own, and the table keeps its corners
-    const bar = canvasElement.querySelector('.reqore-table-selection-bar')!;
-    const wrapper = canvasElement.querySelector('.reqore-table-wrapper')!;
+    const bar = quiet.querySelector('.reqore-table-selection-bar')!;
+    const wrapper = quiet.querySelector('.reqore-table-wrapper')!;
     expect(bar.nextElementSibling).toBe(wrapper);
     expect(getComputedStyle(bar).backgroundColor).toBe('rgba(0, 0, 0, 0)');
     expect(getComputedStyle(wrapper).borderTopLeftRadius).toBe(
@@ -1696,7 +1794,9 @@ export const SelectAllSelectsThePage: Story = {
     expect(getComputedStyle(selectAll).borderTopWidth).toBe('0px');
     expect(backgroundAlpha(selectAll)).toBeLessThan(0.5);
     expectOnOneLine(canvas.getByText('All 10 rows on this page are selected.'), selectAll);
-    // the click left the keyboard's focus on the header checkbox; the frame shows the table at rest
+    // and the same line in the other looks
+    await selectThePageInEveryLook(canvasElement);
+    // the click left the keyboard's focus on a header checkbox; the frame shows the tables at rest
     (document.activeElement as HTMLElement | null)?.blur();
   },
 };
@@ -1707,13 +1807,15 @@ export const SelectAllAcrossPages: Story = {
     docs: {
       description: {
         story:
-          "Renders the same thirty rows after the page is selected and the bar's button is clicked: every row on the three pages is selected, and the bar says all thirty are, with a button to clear the selection.",
+          "Renders the same four tables after each table's page is selected and its bar's button is clicked: every row on every page is selected, and each bar says all its rows are (thirty in the quiet list, fifteen in the others), with a button to clear the selection.",
       },
     },
   },
   play: async (context) => {
     await SelectAllSelectsThePage.play!(context);
-    const canvas = within(context.canvasElement);
+    const canvas = within(
+      requiredElement('[data-select-all="quiet"]', 'the quiet list', context.canvasElement)
+    );
     await userEvent.click(canvas.getByRole('button', { name: 'Select all 30 rows' }));
     await expect(await canvas.findByText('All 30 rows are selected.')).toBeVisible();
     const clear = canvas.getByRole('button', { name: 'Clear selection' });
@@ -1721,8 +1823,18 @@ export const SelectAllAcrossPages: Story = {
     // the same quiet button, beside the words
     expect(getComputedStyle(clear).borderTopWidth).toBe('0px');
     expectOnOneLine(canvas.getByText('All 30 rows are selected.'), clear);
-    // the click left the keyboard's focus on it; a pointer's click draws no ring, so the frame shows none
-    clear.blur();
+    // and in each of the other looks
+    for (const { id } of SELECT_ALL_LOOKS) {
+      const table = within(
+        context.canvasElement.querySelector<HTMLElement>(`[data-select-all="${id}"]`)!
+      );
+      await userEvent.click(table.getByRole('button', { name: 'Select all 15 rows' }));
+      const words = await table.findByText('All 15 rows are selected.');
+      await expect(words).toBeVisible();
+      expectOnOneLine(words, table.getByRole('button', { name: 'Clear selection' }));
+    }
+    // the clicks left the keyboard's focus on a button; a pointer's click draws no ring, so the frame shows none
+    (document.activeElement as HTMLElement | null)?.blur();
     await expect(context.args.onSelectedChange).toHaveBeenLastCalledWith(
       Array.from({ length: 30 }, (_, i) => i + 1)
     );
@@ -1847,22 +1959,85 @@ export const FillParentWithBottomPaging: Story = {
   },
 };
 
+/** The sizes `Sizes` draws its table at, smallest first. */
+const TABLE_SCALE: TSizes[] = ['small', 'normal', 'big', 'huge'];
+
+/**
+ * `defaultColumns`, with the first name's input a size below its table's, as the default columns draw a small
+ * input in a normal table, so the input grows with its table.
+ */
+const columnsSizedToTheirTable = (columns: IReqoreTableColumn[]): IReqoreTableColumn[] =>
+  columns.map((column) => {
+    if (column.header?.columns) {
+      return { ...column, header: { ...column.header, columns: columnsSizedToTheirTable(column.header.columns) } };
+    }
+    if (column.dataId !== 'firstName') {
+      return column;
+    }
+    return {
+      ...column,
+      cell: {
+        ...column.cell,
+        content: ({ firstName, isSelected, _size }) => (
+          <EditableInput
+            icon='PriceTag2Fill'
+            size={getOneLessSize(_size)}
+            initialValue={firstName}
+            intent={isSelected ? 'info' : undefined}
+          />
+        ),
+      },
+    };
+  });
+
 export const Sizes: Story = {
   parameters: {
     docs: {
       description: {
         story:
-          'Renders Table at every size (tiny through huge) so the size scale is visible side by side.',
+          'Renders the same selectable, searchable table at small, normal, big and huge, one under another and each titled with its size, so the scale reads at a glance: each size draws taller rows and larger text than the one above it, its first-name inputs a size below the table\'s, and its search and selection boxes grow with it, each box whole in its column and every cell\'s content inside its row.',
       },
     },
+    // four tables, one per size: the play checks each column's width at its table's size
+    setWidths: false,
+    // the four tables are taller than the default frame
+    qlip: { viewport: { width: 1920, height: 1280 } },
   },
   args: {
-    size: 'small',
+    columns: columnsSizedToTheirTable(defaultColumns),
     filterable: true,
-    wrapperSize: 'big',
     selectable: true,
+    data: slice(tableData.data, 0, 2),
+    height: undefined,
+    label: undefined,
   },
-  play: async ({ canvasElement }) => {
+  render: (args) => (
+    <div style={{ display: 'flex', flexFlow: 'column', gap: 16 }}>
+      {TABLE_SCALE.map((size) => (
+        <ReqoreTable key={size} {...args} size={size} label={`size: ${size}`} />
+      ))}
+    </div>
+  ),
+  play: async ({ args, canvasElement }) => {
+    const tables = await waitFor(() => {
+      const found = Array.from(canvasElement.querySelectorAll<HTMLElement>('.reqore-table-wrapper'));
+      expect(found).toHaveLength(TABLE_SCALE.length);
+      return found;
+    });
+    // each size taller, and larger-texted, than the one before it
+    let previous = { height: 0, text: 0 };
+    for (const [index, size] of TABLE_SCALE.entries()) {
+      const row = requiredElement('.reqore-table-row', `a row at ${size}`, tables[index]);
+      const cell = requiredElement('.reqore-table-cell', `a cell at ${size}`, tables[index]);
+      const drawn = {
+        height: row.getBoundingClientRect().height,
+        text: parseFloat(getComputedStyle(cell).fontSize),
+      };
+      expect(drawn.height, `row height at ${size}`).toBeGreaterThan(previous.height);
+      expect(drawn.text, `text size at ${size}`).toBeGreaterThan(previous.text);
+      previous = drawn;
+      expectSetWidthColumnsAtTheirWidth(tables[index], { ...args, size });
+    }
     await expectTableContentWithinItsRows(canvasElement);
     // the selection column is as wide as its button at every size
     await waitFor(() => expectSelectionWhole(canvasElement));
@@ -2579,6 +2754,8 @@ const STATIC_ROW_ID = [...tableData.data].sort((a, b) => a.id - b.id)[3].id;
 /** A row that opens nothing, among rows that do. */
 export const StaticRow: Story = {
   parameters: {
+    // Not captured: a reviewer found nothing in its frame for a picture to check. The play is the guard.
+    qlip: { skip: true },
     docs: {
       description: {
         story:
@@ -2680,7 +2857,8 @@ const expectPanelStaysInView = async (canvasElement: HTMLElement) => {
 
   // A disabled row's pinned cells stay opaque, so the columns scrolling under them do not show
   // through: dimmed as a whole like the row's other cells (20%), a disabled row's text ran under
-  // its actions column. Their content is dimmed by their own paint laid over it (80%).
+  // its actions column. These two draw buttons, which are disabled with the row and draw the
+  // disabled look themselves, so nothing is laid over them.
   const disabledRows = [...body.querySelectorAll<HTMLElement>('.reqore-table-row')].filter((tableRow) =>
     [...tableRow.querySelectorAll<HTMLElement>('[data-reqore-table-column-id]')].some(
       (tableCell) => getComputedStyle(tableCell).opacity === '0.2'
@@ -2694,7 +2872,10 @@ const expectPanelStaysInView = async (canvasElement: HTMLElement) => {
       const pinned = disabledRow.querySelector<HTMLElement>(`[data-reqore-table-column-id="${id}"]`)!;
 
       await expect(getComputedStyle(pinned).opacity).toBe('1');
-      await expect(getComputedStyle(pinned, '::before').opacity).toBe('0.8');
+      await expect(getComputedStyle(pinned, '::before').content).toBe('none');
+      for (const button of pinned.querySelectorAll('button')) {
+        await expect(button).toBeDisabled();
+      }
     }
   }
 
@@ -2726,8 +2907,8 @@ export const ExpandableRowsNarrow: Story = {
           'the table shows and stays in view while the columns move under it, so its text ' +
           'wraps to the width it is read at. The pinned expander column stays on the left ' +
           'and the pinned actions column on the right, in the open row as in every other, ' +
-          'and on a disabled row they stay opaque, their content dimmed, so the columns ' +
-          'scrolling under them do not show through.',
+          'and on a disabled row they stay opaque, so the columns scrolling under them do ' +
+          'not show through, with its actions disabled and drawn in the disabled look.',
       },
     },
   },
@@ -3843,7 +4024,7 @@ export const RowActionsMenuFromTheKeyboard: Story = {
     docs: {
       description: {
         story:
-          "Renders a table in a 265px box, its rows' actions folded into one menu button each. From the keyboard, Tab goes from one row's button to the next and Enter opens the menu; the arrow keys move the focus through the menu's items to Delete, a menu item a screen reader reads, and Enter runs it and closes the menu with the focus back on the button; Space opens it again and Escape puts it away, the focus on the button again. The row itself is never opened.",
+          "Renders a table in a 265px box, its rows' actions folded into one menu button each; the disabled rows' buttons are disabled too, drawn in the disabled look and out of the tab order. From the keyboard, Tab goes from the first row's button past the disabled second row and its button to the third row, then to its button, and Enter opens the menu; the arrow keys move the focus through the menu's items to Delete, a menu item a screen reader reads, and Enter runs it and closes the menu with the focus back on the button; Space opens it again and Escape puts it away, the focus on the button again. The row itself is never opened.",
       },
     },
   },
@@ -3861,10 +4042,22 @@ export const RowActionsMenuFromTheKeyboard: Story = {
     clearRowActionSpies();
     const box = canvasElement.querySelector('.narrow-table-box') as HTMLElement;
     await expectRowActionsFolded(box);
-    const [first, second] = rowActionsMenus(box);
+    const [first, disabled, second] = rowActionsMenus(box);
     expect(second).toHaveAttribute('aria-label', 'Actions');
+    // the second row is disabled, and so is its button: it looks it, and Tab passes it by
+    expect(disabled.closest('.reqore-table-row')?.getAttribute('tabindex')).toBeNull();
+    expect(disabled).toBeDisabled();
+    expect(Number(getComputedStyle(disabled).opacity)).toBeLessThan(1);
+    for (const enabled of [first, second]) {
+      expect(enabled).toBeEnabled();
+      expect(getComputedStyle(enabled).opacity).toBe('1');
+    }
 
     first.focus();
+    // past the disabled row and its button, to the third row, which opens from the keyboard ...
+    await userEvent.tab();
+    expect(document.activeElement).toBe(second.closest('.reqore-table-row'));
+    // ... and on to its button
     await userEvent.tab();
     expect(document.activeElement).toBe(second);
 
@@ -3905,6 +4098,8 @@ const KEYBOARD_COLUMNS: IReqoreTableColumn[] = [
 
 export const RowsOpenFromTheKeyboard: Story = {
   parameters: {
+    // Not captured: a reviewer found nothing in its frame for a picture to check. The play is the guard.
+    qlip: { skip: true },
     docs: {
       description: {
         story:

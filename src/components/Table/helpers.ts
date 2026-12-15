@@ -980,6 +980,66 @@ export const prepareColumns = (
   });
 };
 
+/**
+ * The most buttons a row draws in each of the columns of row actions (`cell.actions`), by column id, over
+ * `rows`: what such a column has to hold side by side. A hidden or disabled column is never asked for its
+ * actions, as it draws none. Over the rows given (the table's rows, not the ones on screen), so the width
+ * holds as they scroll and page.
+ */
+export const getRowActionCounts = (
+  columns: IReqoreTableColumn[],
+  rows: IReqoreTableRowData[]
+): Readonly<Record<string, number>> => {
+  const counts: Record<string, number> = {};
+
+  for (const column of flattenColumns(columns)) {
+    if (!column.cell?.actions || column.show === false || column.enabled === false) {
+      continue;
+    }
+
+    let most = 0;
+
+    for (const row of rows) {
+      most = Math.max(most, size(column.cell.actions(row)));
+    }
+
+    counts[column.dataId] = most;
+  }
+
+  return counts;
+};
+
+/**
+ * The columns, each at least as wide as the buttons it draws, which cannot be cut: its header is a button,
+ * never narrower than a button of the table's size is tall (`SIZE_TO_PX`), and a column of row actions holds
+ * the most buttons a row of it draws side by side (`actionCounts`, `getRowActionCounts`). A width set
+ * narrower than that is the width a header's words are cut to (`getCutHeaderWords`), and its buttons ran
+ * past the column, over the next one and out of the table: a 25px column of one ping button, four actions
+ * in 117px. A folded column of actions (`foldActionsColumns`) holds one button, and is narrowed after this.
+ */
+export const floorColumnsAtTheirButtons = (
+  columns: IReqoreTableColumn[],
+  actionCounts: Readonly<Record<string, number>>,
+  tableSize: TSizes = 'normal'
+): IReqoreTableColumn[] =>
+  columns.map((column) => {
+    if (column.header?.columns) {
+      return {
+        ...column,
+        header: {
+          ...column.header,
+          columns: floorColumnsAtTheirButtons(column.header.columns, actionCounts, tableSize),
+        },
+      };
+    }
+
+    const least = SIZE_TO_PX[tableSize] * Math.max(1, actionCounts[column.dataId] ?? 0);
+
+    return getColumnRenderedWidth(column) >= least
+      ? column
+      : { ...column, minWidth: Math.max(column.minWidth ?? 0, least) };
+  });
+
 export const calculateMinimumCellWidth = (
   currentWidth: number = 20,
   size: TSizes,

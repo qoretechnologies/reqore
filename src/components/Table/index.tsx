@@ -4,7 +4,15 @@ import { reqoreMedia } from '../../constants/breakpoints';
 import { TReqoreFilterRanking } from '../../helpers/search';
 import classNames from 'classnames';
 import { size as count, isArray } from 'lodash';
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, {
+  Fragment,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useUpdateEffect } from 'react-use';
 import { useMeasuredSize } from '../../hooks/useMeasuredSize';
 import { css } from 'styled-components';
@@ -19,7 +27,12 @@ import {
   useReqoreTheme,
 } from '../..';
 import { TReqorePaginationType, getPagingObjectFromType } from '../../constants/paging';
-import { NO_ITEMS_MESSAGE, SEARCH_EMPTY_MESSAGE } from '../../constants/emptyState';
+import {
+  NO_ITEMS_MESSAGE,
+  SEARCH_EMPTY_FOR,
+  SEARCH_EMPTY_HINT,
+  SEARCH_EMPTY_MESSAGE,
+} from '../../constants/emptyState';
 import {
   HALF_PADDING_FROM_SIZE,
   ICON_FROM_SIZE,
@@ -64,6 +77,8 @@ import {
   hasHiddenColumns,
   flattenColumns,
   prepareColumns,
+  floorColumnsAtTheirButtons,
+  getRowActionCounts,
   removeInternalData,
   sizeToZoom,
   rankTableDataByQuery,
@@ -380,8 +395,11 @@ export interface IReqoreTableProps extends IReqorePanelProps {
    */
   pinnedSurface?: TReqoreHexColor;
   /**
-   * What a table says when its search or a column filter has hidden all its rows. Defaults to
-   * `'Nothing to show. Try another search, or fewer filters.'`.
+   * What a table says when its search or a column filter has hidden all its rows; the searches
+   * follow it on a line of their own. By default the table names them in its sentence, `'Nothing to
+   * show for: “invoices”'`, and says `'Try another search, or fewer filters.'` under it; emptied by
+   * a filter of the page's own (`filtered`), it says `'Nothing to show. Try another search, or
+   * fewer filters.'`.
    */
   emptyMessage?: string;
   /**
@@ -1065,6 +1083,8 @@ const ReqoreTable = ({
   const emptyText = narrowed
     ? (emptyMessageProp ?? SEARCH_EMPTY_MESSAGE)
     : (noItemsMessageProp ?? emptyMessageProp ?? NO_ITEMS_MESSAGE);
+  // A search the reader typed, or a column filter: the table names them (a page's own filter it cannot)
+  const namesSearches = normalizedQuery.length > 0 || normalizedFilters.length > 0;
 
   const transformedData = useMemo(() => {
     const hasQuery = normalizedQuery.length > 0;
@@ -1329,6 +1349,14 @@ const ReqoreTable = ({
     zoomSize
   );
 
+  /* How many buttons a row draws in each of the caller's columns of actions: such a column is never
+     narrower than them (`floorColumnsAtTheirButtons`). Read from the caller's columns: the select box
+     and the expander are the table's own, and hold one button each. */
+  const rowActionCounts = useMemo(
+    () => getRowActionCounts(_internalColumns, transformedData),
+    [_internalColumns, transformedData]
+  );
+
   const finalColumns = useMemo(() => {
     const fullColumns = [..._internalColumns];
 
@@ -1439,7 +1467,11 @@ const ReqoreTable = ({
     }
 
     return foldActionsColumns(
-      prepareColumns(fullColumns, columnModifiers, zoomSize, { headerEffect, sortIndicator, theme }, columnFilters),
+      floorColumnsAtTheirButtons(
+        prepareColumns(fullColumns, columnModifiers, zoomSize, { headerEffect, sortIndicator, theme }, columnFilters),
+        rowActionCounts,
+        zoomSize
+      ),
       actionsMenuColumnIds,
       zoomSize,
       touch,
@@ -1447,6 +1479,7 @@ const ReqoreTable = ({
     );
   }, [
     _internalColumns,
+    rowActionCounts,
     columnModifiers,
     columnFilters,
     zoomSize,
@@ -2100,19 +2133,35 @@ const ReqoreTable = ({
                           narrowed && 'reqore-table-empty-searched'
                         )}
                       >
-                        {emptyText}
-                        {normalizedQuery || normalizedFilters.length ? (
-                          /* The searches on a line of their own, and the way to clear them under them: beside
-                             the words, a button a line taller than them sat on their line out of step with it. */
+                        {namesSearches && emptyMessageProp === undefined ? null : emptyText}
+                        {namesSearches ? (
+                          /* What emptied the table, after what it emptied: "Nothing to show for: “invoices”",
+                             then how to get the rows back, and the way to clear the searches under them: beside
+                             the words, a button a line taller than them sat on their line out of step with it.
+                             A host's own `emptyMessage` is said as it is, and the searches follow on a line of
+                             their own. */
                           <ReqoreControlGroup vertical gapSize='small' className='reqore-table-empty-searches'>
-                            <ReqoreControlGroup wrap gapSize='small'>
-                              {query ? <span>“{query}”</span> : null}
-                              {leaves.filter((column) => filters[column.dataId] !== undefined).map((column) => (
-                                <span key={column.dataId}>
-                                  {column.header?.label ?? column.header?.children} “{filters[column.dataId]}”
-                                </span>
+                            <span className='reqore-table-empty-for'>
+                              {emptyMessageProp === undefined ? `${SEARCH_EMPTY_FOR} ` : null}
+                              {[
+                                ...(query ? [<span key='query'>“{query}”</span>] : []),
+                                ...leaves
+                                  .filter((column) => filters[column.dataId] !== undefined)
+                                  .map((column) => (
+                                    <span key={column.dataId}>
+                                      {column.header?.label ?? column.header?.children} “{filters[column.dataId]}”
+                                    </span>
+                                  )),
+                              ].map((search, index) => (
+                                <Fragment key={search.key}>
+                                  {index ? ', ' : null}
+                                  {search}
+                                </Fragment>
                               ))}
-                            </ReqoreControlGroup>
+                            </span>
+                            {emptyMessageProp === undefined ? (
+                              <span className='reqore-table-empty-hint'>{SEARCH_EMPTY_HINT}</span>
+                            ) : null}
                             {!normalizedFilters.length || columnFilters === undefined || onColumnFiltersChange ? (
                               <ReqoreButton
                                 size={size}

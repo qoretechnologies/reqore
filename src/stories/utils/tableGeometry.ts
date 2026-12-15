@@ -1,7 +1,7 @@
 import { expect, waitFor } from 'storybook/test';
 import type { IReqoreTableProps } from '../../components/Table';
 import { flattenColumns, getColumnRenderedWidth } from '../../components/Table/helpers';
-import { SIZE_TO_MODIFIER } from '../../constants/sizes';
+import { SIZE_TO_MODIFIER, SIZE_TO_PX } from '../../constants/sizes';
 import {
   describeTableGeometryViolations,
   findTableGeometryViolations,
@@ -40,8 +40,9 @@ export const expectTableContentWithinItsRows = async (
 /**
  * Every column the story gives a width (and no `grow`) renders at that width - scaled by the table's size and
  * kept between its `minWidth` and `maxWidth` - its header cell and its body cells alike: a header too long for
- * it is cut, never the column widened. Columns with actions are left out (a narrow table folds them into a
- * menu, which has its own width), and so are columns the story does not draw.
+ * it is cut, never the column widened. A width narrower than a button of the table's size is drawn a button
+ * wide, as its header is one (`floorColumnsAtTheirButtons`). Columns with actions are left out (as wide as their
+ * buttons, or folded into a menu, which has its own width), and so are columns the story does not draw.
  */
 export const expectSetWidthColumnsAtTheirWidth = (
   canvasElement: HTMLElement,
@@ -58,7 +59,10 @@ export const expectSetWidthColumnsAtTheirWidth = (
     if (!cells.length) {
       continue;
     }
-    const width = getColumnRenderedWidth({ ...column, width: column.width * modifier });
+    const width = Math.max(
+      getColumnRenderedWidth({ ...column, width: column.width * modifier }),
+      SIZE_TO_PX[args.size ?? 'normal']
+    );
     for (const cell of Array.from(cells)) {
       const drawn = cell.getBoundingClientRect().width;
       expect(
