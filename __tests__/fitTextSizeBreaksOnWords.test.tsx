@@ -120,6 +120,13 @@ describe('largestFittingTextSize', () => {
     expect(wordsFitLines([53.34, 64.91, 33.77], 4.45, 102, 2)).toBe(false);
   });
 
+  it("fits a word within the layout's own precision of the line, when the text may wrap", () => {
+    // A box drawn as wide as its title is the title's width rounded up to 1/64 px: canvas and layout
+    // disagree below that, and a title in such a box shrank for a fraction of a pixel.
+    expect(wordsFitLines([115.07], 0, 115.0625, 2)).toBe(true);
+    expect(wordsFitLines([115.1], 0, 115.0625, 2)).toBe(false);
+  });
+
   it('keeps the slack on one line, so a label that fits to the pixel is not shrunk', () => {
     expect(wordsFitLines([100], 0, 98, 1)).toBe(true);
   });

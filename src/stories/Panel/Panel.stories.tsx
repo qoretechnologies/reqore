@@ -2703,7 +2703,7 @@ export const ATitleSettlesWhenItsBoxFollowsItsText: Story = {
     docs: {
       description: {
         story:
-          'Four collapsed panels at a phone\'s width (343px), each with a "this browser" badge, in a host that lays its title bars out as a grid whose first track is only as wide as what the title holds, as some apps\' pages do on a phone. Each title and its badge settle, the title whole at its own size; each header is only as tall as its title and badge; the collapse button sits on the right of the bar, beside the title; and each panel draws a handful of times and stops.',
+          'Four collapsed panels at a phone\'s width (343px), each with a "this browser" badge, in a host that lays its title bars out as a grid whose first track is only as wide as what the title holds, as some apps\' pages do on a phone. Each title fits beside its badge at its own size, so every badge stays beside its title, whatever fraction of a pixel the title\'s width ends in; each header is only as tall as its title and badge; the collapse button sits on the right of the bar, beside the title; and each panel draws a handful of times and stops.',
       },
     },
   },
@@ -2755,8 +2755,20 @@ export const ATitleSettlesWhenItsBoxFollowsItsText: Story = {
 
     for (const title of SETTLING_TITLES) {
       const panel = canvasElement.querySelector(`[data-settling="${title}"] .reqore-panel`) as HTMLElement;
-      // the title reads whole, whichever line its badge settled on
+      // the title reads whole
       await expectTitleWhole(panel);
+
+      // and keeps its badge beside it, as it fits there: a box as wide as its title read a pixel short when
+      // its width was rounded down (Notifications at 115.06px), and the badge went under it for good
+      const titleBox = requiredElement('.reqore-panel-title-label-box', `${title}'s title`, panel);
+      const badge = requiredElement(
+        ':scope > :not(.reqore-panel-title-label-box)',
+        `${title}'s badge`,
+        titleBox.parentElement as HTMLElement
+      );
+      expect(badge.getBoundingClientRect().top, `${title}'s badge is beside it`).toBeLessThan(
+        titleBox.getBoundingClientRect().bottom - 1
+      );
 
       // and its box is as tall as what it holds: in a column, a claim on the bar's line would be a height
       const header = panel.querySelector('.reqore-panel-title-header') as HTMLElement;

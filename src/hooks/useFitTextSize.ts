@@ -18,6 +18,13 @@ export const FIT_TEXT_FLOOR_PX = 11;
  */
 const FIT_TOLERANCE_PX = 2;
 
+/**
+ * The browser's own layout precision, in px (Chromium lays out in 1/64 px). A box drawn as wide as its
+ * text is its text's width rounded up to this, and canvas and layout disagree below it, so a word within
+ * it of a line's room fits that line.
+ */
+export const LAYOUT_UNIT_PX = 1 / 64;
+
 export interface IUseFitTextSizeOptions {
   /** The string being measured. */
   text: string;
@@ -64,9 +71,10 @@ export interface IUseFitTextSizeOptions {
  * it does not fit beside the last. A word wider than a line on its own does not fit at all.
  *
  * One line keeps `FIT_TOLERANCE_PX` of slack, so a label that fits to the pixel is not shrunk
- * by one for nothing. Several lines get none: the browser breaks a line at its edge, so a word
- * judged to fit a line by a pixel of slack goes to the next one, and on the last line that is
- * the word the clamp cuts ("changes built" at 103px in a 102px line, the portal's tile).
+ * by one for nothing. Several lines get none beyond the layout's own precision (`LAYOUT_UNIT_PX`):
+ * the browser breaks a line at its edge, so a word judged to fit a line by a pixel of slack goes to
+ * the next one, and on the last line that is the word the clamp cuts ("changes built" at 103px in a
+ * 102px line, a dashboard tile).
  */
 export const wordsFitLines = (
   words: number[],
@@ -75,7 +83,7 @@ export const wordsFitLines = (
   lines: number,
   slack: number = FIT_TOLERANCE_PX
 ): boolean => {
-  const room = lines > 1 ? available : available + slack;
+  const room = lines > 1 ? available + LAYOUT_UNIT_PX : available + slack;
   let line = 1;
   let used = 0;
 

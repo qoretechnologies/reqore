@@ -3251,6 +3251,14 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
       const style = getComputedStyle(parent);
       const padding =
         (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+      /* Every width here is read to the layout's own precision, never rounded to whole px: where a host
+         sizes the title's box by what it holds, the room is the title's own width, and rounded to a
+         whole px a title 115.06px wide read 115, did not fit, shrank, and put its badge under it for
+         good, while one 108.8px wide read 109 and kept its badge beside it. `clientWidth` rounds. */
+      const innerWidth = (element: HTMLElement, elementStyle = getComputedStyle(element)) =>
+        element.getBoundingClientRect().width -
+        (parseFloat(elementStyle.borderLeftWidth) || 0) -
+        (parseFloat(elementStyle.borderRightWidth) || 0);
       const gap = parseFloat(style.columnGap) || parseFloat(style.gap) || 0;
       /* A badge beside the title takes real width from it. A badge on the line under it takes
          none: the badges move there before the title gives anything, so the title then has the
@@ -3291,7 +3299,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
           ? header.getBoundingClientRect().right -
             (parseFloat(getComputedStyle(header).paddingRight) || 0) -
             parent.getBoundingClientRect().right
-          : header.clientWidth -
+          : innerWidth(header) -
             Array.from(header.children).reduce(
               (total, child) => total + child.getBoundingClientRect().width,
               0
@@ -3304,9 +3312,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
       const actionsRoom = narrowActions ? getWidthAboveMinimum(narrowActions) : 0;
       const next = Math.max(
         0,
-        Math.round(
-          parent.clientWidth - padding - siblings - gaps + Math.max(0, headerRoom) + actionsRoom
-        )
+        innerWidth(parent, style) - padding - siblings - gaps + Math.max(0, headerRoom) + actionsRoom
       );
       const roomKey = [
         typeof label === 'string' ? label : '',
@@ -3414,8 +3420,11 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
 
           if (bar && actionsBox && actionsBox.style.flexBasis !== '50%') {
             const barStyle = getComputedStyle(bar);
+            // to the layout's own precision, as the title's room is: `clientWidth` rounds to whole px
             const barInner =
-              bar.clientWidth -
+              bar.getBoundingClientRect().width -
+              (parseFloat(barStyle.borderLeftWidth) || 0) -
+              (parseFloat(barStyle.borderRightWidth) || 0) -
               (parseFloat(barStyle.paddingLeft) || 0) -
               (parseFloat(barStyle.paddingRight) || 0);
             const barGap = parseFloat(barStyle.columnGap) || 0;
