@@ -1,5 +1,6 @@
 import { StoryFn, StoryObj } from '@storybook/react';
 import { useState } from 'react';
+import { expect, userEvent, waitFor } from 'storybook/test';
 import ReqoreRating, { IReqoreRatingProps } from '../../components/Rating';
 import { ReqoreControlGroup } from '../../index';
 import { StoryMeta } from '../utils';
@@ -281,5 +282,36 @@ export const AllowClear: Story = {
         allowClear
       />
     );
+  },
+};
+
+export const WithATooltipKeepsItsKeyboard: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a rating of 3 with a tooltip. Tabbed to, it is a slider named Rating, and the right arrow key sets it to 4, as a rating with no tooltip does.',
+      },
+    },
+    // Interaction-only: the play is the guard; `Basic` pictures a rating.
+    qlip: { skip: true },
+  },
+  render: InteractiveTemplate,
+  args: {
+    value: 3,
+    tooltip: 'How useful was it?',
+  },
+  play: async ({ canvasElement }) => {
+    const rating = await waitFor(() => {
+      const element = canvasElement.querySelector<HTMLElement>('.reqore-rating');
+      expect(element, 'the rating is drawn').toBeTruthy();
+      return element!;
+    });
+    await userEvent.tab();
+    await expect(document.activeElement, 'Tab reaches the rating').toBe(rating);
+    await expect(rating.getAttribute('role')).toBe('slider');
+    await expect(rating.getAttribute('aria-label')).toBe('Rating');
+    await userEvent.keyboard('{ArrowRight}');
+    await waitFor(() => expect(rating.getAttribute('aria-valuenow')).toBe('4'));
   },
 };
