@@ -708,7 +708,8 @@ const MultilineValue = styled.pre<IStyledThemeProps & { $interactive?: boolean }
   border: 1px solid ${({ $theme }) => changeLightness($theme.main, 0.2)};
   border-radius: ${({ $size }) => RADIUS_FROM_SIZE[$size]}px;
   background: ${rgba(changeLightness('#000000', 0.05), 0.3)};
-  color: ${({ $theme }) => getReadableColorFrom(changeLightness($theme.main, 0.1))};
+  color: ${({ $theme }) =>
+    getReadableColorFrom(changeLightness($theme.main, 0.1), undefined, undefined, undefined, $theme.originalMain)};
   font-family: ${MONO_FONT};
   font-size: ${({ $size, $theme }) => getTextSize($theme, $size) - 1}px;
   font-variant-ligatures: none;

@@ -674,9 +674,16 @@ export const StyledTag = styled(StyledEffect).withConfig({
           : !$transparent && color && color !== 'transparent' && !isAchromatic(color)
             ? minimalWordsColour(color)
             : 'inherit'
-        : color && color !== 'transparent'
-          ? getReadableColorFrom(color)
-          : getReadableColorFrom(changeLightness(theme.main, 0.1))};
+        : // a translucent fill (the muted intent) is read as it is drawn, over the surface under the tag
+          color && color !== 'transparent'
+          ? getReadableColorFrom(color, undefined, undefined, undefined, theme.originalMain)
+          : getReadableColorFrom(
+              changeLightness(theme.main, 0.1),
+              undefined,
+              undefined,
+              undefined,
+              theme.originalMain
+            )};
 
       ${StyledTagKeyWrapper} {
         background-color: ${labelKey ? rgba('#000000', minimal ? 0.1 : 0.3) : undefined};
@@ -707,7 +714,7 @@ export const StyledTag = styled(StyledEffect).withConfig({
                 color: ${minimal
                   ? ($minimalColours?.words ?? 'inherit')
                   : color
-                    ? getReadableColorFrom(color)
+                    ? getReadableColorFrom(color, undefined, undefined, undefined, theme.originalMain)
                     : getReadableColor(theme, undefined, undefined)};
               `}
             }

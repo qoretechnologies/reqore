@@ -341,7 +341,8 @@ const getButtonTextColor = ({ minimal, transparent, color, theme }) =>
     ? isAchromatic(color)
       ? getReadableColorFrom(theme.originalMain, true)
       : saturate(1, tint(0.8, color))
-    : getReadableColorFrom(color, true);
+    : // a translucent fill (the muted intent) is read as it is drawn, over the surface under the button
+      getReadableColorFrom(color, true, undefined, undefined, theme.originalMain);
 
 export const StyledAnimatedTextWrapper = styled.span`
   min-width: 5px;
@@ -580,7 +581,7 @@ export const StyledButton = styled(StyledEffect).withConfig({
           ? isAchromatic(finalColor)
             ? getReadableColorFrom(theme.originalMain)
             : saturate(1, tint(0.9, finalColor))
-          : getReadableColorFrom(finalColor);
+          : getReadableColorFrom(finalColor, undefined, undefined, undefined, theme.originalMain);
       }};
       ${animate
         ? css`
@@ -639,7 +640,11 @@ export const StyledButton = styled(StyledEffect).withConfig({
         cursor: pointer;
         background-color: ${changeLightness(getButtonMainColor(theme, color, effect), 0.1)};
         color: ${getReadableColor(
-          { main: changeLightness(getButtonMainColor(theme, color, effect), 0.1) },
+          {
+            main: changeLightness(getButtonMainColor(theme, color, effect), 0.1),
+            // a translucent fill (the muted intent) is read over the surface under the button
+            originalMain: theme.originalMain,
+          },
           undefined,
           undefined
         )};

@@ -14,7 +14,11 @@ import {
   ReqoreTagGroup,
   ReqoreVerticalSpacer,
 } from '../../index';
-import { computedChannels, expectMinimalTagsReadOnTheirSurface } from '../utils/tagContrast';
+import {
+  computedChannels,
+  expectMinimalTagsReadOnTheirSurface,
+  expectWordsReadOnTheirFill,
+} from '../utils/tagContrast';
 import { withViewport } from '../utils/viewport';
 import { StoryMeta } from '../utils';
 import { ALL_SIZES, RadiusSizeArg, SizeArg, argManager } from '../utils/args';
@@ -1307,6 +1311,10 @@ const expectMinimalTagsOnEverySurface = async (canvasElement: HTMLElement) => {
     computedChannels(getComputedStyle(transparent!).backgroundColor)[3],
     'the transparent tag draws no wash'
   ).toBe(0);
+  // the muted button's own words, on its translucent grey as it is drawn over the page
+  await expectWordsReadOnTheirFill(
+    canvasElement.querySelector<HTMLElement>('[data-surface="a muted button"] .reqore-button')!
+  );
 };
 
 const BADGES = [
@@ -1398,7 +1406,8 @@ export const MinimalTagsReadOnEverySurface: Story = {
           'page, on a light panel, on a white, a light, a blue, an intent, a muted, an amber and a brown button (as ' +
           'badges), on a red title bar and a title drawn as a link (as badges), in a data view and in a key-value ' +
           'table. Each takes its words and its wash from the surface it sits on: its words reach 4.5:1 against its ' +
-          'chip, and its chip stands apart from the surface. A minimal tag coloured transparent draws no wash.',
+          'chip, and its chip stands apart from the surface. A minimal tag coloured transparent draws no wash. ' +
+          'The muted button, a translucent grey over the dark page, draws its own words light, reaching 4.5:1 too.',
       },
     },
   },
@@ -1416,7 +1425,8 @@ export const MinimalTagsReadOnEverySurfaceLight: Story = {
           'blue, an intent, a muted, an amber and a brown button (as badges), on a red title bar and a title drawn as a ' +
           'link (as badges), in a data view and in a key-value table. Each takes its words and its wash from the ' +
           'surface it sits on: dark words in a coloured tag are a dark shade of its colour, and every tag reaches ' +
-          '4.5:1 against its chip and stands apart from its surface. A minimal tag coloured transparent draws no wash.',
+          '4.5:1 against its chip and stands apart from its surface. A minimal tag coloured transparent draws no wash. ' +
+          'The muted button, a translucent grey over the white page, draws its own words dark, reaching 4.5:1 too.',
       },
     },
   },

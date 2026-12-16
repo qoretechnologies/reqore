@@ -908,7 +908,7 @@ const ReqoreSegmentedControl = memo(
           ...(hiddenSelectedItem && badgeProps.get(hiddenSelectedItem.value)),
           customTheme:
             isSelectedHidden && !hiddenSelectedIntent
-              ? { main: getReadableColorFrom(theme.main) }
+              ? { main: getReadableColorFrom(theme.main, undefined, undefined, undefined, theme.originalMain) }
               : customTheme,
           className: 'reqore-segmented-control-item reqore-segmented-control-more',
           label: moreLabel,
@@ -1058,7 +1058,7 @@ const ReqoreSegmentedControl = memo(
                   customTheme={
                     isSelected && !selectedItemIntent
                       ? {
-                          main: getReadableColorFrom(theme.main),
+                          main: getReadableColorFrom(theme.main, undefined, undefined, undefined, theme.originalMain),
                         }
                       : customTheme
                   }

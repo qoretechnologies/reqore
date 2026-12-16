@@ -40,18 +40,50 @@ export const getReadableColor: (
   const shouldDim = theme.text?.dim && dimmed;
   const from = fallback || theme.main!;
 
-  return getReadableColorFrom(from, shouldDim, ifLight, ifDark);
+  // a translucent main (an intent such as muted) is read as it is drawn, over the surface under it
+  return getReadableColorFrom(from, shouldDim, ifLight, ifDark, theme.originalMain);
 };
 
+/**
+ * `color` as it is drawn over `backdrop`: a translucent colour (Reqore's muted intent is `#44444450`)
+ * mixed with what shows through it, as one opaque colour. Read without what shows through it, a light
+ * surface's muted button drew white words on what was drawn light grey (1.4:1). An opaque colour is
+ * itself, and so is one either side does not give as a hex or `rgba()` (a name, an `rgb()`).
+ */
+export const getColorOver = (
+  color: TReqoreMultiTypeColor,
+  backdrop: TReqoreMultiTypeColor
+): TReqoreMultiTypeColor => {
+  const top = getRGBAFromHex(color);
+  const under = getRGBAFromHex(backdrop);
+  const read = [top.r, top.g, top.b, top.a, under.r, under.g, under.b].every(Number.isFinite);
+
+  if (!read || top.a >= 1) {
+    return color;
+  }
+
+  const channel = (over: number, below: number) =>
+    Math.round(over * top.a + below * (1 - top.a))
+      .toString(16)
+      .padStart(2, '0');
+
+  return `#${channel(top.r, under.r)}${channel(top.g, under.g)}${channel(top.b, under.b)}` as TReqoreHexColor;
+};
+
+/**
+ * Light or dark words for `from`. A translucent `from` is judged as it is drawn over `over` (the surface under it,
+ * `getColorOver`), where that is given; alone, by its hue.
+ */
 export const getReadableColorFrom = (
   from: TReqoreHexColor,
   dim?: boolean,
   ifLight?: TReqoreHexColor,
-  ifDark?: TReqoreHexColor
+  ifDark?: TReqoreHexColor,
+  over?: TReqoreMultiTypeColor
 ): TReqoreHexColor => {
   const returnIfLight = ifLight || lighten(dim ? 0.05 : 0, Colors.DARK);
   const returnIfDark = ifDark || darken(dim ? 0.05 : 0, Colors.LIGHT);
-  const fixedColor = hexAToRGBA(from);
+  const fixedColor = hexAToRGBA(over ? getColorOver(from, over) : from);
 
   return readableColor(fixedColor, returnIfLight, returnIfDark, false) as TReqoreHexColor;
 };
