@@ -4810,6 +4810,55 @@ export const LabelActions: Story = {
   },
 };
 
+export const AWordedLabelActionMovesTheActionsUnderTheTitle: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a 360px panel titled "Order sync failures" with a worded label action ("Explain") after the title and two actions (Refresh and Export, drawn as icons on a panel this narrow). The title, its action and the actions do not fit on one line, so the actions go under the title: the title and "Explain" are drawn whole.',
+      },
+    },
+  },
+  render: (args) => (
+    <div style={{ width: 360 }}>
+      <ReqorePanel {...args} />
+    </div>
+  ),
+  args: {
+    label: 'Order sync failures',
+    labelActions: [{ icon: 'QuestionLine', label: 'Explain', minimal: true, flat: true } as IReqorePanelAction],
+    actions: [
+      { icon: 'RefreshLine', label: 'Refresh' },
+      { icon: 'Download2Line', label: 'Export' },
+    ],
+    children: <ReqoreP>What failed in the last sync.</ReqoreP>,
+  },
+  play: async ({ canvasElement }) => {
+    const explain = await waitFor(() => {
+      const found = canvasElement.querySelector<HTMLElement>('.reqore-panel-label-action');
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    const header = canvasElement.querySelector<HTMLElement>('.reqore-panel-title')!;
+    const title = canvasElement.querySelector<HTMLElement>('.reqore-panel-title-label-box')!;
+    const heading = title.firstElementChild as HTMLElement;
+    await waitFor(() => {
+      // the label action is whole, inside the bar
+      expect(explain.getBoundingClientRect().right).toBeLessThanOrEqual(
+        header.getBoundingClientRect().right + 0.5
+      );
+      // the title is not cut, across or down (a clamped title is cut at its last line)
+      expect(heading.scrollWidth, 'the title is not cut across').toBeLessThanOrEqual(heading.clientWidth + 1);
+      expect(heading.scrollHeight, 'the title is not cut down').toBeLessThanOrEqual(heading.clientHeight + 1);
+      // the actions are under the title's line
+      const actionsBox = canvasElement.querySelector<HTMLElement>('.reqore-panel-title-actions')!;
+      expect(actionsBox.getBoundingClientRect().top, 'the actions are under the title').toBeGreaterThanOrEqual(
+        title.getBoundingClientRect().bottom - 1
+      );
+    });
+  },
+};
+
 const CloseOnlyTemplate: StoryFn<IReqorePanelProps> = (args) => (
   <ReqorePanel {...args} onClose={args.onClose ?? noop} closeTooltip='Hide the query form'>
     <ReqoreSegmentedControl

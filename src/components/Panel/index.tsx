@@ -728,6 +728,19 @@ const KEPT_ACTIONS_AT_THEIR_WIDTH: React.CSSProperties = { flex: '0 1 auto' };
 let titleMeasureCanvas: HTMLCanvasElement | undefined;
 
 /**
+ * What the title's own actions (`labelActions`) take on its line, in the panel's own px: they follow the name and are
+ * never shrunk away, so the title's line holds them too. Their width does not depend on where the panel's actions go.
+ */
+const labelActionsWidth = (header: HTMLElement, scale: number) =>
+  Array.from(header.querySelectorAll<HTMLElement>('.reqore-panel-label-action')).reduce((total, action) => {
+    const width = action.getBoundingClientRect().width / scale;
+
+    return width > 0
+      ? total + width + (parseFloat(getComputedStyle(action).marginLeft) || 0)
+      : total;
+  }, 0);
+
+/**
  * The box of actions that hold something with no width of its own (a Collection's search input, a group the
  * caller made `fluid`): it claims half the bar, as the growing group did beside the title before the actions
  * could go under it, so the search fills the room the title leaves; where half the bar does not fit beside the
@@ -850,6 +863,10 @@ const isBottomActionControl = (element: HTMLElement): boolean =>
  */
 export const getBottomActionsLeastWidth = (bar: HTMLElement): number => {
   const groups = Array.from(bar.children) as HTMLElement[];
+  /* In the bar's own px, as its width, its gaps and the text's least width are: a dialog scales in, and its
+     buttons read while it did were half their width, so actions that did not fit were kept on one line
+     (`getLayoutScale`). */
+  const scale = getLayoutScale(bar);
 
   return groups.reduce((total, group) => {
     const children = Array.from(group.children) as HTMLElement[];
@@ -857,8 +874,8 @@ export const getBottomActionsLeastWidth = (bar: HTMLElement): number => {
       (sum, child) =>
         sum +
         (isBottomActionControl(child)
-          ? child.getBoundingClientRect().width
-          : Math.min(getWholeWidth(child), BOTTOM_ACTIONS_TEXT_LEAST_WIDTH)),
+          ? child.getBoundingClientRect().width / scale
+          : Math.min(getWholeWidth(child) / scale, BOTTOM_ACTIONS_TEXT_LEAST_WIDTH)),
       0
     );
 
@@ -876,7 +893,7 @@ const getContentWidth = (bar: HTMLElement): number => {
 /**
  * Whether the actions in a bottom bar do not fit on its one line at their words' width: a box among them cut
  * (scrolled, or with words cut short), a group that folded something into its "⋯", the bar's content past its
- * edge, its controls and a readable width of its text wider than the bar, or buttons on more than one line.
+ * edge, its controls and a readable width of its text wider than the bar, or its items on more than one line.
  * Text that can wrap is counted at `BOTTOM_ACTIONS_TEXT_LEAST_WIDTH`, never at its whole sentence.
  */
 export const bottomActionsDoNotFit = (bar: HTMLElement): boolean => {
@@ -900,13 +917,34 @@ export const bottomActionsDoNotFit = (bar: HTMLElement): boolean => {
     return true;
   }
 
-  const lines = new Set(
-    Array.from(bar.querySelectorAll<HTMLElement>('.reqore-button')).map((button) =>
-      Math.round(button.getBoundingClientRect().top)
-    )
-  );
+  return countBottomActionLines(bar) > 1;
+};
 
-  return lines.size > 1;
+/**
+ * The lines a bottom bar's items take, each item a child of one of its groups: a group of controls inside it is one
+ * item, whatever its own buttons do. An item starts a new line only where it begins below every item of the line
+ * before, so items that share the line at different heights (a Submit under its own line of text, beside a Cancel in
+ * the middle of the line) are one line.
+ */
+const countBottomActionLines = (bar: HTMLElement): number => {
+  const boxes = (Array.from(bar.children) as HTMLElement[])
+    .flatMap((group) => Array.from(group.children) as HTMLElement[])
+    .map((item) => item.getBoundingClientRect())
+    .filter((box) => box.height > 0)
+    .sort((a, b) => a.top - b.top);
+  let lines = 0;
+  let lineBottom = -Infinity;
+
+  for (const box of boxes) {
+    if (box.top >= lineBottom - 1) {
+      lines += 1;
+      lineBottom = box.bottom;
+    } else {
+      lineBottom = Math.max(lineBottom, box.bottom);
+    }
+  }
+
+  return lines;
 };
 
 /**
@@ -3315,7 +3353,9 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
         ? 0
         : wrapActions
           ? (header.getBoundingClientRect().right - parent.getBoundingClientRect().right) / scale -
-            (parseFloat(getComputedStyle(header).paddingRight) || 0)
+            (parseFloat(getComputedStyle(header).paddingRight) || 0) -
+            // the title's own actions are past the title and stay on its line: no room for it to grow into
+            labelActionsWidth(header, scale)
           : innerWidth(header) -
             Array.from(header.children).reduce(
               (total, child) => total + child.getBoundingClientRect().width / scale,
@@ -3377,11 +3417,13 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
       isNarrow,
       wrapActions,
       titleBasis,
+      badgeSignature(labelActions),
     ]);
 
     /**
      * Where the actions may go under the title (`wrapActionsBelowTitle`), what the title claims on its
-     * line: its name alone, one line at its natural size, with the icon before it. Its badges are not
+     * line: its name and its own actions (`labelActions`), one line at its natural size, with the icon
+     * before it. Its badges are not
      * part of the claim: where the name and the actions fit on a line and the badges do not, the badges
      * go under the name (what is beside the title gives way before the title wraps) and the actions
      * stay beside it; the actions go under only where the name itself and they do not fit. A title's
@@ -3426,8 +3468,12 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
           const scale = getLayoutScale(header);
           const before =
             (node.getBoundingClientRect().left - header.getBoundingClientRect().left) / scale;
+          /* The title's own actions after its name (`labelActions`), on its line however it is drawn: counted
+             with the name, or the panel's actions stayed beside a title and its action that did not fit, and
+             both were cut. */
+          const after = labelActionsWidth(header, scale);
 
-          next = Math.ceil(before + name) + 1;
+          next = Math.ceil(before + name + after) + 1;
 
           /* The actions go under only where that saves the title something: a line, or a shrink or a cut.
              A title that needs two lines with the whole line to itself needs two beside the actions too
@@ -3483,8 +3529,8 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
               return clampLines + 1;
             };
             const besideRoom = barInner - actionsWidth - barGap;
-            const linesAlone = linesIn(barInner - before);
-            const linesBeside = linesIn(besideRoom - before);
+            const linesAlone = linesIn(barInner - before - after);
+            const linesBeside = linesIn(besideRoom - before - after);
 
             // a title of one line keeps its claim (its name), which keeps them beside it wherever they fit, and
             // keeps a panel sized by what it holds as wide as its name and its actions
@@ -3504,7 +3550,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
                they took a row of their own (an issue drawer at 599px). Actions with words go under first,
                and a title that cannot shrink (one the caller sizes, breadcrumbs) lets them. */
             const shrunkPx = Math.floor(px * ICON_ACTIONS_TITLE_SHRINK);
-            const shrunkClaim = Math.ceil(before + name * (shrunkPx / px)) + 1;
+            const shrunkClaim = Math.ceil(before + name * (shrunkPx / px) + after) + 1;
             /* What the line breaks on: the groups as they are drawn, not their controls' span (a folding group
                of one icon is 40px, its button 32). Icons are as wide under the title as beside it. */
             const actionsBoxWidth =
@@ -3547,6 +3593,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
       width,
       clampLines,
       badgeSignature(nonFloatingActions),
+      badgeSignature(labelActions),
       titleActionsDrawNoWords,
       fitsLabel,
       labelMinTextSize,
