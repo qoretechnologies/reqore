@@ -474,5 +474,5 @@ const StyledButton = styled.button<IReqoreButtonStyle>`
   transform ending is no resize, so nothing measured again); `clientWidth` hid it only by rounding. How to apply: a
   measuring effect in a component that can sit in a modal or a drawer takes the scale once and divides every box
   width and position by it; at rest the scale is 1 and fractions are kept. The bottom bar's least-width check
-  (`getBottomActionsLeastWidth` against `clientWidth`) still mixes the two. Gate: `Dialogs/Modal · A Two Line Title
-  Keeps Its Close Beside It On A Phone`.
+  (`getBottomActionsLeastWidth`) reads its buttons the same way. Gates: `Dialogs/Modal · A Two Line Title Keeps Its
+  Close Beside It On A Phone` and `__tests__/panelBottomActionsLeastWidth.test.ts` (a bar scaling in).
