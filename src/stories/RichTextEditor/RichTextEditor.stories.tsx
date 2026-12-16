@@ -1341,3 +1341,73 @@ export const TypingWhereTheCaretWasJustPutWhileTheHostRedraws: Story = {
     await waitFor(() => expect(args.onChange).toHaveBeenLastCalledWith(chipThenText('Xorder-1042')));
   },
 };
+
+/** The text the two stories below select and delete: a shop's domain, as a field asks for one. */
+const SHOP_DOMAIN = 'shop.example.com';
+const textOnly = (text: string) => [{ type: 'paragraph', children: [{ text }] }];
+
+/**
+ * Leaves the editor, clicks back into it, selects all its text with Ctrl+A and deletes it with `key` straight
+ * after. On a light page the browser reports the selection Ctrl+A made before the next key; a busy page (a host
+ * that is still drawing the click) handles the key first. The key is handed over in the same task as Ctrl+A,
+ * which is what that page does.
+ */
+const selectAllThenDelete =
+  (key: '{Backspace}' | '{Delete}'): Story['play'] =>
+  async ({ canvasElement, args }) => {
+    const doc = canvasElement.ownerDocument;
+    const editor = await waitFor(() => {
+      const el = doc.querySelector<HTMLElement>('[contenteditable="true"]');
+      expect(el?.textContent).toBe(SHOP_DOMAIN);
+      return el!;
+    });
+    const shownText = () => editor.textContent?.replace(/﻿/g, '');
+
+    // into the field, out of it, and back in with a click: the editor has the caret the click put
+    await userEvent.click(editor);
+    await userEvent.tab();
+    await waitFor(() => expect(editor.contains(doc.activeElement)).toBe(false));
+    await userEvent.click(editor);
+    await waitFor(() => expect(doc.activeElement).toBe(editor));
+    await sleep(200);
+
+    // a delete at the caret still deletes one character
+    await userEvent.keyboard('{Backspace}');
+    await waitFor(() => expect(shownText()).toBe('shop.example.co'));
+    await sleep(200);
+
+    await userEvent.keyboard(`{Control>}a{/Control}${key}`, { delay: null });
+
+    await waitFor(() => expect(shownText()).toBe(''));
+    await waitFor(() => expect(args.onChange).toHaveBeenLastCalledWith(textOnly('')));
+  };
+
+export const SelectAllAndBackspaceEmptiesTheField: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders RichTextEditor holding a domain. The field is left and clicked back into, its text selected with Ctrl+A and Backspace pressed straight after: the field is empty. The editor used to delete one character at the caret the click had put, when the key came before the page reported the selection.',
+      },
+    },
+    // Interaction-only: the play is the guard, and `Empty` pictures an empty editor.
+    qlip: { skip: true },
+  },
+  args: { value: textOnly(SHOP_DOMAIN) as never, onChange: fn() },
+  play: selectAllThenDelete('{Backspace}'),
+};
+
+export const SelectAllAndDeleteEmptiesTheField: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders RichTextEditor holding a domain. The field is left and clicked back into, its text selected with Ctrl+A and Delete pressed straight after: the field is empty, as with Backspace.',
+      },
+    },
+    // Interaction-only: the play is the guard, and `Empty` pictures an empty editor.
+    qlip: { skip: true },
+  },
+  args: { value: textOnly(SHOP_DOMAIN) as never, onChange: fn() },
+  play: selectAllThenDelete('{Delete}'),
+};
