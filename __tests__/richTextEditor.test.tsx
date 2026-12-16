@@ -327,3 +327,22 @@ test('a chip in an editable text is not a tab stop of its own', () => {
   expect(tabStops.filter((el) => editable.contains(el) && el !== editable)).toEqual([]);
 });
 
+
+test('its invisible container does not round, so it never clips the editable box’s corners', () => {
+  render(
+    <ReqoreUIProvider>
+      <ReqoreLayoutContent>
+        <ReqoreContent>
+          <ReqoreRichTextEditor value={emptyValue} onChange={() => undefined} />
+        </ReqoreContent>
+      </ReqoreLayoutContent>
+    </ReqoreUIProvider>
+  );
+
+  const editable = document.querySelector('[contenteditable="true"]') as HTMLElement;
+  const container = editable.closest('.reqore-panel') as HTMLElement;
+  expect(container).toBeTruthy();
+  // a rounded panel clips (`overflow: hidden`): with the theme's panel radius larger than the box's own,
+  // the box's corners were cut off
+  expect(getComputedStyle(container).borderRadius).toBe('0px');
+});

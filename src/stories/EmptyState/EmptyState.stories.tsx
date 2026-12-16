@@ -1,6 +1,7 @@
 import { StoryObj } from '@storybook/react';
+import { expect } from 'storybook/test';
 import { ReqoreEmptyState } from '../../components/EmptyState';
-import { ReqoreButton, ReqoreControlGroup } from '../../index';
+import { ReqoreButton, ReqoreControlGroup, ReqoreP } from '../../index';
 import { StoryMeta } from '../utils';
 import { ALL_SIZES } from '../utils/args';
 
@@ -384,4 +385,64 @@ export const RadiusSize: Story = {
       ))}
     </ReqoreControlGroup>
   ),
+};
+
+// Every line of a wrapped title, and every action, sits on the card's centre line. Measured: at phone
+// width the title wraps to the full width and a block of actions is wider than its button, and both
+// used to sit on the left while the description was centred.
+export const CentredOnAPhone: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders EmptyState at phone width with a title that wraps, a description, a button and a wider line under it. Every line of the title and every action is centred under the icon, like the description.',
+      },
+    },
+    viewport: { defaultViewport: 'mobile1' },
+    qlip: { viewport: { width: 380, height: 700 } },
+  },
+  // The card is as wide as a phone's content column in every runner, so the title always wraps.
+  render: (args) => (
+    <div style={{ width: 340 }}>
+      <ReqoreEmptyState
+        {...args}
+        fluid
+        icon='CloudOffLine'
+        title='The server cannot be reached right now'
+        description='Check your connection and try again. Nothing you changed has been lost.'
+        actions={
+          <>
+            <ReqoreButton icon='RefreshLine' data-testid='empty-state-action'>
+              Try again
+            </ReqoreButton>
+            <ReqoreP
+              size='small'
+              data-testid='empty-state-wide-line'
+              style={{ textAlign: 'center' }}
+            >
+              A longer line beneath the button, wider than the button itself
+            </ReqoreP>
+          </>
+        }
+      />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const content = canvasElement.querySelector('.reqore-empty-state-content') as HTMLElement;
+    const title = canvasElement.querySelector('.reqore-empty-state-title') as HTMLElement;
+    const button = canvasElement.querySelector('[data-testid="empty-state-action"]') as HTMLElement;
+    const centreOf = (rect: DOMRect) => rect.left + rect.width / 2;
+    const centre = centreOf(content.getBoundingClientRect());
+
+    await expect(getComputedStyle(title).textAlign).toBe('center');
+    // Each line box of the wrapped title is centred, not only the heading's own box.
+    const range = document.createRange();
+    range.selectNodeContents(title);
+    const lines = Array.from(range.getClientRects());
+    await expect(lines.length).toBeGreaterThan(1);
+    for (const line of lines) {
+      await expect(Math.abs(centreOf(line) - centre)).toBeLessThan(2);
+    }
+    await expect(Math.abs(centreOf(button.getBoundingClientRect()) - centre)).toBeLessThan(2);
+  },
 };

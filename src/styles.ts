@@ -1,5 +1,6 @@
 import { css } from 'styled-components';
 import { StyledTextEffect } from './components/Effect';
+import { reqoreMedia } from './constants/breakpoints';
 import { StyledIconWrapper } from './components/Icon';
 import styled, { omitStyleProps } from './helpers/styled';
 
@@ -116,10 +117,24 @@ export const ChildActiveIconScale = css`
   }
 `;
 
+/** The icon grows under the pointer, only where a pointer hovers (`reqoreMedia.hover`). */
 export const ScaleIconOnHover = css`
-  &:hover {
-    ${ActiveIconScale}
+  @media ${reqoreMedia.hover} {
+    &:hover {
+      ${ActiveIconScale}
+    }
   }
+`;
+
+/**
+ * A control's box is its size's height, whatever the flex host around it does. A `height` alone is
+ * only a flex item's starting size: in a column host a control that may shrink (an input, or a
+ * `fixed` checkbox, both `flex: 0 1 auto`) was drawn shorter than its size, so a search box above a
+ * long list stood at half its height with the list over its lower half. Its height is its floor too.
+ */
+export const controlHeight = (px: number) => css`
+  height: ${px}px;
+  min-height: ${px}px;
 `;
 
 export const DisabledElement = css`

@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { reqoreMedia } from '../../constants/breakpoints';
 import styled from '../../helpers/styled';
 import { IReqoreTheme } from '../../constants/theme';
 import { changeLightness, getMainBackgroundColor } from '../../helpers/colors';
@@ -59,8 +60,10 @@ const StyledThumb = styled.div<IStyledThumbProps>`
     opacity 0.3s ease-out,
     background-color 0.15s ease-out;
 
-  &:hover {
-    opacity: ${({ $idle, $dragging }) => ($idle ? 0 : $dragging ? 0.85 : 0.85)};
+  @media ${reqoreMedia.hover} {
+    &:hover {
+      opacity: ${({ $idle, $dragging }) => ($idle ? 0 : $dragging ? 0.85 : 0.85)};
+    }
   }
 `;
 

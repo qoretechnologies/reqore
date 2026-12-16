@@ -17,6 +17,8 @@ import { StoryMeta } from '../utils';
 const LONG = 'Deploy the order-router workflow to the production cluster';
 const LONGER =
   'Quarterly reconciliation of partner invoices against the ledger, with retries';
+/** Longer than a small panel's two lines hold at 240px, even shrunk, so its title is cut. */
+const PANEL_TITLE = `${LONGER}, and a summary for each partner`;
 
 /** A single-line clip an app might put on any text element of its own. */
 const CLIP: CSSProperties = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
@@ -31,7 +33,7 @@ const Column = ({ optOut }: { optOut?: boolean }) => (
       <ReqoreButton icon='RocketLine' fluid>
         {LONG}
       </ReqoreButton>
-      <ReqorePanel label={LONGER} size='small' minimal flat>
+      <ReqorePanel label={PANEL_TITLE} size='small' minimal flat>
         <ReqoreP style={CLIP}>{LONG}</ReqoreP>
       </ReqorePanel>
       <ReqoreTable
@@ -87,9 +89,19 @@ export const Resting: Story = {
     docs: {
       description: {
         story:
-          'Renders a 240px column of truncated Reqore text — a button label, a panel title and its paragraph, a table cell, a heading and a span — with the pointer elsewhere: each shows its ellipsis exactly as before, since the marquee only runs while hovered.',
+          'Renders a 240px column of truncated Reqore text — a button label, a panel title cut at its two lines and its paragraph, a table cell, a heading and a span — with the pointer elsewhere: each shows its ellipsis exactly as before, since the marquee only runs while hovered.',
       },
     },
+  },
+  play: async ({ canvasElement }) => {
+    // The panel title is cut: two lines do not hold it even shrunk, so it ends in its ellipsis.
+    await waitFor(() => {
+      const title = canvasElement.querySelector<HTMLElement>(
+        '.reqore-panel-title-label-box .reqore-heading'
+      );
+      expect(title).not.toBeNull();
+      expect(title!.scrollHeight).toBeGreaterThan(title!.clientHeight);
+    });
   },
 };
 

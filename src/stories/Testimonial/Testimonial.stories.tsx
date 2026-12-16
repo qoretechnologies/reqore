@@ -5,6 +5,8 @@ import { TSizes } from '../../constants/sizes';
 import { StoryMeta } from '../utils';
 import { ALL_SIZES } from '../utils/args';
 
+import { ThemedSurfaceComparison } from '../utils/themedSurface';
+import { STORY_PORTRAIT } from '../utils/images';
 const meta = {
   title: 'Display/Testimonial',
   component: ReqoreTestimonial,
@@ -47,8 +49,7 @@ export const WithAvatarImage: Story = {
     quote: SAMPLE_QUOTE,
     author: 'Mira Patel',
     role: 'Director of Platform · Acme',
-    avatar:
-      'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=128&h=128&fit=crop&crop=face',
+    avatar: STORY_PORTRAIT,
     rating: 4.5,
   },
 };
@@ -575,5 +576,26 @@ export const RadiusSize: Story = {
         />
       ))}
     </ReqoreControlGroup>
+  ),
+};
+
+export const ThemedPanelSurface: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a testimonial on the default and on the themed surface: with `theme.panel` set the card sits on the panel surface, edged with the hairline.',
+      },
+    },
+  },
+  render: () => (
+    <ThemedSurfaceComparison>
+      <ReqoreTestimonial
+        quote='The new theme made the whole app read as one product.'
+        author='Avery Chen'
+        role='Lead Engineer · Northwind'
+        avatarIcon='UserSmileLine'
+      />
+    </ThemedSurfaceComparison>
   ),
 };

@@ -78,20 +78,28 @@ jobs:
           yarn test:stories 2>&1 | tee qlip-output.log
 
       # qlip prints one line after uploading visual snapshots, e.g.:
-      #   [qlip] uploaded build 20260629-123456 (12 fragments, …) → <server-url>
+      #   [qlip] uploaded build 20261215-112105: 1483 entries from 107 contexts (…) → <server-url>
+      # (older versions: "uploaded build 20260629-123456 (12 fragments, …)"; the id ends at a colon or a space)
       # The buildId is server-assigned (a timestamp, NOT github.run_id), so we
       # scrape it here and expose the dashboard link for the Discord message —
       # this replaces the old dead Storybook/Chromatic links. Runs even on test
       # failure (qlip captures-on-error, so the build still exists).
+      # It fails the run when the story tests ran with an upload token and no
+      # build was uploaded: qlip reports a failed upload ("[qlip] upload failed:
+      # fetch failed") without failing the tests, and a green run then had no
+      # build for anyone to review.
       - name: Resolve qlip build link
         id: qlip
         env:
           VISUAL_REVIEW_SERVER: ${{ vars.VISUAL_REVIEW_SERVER }}
+          # read only to tell whether one is set; a fork's pull request has none
+          QLIP_UPLOAD_TOKEN: ${{ secrets.QLIP_UPLOAD_TOKEN }}
+          STORY_TESTS: ${{ steps.story_tests.outcome }}
         if: always()
         run: |
           # Strip any ANSI colour codes so the scraped URL/id stay clean.
           LINE=$(grep -aE '\[qlip\] uploaded build ' qlip-output.log | tail -1 | sed -E 's/\x1b\[[0-9;]*m//g' || true)
-          BUILD_ID=$(printf '%s' "$LINE" | sed -nE 's/.*uploaded build ([^ ]+) .*/\1/p')
+          BUILD_ID=$(printf '%s' "$LINE" | sed -nE 's/.*uploaded build ([^ :]+).*/\1/p')
           SERVER=$(printf '%s' "$LINE" | sed -nE 's/.* → (https?:[^ ]+).*/\1/p')
           SERVER=${SERVER:-$VISUAL_REVIEW_SERVER}
           echo "Resolved qlip build='${BUILD_ID:-<none>}' server='${SERVER}'"
@@ -99,6 +107,11 @@ jobs:
             echo "build_id=$BUILD_ID" >> "$GITHUB_OUTPUT"
             # Dashboard builds are global (no project): /builds/<buildId>.
             echo "url=$SERVER/builds/$BUILD_ID" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -z "$BUILD_ID" ] && [ -n "$QLIP_UPLOAD_TOKEN" ] && { [ "$STORY_TESTS" = success ] || [ "$STORY_TESTS" = failure ]; }; then
+            REASON=$(grep -aE '\[qlip\] upload' qlip-output.log 2>/dev/null | tail -1 | sed -E 's/\x1b\[[0-9;]*m//g' || true)
+            echo "::error title=No visual build::The story tests ran with an upload token, but no visual build was uploaded: ${REASON:-qlip printed no upload line}"
+            exit 1
           fi
 
       - name: Save release version to outputs

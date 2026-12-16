@@ -1,5 +1,13 @@
 import { omit, size } from 'lodash';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  KeyboardEvent as ReactKeyboardEvent,
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { ReqoreDropdown, ReqoreInput } from '../..';
 import { TSizes } from '../../constants/sizes';
 import ReqoreControlGroup, { IReqoreControlGroupProps } from '../ControlGroup';
@@ -108,6 +116,12 @@ export interface IReqoreSelectCommonProps<TValue extends TReqoreSelectValue = st
   canCreateItems?: TReqoreSelectCanCreateItems<TValue>;
   selectedItemEffect?: IReqoreEffect;
   selectedItemSize?: TSizes;
+  /**
+   * Lets every chosen chip's label flow onto more lines instead of ending in an ellipsis, so a long
+   * value in a narrow column reads whole. It holds for a typed value no item offers too. An item's
+   * own `wrap` wins.
+   */
+  selectedItemWrap?: boolean;
   selectorProps?: Omit<IReqoreInputProps, 'value' | 'onValueChange'> & IReqoreDropdownProps;
   openOnMount?: IReqoreDropdownProps['isDefaultOpen'];
   enterKeySelects?: boolean;
@@ -131,6 +145,21 @@ export interface IReqoreSelectCommonProps<TValue extends TReqoreSelectValue = st
    * Defaults to `'Create new'`.
    */
   createItemLabelPrefix?: string;
+  /**
+   * What the entry offering the typed text looks like (`canCreateItems`), merged over its default: a green entry
+   * with a plus, labelled `${createItemLabelPrefix} "${query}"`. A function of the typed text gives a label whose
+   * words come in another order. `effect: undefined` drops the green, for a select whose typed text is simply an
+   * answer rather than a new record.
+   */
+  createItemProps?:
+    | Partial<Omit<TReqoreSelectItem<TValue>, 'value'>>
+    | ((query: string) => Partial<Omit<TReqoreSelectItem<TValue>, 'value'>>);
+  /**
+   * Whether the "no existing items found" line is shown while the typed text is offered (`canCreateItems`).
+   * Defaults to `true`. `false` leaves the offer alone in the list: where the typed text is a value in its own right,
+   * nothing "existing" was missed, and the line only repeats that the text is new.
+   */
+  showNoMatchWhileCreating?: boolean;
   /** Placeholder for the search input when items cannot be created. Defaults to `'Type to search...'`. */
   searchPlaceholder?: string;
   /** Placeholder for the search input when `canCreateItems` is true. Defaults to `'Type to search or create an item...'`. */
@@ -178,7 +207,10 @@ export interface IReqoreSelectBaseProps<
 }
 
 export interface IReqoreSelectItemProps
-  extends Pick<IReqoreSelectCommonProps, 'selectedItemEffect' | 'selectedItemSize' | 'disabled'> {
+  extends Pick<
+    IReqoreSelectCommonProps,
+    'selectedItemEffect' | 'selectedItemSize' | 'selectedItemWrap' | 'disabled'
+  > {
   /** Whatever a select holds: the chip draws an item, it does not match one. */
   item: TReqoreSelectItem<TReqoreSelectValue>;
   onClick?: () => void;
@@ -201,6 +233,7 @@ export const ReqoreSelectItem = memo(
     onClick,
     selectedItemEffect,
     selectedItemSize,
+    selectedItemWrap,
     onItemClickIcon,
     disabled,
   }: IReqoreSelectItemProps) => {
@@ -251,6 +284,7 @@ export const ReqoreSelectItem = memo(
         intent={item.intent}
         effect={!item.intent ? item.effect || selectedItemEffect : undefined}
         size={selectedItemSize}
+        wrap={item.wrap ?? selectedItemWrap}
         onClick={onClick}
         rightIcon={
           item.disabled
@@ -276,6 +310,7 @@ export const ReqoreSelectBase = <TValue extends TReqoreSelectValue = string>({
   items = [],
   selectedItemEffect,
   selectedItemSize,
+  selectedItemWrap,
   selectorProps,
   openOnMount,
   enterKeySelects,
@@ -291,6 +326,8 @@ export const ReqoreSelectBase = <TValue extends TReqoreSelectValue = string>({
   customItemsDividerLabel = 'Custom Items',
   matchingItemsDividerLabel = 'Items matching your query',
   createItemLabelPrefix = 'Create new',
+  createItemProps,
+  showNoMatchWhileCreating = true,
   searchPlaceholder = 'Type to search...',
   createItemPlaceholder = 'Type to search or create an item...',
   ...rest
@@ -298,6 +335,8 @@ export const ReqoreSelectBase = <TValue extends TReqoreSelectValue = string>({
   const [createdItems, setCreatedItems] = useState<TReqoreSelectItem<TValue>[]>([]);
   const [query, setQuery] = useState<string>('');
   const popoverData = useRef<IPopoverControls>(undefined);
+  /** The group holding the select's own box, to give the box its focus back after a pick. */
+  const boxGroupRef = useRef<HTMLDivElement>(null);
   const [focused, setFocused] = useState<boolean>(false);
   const isSelectorDisabled = Boolean(
     disabled || selectorProps?.disabled || (!size(items) && !size(createdItems) && !canCreateItems)
@@ -357,6 +396,19 @@ export const ReqoreSelectBase = <TValue extends TReqoreSelectValue = string>({
       // it, so close it here too.
       if (single) {
         popoverData.current?.close();
+
+        /* A pick made in the list took the focus into it, and the list went away with the focus:
+           it was left on the page, and a page that keeps a focused field where it is (a chat that
+           follows its newest line unless a field has the focus) scrolled the answered field away.
+           The box gets it back, as a combobox's does. A focus does not open the list, so it stays
+           closed. Not when the focus went somewhere on purpose. */
+        window.requestAnimationFrame(() => {
+          const box = boxGroupRef.current?.querySelector('input');
+          const active = document.activeElement;
+          if (box && (!active || active === document.body || !active.isConnected)) {
+            box.focus({ preventScroll: true });
+          }
+        });
       }
     },
     [createdItems, value, items, addRemoveItem, single]
@@ -388,24 +440,24 @@ export const ReqoreSelectBase = <TValue extends TReqoreSelectValue = string>({
     }));
 
     const nothingMatched: boolean = Boolean(query) && !size(filteredItems);
+    // the typed text is offered as a value of its own when no item is exactly it
+    const offersQuery: boolean =
+      Boolean(query) &&
+      Boolean(canCreateItems) &&
+      !filteredItems.some((item: TReqoreSelectItem<TValue>) => item.value === query);
 
-    if (nothingMatched) {
+    if (nothingMatched && (showNoMatchWhileCreating || !offersQuery)) {
       filteredItems = [
         { label: noMatchingItemsLabel, readOnly: true, minimal: true, icon: 'ForbidLine' },
       ];
     }
 
-    // If there is a query and there are filtered items
-    // and there is no item that exactly matches the query, add it to the list
-    if (
-      query &&
-      !filteredItems.some((item: TReqoreSelectItem<TValue>) => item.value === query) &&
-      canCreateItems
-    ) {
+    if (offersQuery) {
+      const ownProps =
+        typeof createItemProps === 'function' ? createItemProps(query) : createItemProps;
       filteredItems = [
         createdSelectItem<TValue>(query, {
           label: `${createItemLabelPrefix} "${query}"`,
-          isNew: true,
           icon: 'AddCircleLine',
           minimal: true,
           flat: false,
@@ -417,6 +469,9 @@ export const ReqoreSelectBase = <TValue extends TReqoreSelectValue = string>({
               },
             },
           },
+          ...ownProps,
+          // what makes it the typed text's entry, whatever it looks like
+          isNew: true,
         }),
         // No divider when nothing matched: it would head a section whose only
         // content is the line saying the section is empty.
@@ -435,6 +490,9 @@ export const ReqoreSelectBase = <TValue extends TReqoreSelectValue = string>({
     noMatchingItemsLabel,
     matchingItemsDividerLabel,
     createItemLabelPrefix,
+    canCreateItems,
+    createItemProps,
+    showNoMatchWhileCreating,
   ]);
 
   const handleKeyDown = useCallback(
@@ -450,6 +508,26 @@ export const ReqoreSelectBase = <TValue extends TReqoreSelectValue = string>({
       }
     },
     [items, createdItems, query, canCreateItems, focused]
+  );
+
+  /* ArrowDown or ArrowUp, or Enter with nothing typed, on a box whose list is closed: the keyboard's
+     way to ask for the list, as a press is the pointer's. Typing opens it too (the query effect). */
+  const handleOpeningKey = useCallback(
+    (event: ReactKeyboardEvent<HTMLInputElement>) => {
+      selectorProps?.onKeyDown?.(event);
+      if (isSelectorDisabled || popoverData.current?.isOpen()) {
+        return;
+      }
+      if (
+        event.key === 'ArrowDown' ||
+        event.key === 'ArrowUp' ||
+        (event.key === 'Enter' && !query)
+      ) {
+        event.preventDefault();
+        popoverData.current?.open();
+      }
+    },
+    [isSelectorDisabled, query, selectorProps]
   );
 
   const getItemByValue = useCallback(
@@ -482,6 +560,7 @@ export const ReqoreSelectBase = <TValue extends TReqoreSelectValue = string>({
               }
               selectedItemEffect={selectedItemEffect}
               selectedItemSize={selectedItemSize}
+              selectedItemWrap={selectedItemWrap}
               disabled={disabled}
             />
           ))}
@@ -497,22 +576,30 @@ export const ReqoreSelectBase = <TValue extends TReqoreSelectValue = string>({
         </ReqoreTagGroup>
       ) : null}
 
-      <ReqoreControlGroup minimal={rest.minimal} flat={rest.flat} size={rest.size}>
+      <ReqoreControlGroup
+        ref={boxGroupRef}
+        minimal={rest.minimal}
+        flat={rest.flat}
+        size={rest.size}
+      >
         <ReqoreDropdown<IReqoreInputProps>
           useTargetWidth
           handler='click'
-          placement='auto-start'
+          /* Under the box, or over it where there is no room below: never beside it. `auto` took
+             whichever side had the most room, and in a form with its labels to the left of its
+             fields that was the left, so the list lay over the labels. */
+          placement='bottom-start'
           placeholder={canCreateItems ? createItemPlaceholder : searchPlaceholder}
           {...selectorProps}
           disabled={isSelectorDisabled}
           multiSelect={!single}
-          onFocus={() => {
-            setFocused(true);
-
-            if (!isSelectorDisabled) {
-              popoverData.current?.open();
-            }
-          }}
+          /* The list opens at the person's own gesture: a press on the box (the dropdown's
+             click), typing in it, or a key that asks for it (`handleOpeningKey`). Not at a
+             focus: a form that puts the caret in its first field opened the list over the form
+             by itself, before anyone asked. One way in, so a tap on a box that has the focus
+             opens the list and a second tap leaves it open. */
+          onFocus={() => setFocused(true)}
+          onKeyDown={handleOpeningKey}
           onBlur={() => setFocused(false)}
           passPopoverData={(data) => (popoverData.current = data)}
           component={ReqoreInput}

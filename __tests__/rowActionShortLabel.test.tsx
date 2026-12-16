@@ -22,8 +22,8 @@ import { SIZE_TO_PX } from '../src/constants/sizes';
  */
 
 /*
- * Every observer reports the width it is told. Installed before the components are imported: the table's
- * `useMeasure` settles at import time on a version that measures nothing where there is no ResizeObserver.
+ * Every observer reports the width it is told. Installed before the components are imported, so that every
+ * observer the table makes (`useMeasuredSize`) is this one.
  */
 const SizedResizeObserver = vi.hoisted(() => {
   class Observer {

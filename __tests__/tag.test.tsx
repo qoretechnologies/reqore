@@ -344,14 +344,58 @@ test('Lets a capped <Tag /> shrink below its label', () => {
   expect(content.justifyContent).toBe('flex-start');
 });
 
-test('Leaves an uncapped <Tag /> exactly as it was', () => {
-  // The default must not change: every existing tag keeps the same DOM and the same
-  // no-shrink wrapper, so nothing that relies on a tag sizing to its label moves.
+test('Sizes an uncapped <Tag /> to its label, ending it in an ellipsis in a narrower box', () => {
+  // An uncapped tag still sizes to its label: its wrapper does not shrink in a row, so
+  // nothing that relies on a tag being as wide as its label moves. It is held to its
+  // container (max-width: 100%), and there a label longer than the box used to be cut
+  // at both ends, its start hidden. The label now has a box of its own that may go
+  // below its text, so it ends in an ellipsis with its start whole.
   renderTag({ label: 'a-very-long-label-that-will-not-fit' });
 
-  expect(tagLabel()).toBeNull();
-  expect(getComputedStyle(tagContent()).flexShrink).toBe('0');
+  const wrapper = getComputedStyle(tagContent());
+  const label = tagLabel();
+
   expect(getComputedStyle(tag()).maxWidth).toBe('100%');
+  expect(wrapper.flexShrink).toBe('0');
+  expect(wrapper.minWidth).toBe('0px');
+  expect(label.textContent).toBe('a-very-long-label-that-will-not-fit');
+  expect(getComputedStyle(label).textOverflow).toBe('ellipsis');
+  expect(getComputedStyle(label).whiteSpace).toBe('nowrap');
+});
+
+test('Clips a truncating <Tag /> label at its end only, never a glyph below its line', () => {
+  // The label hides its overflow at its padding edge, and its line is 1.1 times its text:
+  // the tail of a "g" and the underscore of "_id" hang below that line and were cut off. Room above and below,
+  // given back by a negative margin, keeps it whole without moving the label.
+  renderTag({ label: '_id' });
+
+  const label = getComputedStyle(tagLabel()!);
+
+  expect(label.paddingTop).toBe('0.2em');
+  expect(label.paddingBottom).toBe('0.2em');
+  expect(label.marginTop).toBe('-0.2em');
+  expect(label.marginBottom).toBe('-0.2em');
+});
+
+test('Leaves an uncapped <Tag /> with a key, or a fixed one, as it was', () => {
+  // A key splits the tag evenly between itself and the label, and a fixed tag has asked
+  // to keep its label whole: neither gets the label box, so both keep the DOM they had.
+  const { rerender } = renderTag({ labelKey: 'POST', label: 'https://host/webhooks/x' });
+
+  expect(tagLabel()).toBeNull();
+  expect(getComputedStyle(tagContent()).minWidth).not.toBe('0px');
+
+  rerender(
+    <ReqoreUIProvider>
+      <ReqoreLayoutContent>
+        <ReqoreContent>
+          <ReqoreTag label='a-very-long-label-that-will-not-fit' fixed />
+        </ReqoreContent>
+      </ReqoreLayoutContent>
+    </ReqoreUIProvider>
+  );
+
+  expect(tagLabel()).toBeNull();
 });
 
 test('Does not truncate a <Tag /> that wraps or has a fixed width', () => {
@@ -435,13 +479,15 @@ test('Truncates a <Tag /> at the end by default', () => {
   expect(document.querySelector('.reqore-tag-label-head')).toBeNull();
 });
 
-test('Ignores truncate on an uncapped <Tag />', () => {
-  // There is nothing to drop until the label is capped, so the label must not be
-  // split into two elements for no reason.
+test('Ends an uncapped <Tag /> at its end even when asked to truncate in the middle', () => {
+  // A middle cut keeps a tail of a known share of a known box, which only a cap gives.
+  // Without one the label is not split into two elements; it ends in an ellipsis if
+  // its container is narrower than it, as every uncapped label does.
   renderTag({ label: 'https://host/webhooks/paddle-notifications', truncate: 'middle' });
 
-  expect(document.querySelector('.reqore-tag-label')).toBeNull();
+  expect(tagLabel()).toBeTruthy();
   expect(document.querySelector('.reqore-tag-label-head')).toBeNull();
+  expect(document.querySelector('.reqore-tag-label-tail')).toBeNull();
 });
 
 test('Does not split a numeric <Tag /> label', () => {
@@ -599,5 +645,54 @@ describe('appearance', () => {
     );
 
     expect(tagStyle().backgroundColor).toBe('rgba(142, 68, 173, 0.2)');
+  });
+});
+
+describe('ReqoreTag inline', () => {
+  afterEach(cleanup);
+
+  const renderInSentence = (inline?: boolean) =>
+    render(
+      <ReqoreUIProvider>
+        <ReqoreLayoutContent>
+          <ReqoreContent>
+            <p>
+              The key is order-
+              <ReqoreTag
+                inline={inline}
+                icon='PriceTag3Line'
+                label='Receive order › Customer › Shipping address › Postal code'
+              />
+              -suffix.
+            </p>
+          </ReqoreContent>
+        </ReqoreLayoutContent>
+      </ReqoreUIProvider>
+    );
+
+  test('a tag inside a sentence is inline all the way down, so it wraps with the words', () => {
+    renderInSentence(true);
+    const tag = document.querySelector<HTMLElement>('.reqore-tag')!;
+    const style = window.getComputedStyle(tag);
+
+    expect(style.display).toBe('inline');
+    expect(style.whiteSpace).toBe('normal');
+    expect(window.getComputedStyle(tag.querySelector('.reqore-tag-content')!).display).toBe(
+      'inline'
+    );
+    // the leading icon stays one small box on the line, not a line of its own
+    expect(window.getComputedStyle(tag.querySelector('.reqore-tag-key-content')!).display).toBe(
+      'inline-flex'
+    );
+    // its whole label is there, and the flag is not an attribute of the element
+    expect(tag.textContent).toContain('Postal code');
+    expect(tag.hasAttribute('inline')).toBe(false);
+  });
+
+  test('without inline a tag stays the one box it always was', () => {
+    renderInSentence();
+    const tag = document.querySelector<HTMLElement>('.reqore-tag')!;
+
+    expect(window.getComputedStyle(tag).display).toBe('inline-flex');
   });
 });

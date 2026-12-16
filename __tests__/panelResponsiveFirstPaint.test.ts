@@ -4,8 +4,8 @@ import { panelIsSmall } from '../src/components/Panel/responsive';
 /**
  * The first paint of a panel must not be a narrow one.
  *
- * `useMeasure` reports `width: 0` until its ResizeObserver fires, one frame
- * after the first paint. `width < 480` alone was therefore true for EVERY panel
+ * The measured width is 0 until the panel has been measured (with react-use's
+ * `useMeasure`, used then, not until a frame after the first paint). `width < 480` alone was therefore true for EVERY panel
  * on its first render: each painted with its control buttons hidden and its
  * action groups wrapped, then snapped to the wide layout a frame later, moving
  * everything below it.

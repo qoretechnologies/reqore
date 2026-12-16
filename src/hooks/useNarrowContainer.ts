@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { readContentBox } from './useMeasuredSize';
 
 /**
  * Default width below which a row's actions wrap under its label.
@@ -64,13 +65,7 @@ export const useNarrowContainer = <T extends HTMLElement = HTMLDivElement>(
     }
 
     // The content box, as the observer reports it: the client width less the padding.
-    const style = getComputedStyle(node);
-    const width =
-      node.clientWidth -
-      (parseFloat(style.paddingLeft) || 0) -
-      (parseFloat(style.paddingRight) || 0);
-
-    read(width);
+    read(readContentBox(node).width);
   }, [breakpoint]);
 
   useEffect(() => {

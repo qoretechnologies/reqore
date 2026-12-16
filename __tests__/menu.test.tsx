@@ -196,3 +196,52 @@ describe('<MenuItem /> scrollIntoView', () => {
     expect(scrollIntoView).not.toHaveBeenCalled();
   });
 });
+
+test("A transparent <Menu /> fades its rows at its top edge once they are scrolled past it, and only then", () => {
+  const { rerender } = render(
+    <ReqoreUIProvider>
+      <ReqoreMenu maxHeight='120px' transparent>
+        <ReqoreMenuDivider label='Show / hide columns' />
+        {Array.from({ length: 12 }, (_, index) => (
+          <ReqoreMenuItem key={index} label={`Column ${index + 1}`} />
+        ))}
+      </ReqoreMenu>
+    </ReqoreUIProvider>
+  );
+  const menu = document.querySelector('.reqore-menu') as HTMLElement;
+  const scrollTo = (scrollTop: number) => {
+    Object.defineProperty(menu, 'clientHeight', { value: 120, configurable: true });
+    Object.defineProperty(menu, 'scrollHeight', { value: 480, configurable: true });
+    Object.defineProperty(menu, 'scrollTop', { value: scrollTop, configurable: true });
+    fireEvent.scroll(menu);
+  };
+
+  // at the top, nothing is past the edge
+  scrollTo(0);
+  expect(menu.classList.contains('reqore-menu-fade-top')).toBe(false);
+  expect(menu.classList.contains('reqore-menu-more-below')).toBe(true);
+
+  // scrolled, the rows past the top fade out there
+  scrollTo(40);
+  expect(menu.classList.contains('reqore-menu-fade-top')).toBe(true);
+  expect(getComputedStyle(menu).getPropertyValue('mask-image')).toContain('linear-gradient');
+
+  // back at the top, the fade goes
+  scrollTo(0);
+  expect(menu.classList.contains('reqore-menu-fade-top')).toBe(false);
+  expect(getComputedStyle(menu).getPropertyValue('mask-image')).not.toContain('linear-gradient');
+
+  // a menu with its own background keeps its plain edge: a mask would fade the background too
+  rerender(
+    <ReqoreUIProvider>
+      <ReqoreMenu maxHeight='120px'>
+        {Array.from({ length: 12 }, (_, index) => (
+          <ReqoreMenuItem key={index} label={`Column ${index + 1}`} />
+        ))}
+      </ReqoreMenu>
+    </ReqoreUIProvider>
+  );
+  scrollTo(40);
+  expect(menu.classList.contains('reqore-menu-fade-top')).toBe(false);
+  expect(getComputedStyle(menu).getPropertyValue('mask-image')).not.toContain('linear-gradient');
+});

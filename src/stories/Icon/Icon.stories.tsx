@@ -8,6 +8,7 @@ import {
   ReqoreUIProvider,
 } from '../../index';
 import { StoryMeta } from '../utils';
+import { STORY_LOGO } from '../utils/images';
 
 const meta = {
   title: 'Other/Icon',
@@ -89,60 +90,60 @@ export const Basic: Story = {
         <br />
         <ReqorePanel label='Image' flat minimal>
           <ReqoreIcon
-            image='https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png'
+            image={STORY_LOGO}
             size='20px'
             margin='both'
           />
           <ReqoreIcon
-            image='https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png'
+            image={STORY_LOGO}
             size='40px'
             rounded
             margin='both'
           />
           <ReqoreIcon
-            image='https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png'
+            image={STORY_LOGO}
             size='30px'
             effect={{ sepia: true }}
             margin='both'
           />
           <ReqoreIcon
-            image='https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png'
+            image={STORY_LOGO}
             size='40px'
             effect={{ grayscale: true }}
             margin='both'
           />
           <ReqoreIcon
-            image='https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png'
+            image={STORY_LOGO}
             size='70px'
             effect={{ blur: 1 }}
             margin='both'
           />
           <ReqoreIcon
-            image='https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png'
+            image={STORY_LOGO}
             size='40px'
             effect={{ contrast: 150 }}
             margin='both'
           />
           <ReqoreIcon
-            image='https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png'
+            image={STORY_LOGO}
             size='40px'
             effect={{ invert: true }}
             margin='both'
           />
           <ReqoreIcon
-            image='https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png'
+            image={STORY_LOGO}
             size='40px'
             effect={{ opacity: 0.5 }}
             margin='both'
           />
           <ReqoreIcon
-            image='https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png'
+            image={STORY_LOGO}
             size='40px'
             effect={{ saturate: 150 }}
             margin='both'
           />
           <ReqoreIcon
-            image='https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png'
+            image={STORY_LOGO}
             size='40px'
             rotation={180}
             margin='both'
@@ -159,7 +160,7 @@ export const Basic: Story = {
           <div>
             Left Margin
             <ReqoreIcon
-              image='https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png'
+              image={STORY_LOGO}
               size='20px'
               rounded
               margin='left'
@@ -280,7 +281,7 @@ export const GlobalGlowingIconsInheritedColor: Story = {
           </ReqoreControlGroup>
           {/* Images are never haloed by the global default. */}
           <ReqoreIcon
-            image='https://raw.githubusercontent.com/qoretechnologies/reqore/develop/public/q-symbol-small.png'
+            image={STORY_LOGO}
             size='huge'
             intent='info'
           />
@@ -319,4 +320,26 @@ export const GlobalGlowingIconsInheritedColor: Story = {
       expect(btnAlphas[btnAlphas.length - 1]).toBeLessThan(0.05);
     });
   },
+};
+
+export const Heartbeat: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders status dots with the heartbeat animation — a slow pulse for something live or ' +
+          'running. It holds still under prefers-reduced-motion.',
+      },
+    },
+  },
+  render: () => (
+    <ReqorePanel padded>
+      <ReqoreControlGroup gapSize='huge' verticalAlign='center'>
+        <ReqoreIcon icon='CircleFill' size='small' animation='heartbeat' />
+        <ReqoreIcon icon='CircleFill' size='small' intent='danger' animation='heartbeat' glow />
+        <ReqoreIcon icon='CircleFill' size='small' intent='warning' animation='heartbeat' glow />
+        <ReqoreIcon icon='PulseLine' size='huge' intent='info' animation='heartbeat' />
+      </ReqoreControlGroup>
+    </ReqorePanel>
+  ),
 };

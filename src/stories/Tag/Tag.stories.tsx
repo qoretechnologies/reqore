@@ -3,7 +3,19 @@ import { expect, waitFor } from 'storybook/test';
 import { noop } from 'lodash';
 import { IReqoreTagProps } from '../../components/Tag';
 import { IReqoreTagGroup } from '../../components/Tag/group';
-import { ReqoreTag, ReqoreTagGroup, ReqoreVerticalSpacer } from '../../index';
+import {
+  ReqoreButton,
+  ReqoreControlGroup,
+  ReqoreDataView,
+  ReqoreKeyValueTable,
+  ReqoreP,
+  ReqorePanel,
+  ReqoreTag,
+  ReqoreTagGroup,
+  ReqoreVerticalSpacer,
+} from '../../index';
+import { computedChannels, expectMinimalTagsReadOnTheirSurface } from '../utils/tagContrast';
+import { withViewport } from '../utils/viewport';
 import { StoryMeta } from '../utils';
 import { ALL_SIZES, RadiusSizeArg, SizeArg, argManager } from '../utils/args';
 
@@ -1097,4 +1109,317 @@ export const TextMobile: Story = {
       expect(tag.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
     }
   },
+};
+
+export const ALongLabelInANarrowBoxEndsInAnEllipsis: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders tags given no cap in a 180px box. A label longer than the box keeps its start and ends in an ellipsis, with or without an icon, which keeps its size; a short label keeps its natural width.',
+      },
+    },
+  },
+  render: () => (
+    <div
+      className='narrow-tag-box'
+      style={{ width: 180, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}
+    >
+      <ReqoreTag label='Critical · payment provider unreachable for 14 minutes' />
+      <ReqoreTag
+        icon='AlarmWarningLine'
+        intent='danger'
+        label='Critical · payment provider unreachable for 14 minutes'
+      />
+      <ReqoreTag label='Healthy' />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const tags = await waitFor(() => {
+      const found = canvasElement.querySelectorAll<HTMLElement>('.narrow-tag-box .reqore-tag');
+      expect(found.length).toBe(3);
+      return Array.from(found);
+    });
+    const box = canvasElement.querySelector<HTMLElement>('.narrow-tag-box')!.getBoundingClientRect();
+
+    for (const tag of tags.slice(0, 2)) {
+      const tagBox = tag.getBoundingClientRect();
+      const words = tag.querySelector('.reqore-tag-label') as HTMLElement;
+      expect(tagBox.right, 'the tag stays in its box').toBeLessThanOrEqual(box.right + 0.5);
+      expect(getComputedStyle(words).textOverflow).toBe('ellipsis');
+      expect(words.scrollWidth, 'the label is longer than the box').toBeGreaterThan(words.clientWidth);
+      const wordsBox = words.getBoundingClientRect();
+      // cut at its end only: a centred overflow cut it at both ends and hid its first word
+      expect(wordsBox.left, 'the first word is inside the tag').toBeGreaterThanOrEqual(tagBox.left - 0.5);
+      expect(wordsBox.right, 'the words end inside the tag').toBeLessThanOrEqual(tagBox.right + 0.5);
+    }
+
+    // the icon keeps its size beside the shortened label
+    const icon = tags[1].querySelector<HTMLElement>('.reqore-icon')!;
+    expect(icon.getBoundingClientRect().width).toBeGreaterThan(8);
+
+    // a short label is whole, at its natural width
+    const short = tags[2].querySelector('.reqore-tag-label') as HTMLElement;
+    expect(short.scrollWidth).toBeLessThanOrEqual(short.clientWidth);
+    expect(tags[2].getBoundingClientRect().width).toBeLessThan(box.width / 2);
+  },
+};
+
+export const ATagInASentenceFlowsLikeText: Story = {
+  parameters: {
+    qlip: { viewport: { width: 390, height: 844 } },
+    docs: {
+      description: {
+        story:
+          'A tag inside a sentence on a phone (390 px), as a template reference reads in prose: with `inline` it flows with the text, starting on the line where the text before it ends and wrapping across lines as a word does, each piece with its own edge and fill. Without it the tag was an unbreakable box: the text before it, the tag and the text after it took a line each.',
+      },
+    },
+  },
+  render: () => (
+    <div style={{ width: 'min(330px, 100%)' }}>
+      <ReqoreP className='sentence'>
+        The key is order-
+        <ReqoreTag
+          className='inline-tag'
+          inline
+          size='small'
+          icon='PriceTag3Line'
+          label='Receive order › Customer › Shipping address › Postal code'
+        />
+        -suffix, as the step names it.
+      </ReqoreP>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await withViewport(390, 844, async () => {
+      const tag = await waitFor(() => {
+        const element = canvasElement.querySelector<HTMLElement>('.inline-tag');
+        expect(element).toBeTruthy();
+        return element!;
+      });
+      const sentence = canvasElement.querySelector<HTMLElement>('.sentence')!;
+      const pieces = Array.from(tag.getClientRects());
+      // it wraps with the text: more than one piece
+      await expect(pieces.length, 'the tag wraps across lines').toBeGreaterThan(1);
+      // and starts on the first line, where "The key is order-" ends
+      const firstLine = sentence.getClientRects()[0] ?? sentence.getBoundingClientRect();
+      await expect(
+        Math.abs(pieces[0].top - firstLine.top) < 8,
+        'the tag starts on the line of the text before it'
+      ).toBe(true);
+      // its whole label is there, never cut
+      await expect(tag.textContent).toContain('Postal code');
+    });
+  },
+};
+
+/** The channels of a computed `rgb(…)` / `rgba(…)`; alpha 1 when it has none. */
+const colourChannels = (colour: string): [number, number, number, number] => {
+  const [r, g, b, a = 1] = colour.match(/[\d.]+/g)!.map(Number);
+  return [r, g, b, a];
+};
+
+/** What a tag's wash looks like on the surface it sits on: the first opaque background behind it. */
+const expectWashReadsAsAChip = async (canvasElement: HTMLElement) => {
+  const tags = await waitFor(() => {
+    const found = Array.from(canvasElement.querySelectorAll<HTMLElement>('.reqore-tag'));
+    expect(found.length).toBeGreaterThan(0);
+    return found;
+  });
+  for (const tag of tags) {
+    let behind = tag.parentElement;
+    while (behind && colourChannels(getComputedStyle(behind).backgroundColor)[3] < 1) {
+      behind = behind.parentElement;
+    }
+    const surface = colourChannels(getComputedStyle(behind ?? document.body).backgroundColor);
+    const [r, g, b, a] = colourChannels(getComputedStyle(tag).backgroundColor);
+    const chip = [r, g, b].map((channel, index) => surface[index] * (1 - a) + channel * a);
+    const apart = Math.max(...chip.map((channel, index) => Math.abs(channel - surface[index])));
+    // a chip a reader sees as one: at least 12 levels from its surface on some channel
+    await expect(
+      apart,
+      `the "${tag.textContent}" chip against its surface`
+    ).toBeGreaterThanOrEqual(12);
+  }
+};
+
+const UncolouredMinimalTags = () => (
+  <ReqoreTagGroup>
+    <ReqoreTag minimal label='Data provider' />
+    <ReqoreTag minimal label='Records' />
+    <ReqoreTag minimal label='Transactions' />
+    <ReqoreTag minimal size='small' label='Small' />
+  </ReqoreTagGroup>
+);
+
+export const MinimalWithoutColour: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders minimal tags with no colour on the dark theme: each is a faint white wash, so it reads as a chip, not as words on the page.',
+      },
+    },
+  },
+  render: () => <UncolouredMinimalTags />,
+  play: async ({ canvasElement }) => expectWashReadsAsAChip(canvasElement),
+};
+
+export const MinimalWithoutColourLight: Story = {
+  args: { mainTheme: '#f4f4f4' } as Story['args'],
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders the same minimal tags with no colour on a light theme: each keeps its grey wash, a chip against the page.',
+      },
+    },
+  },
+  render: () => <UncolouredMinimalTags />,
+  play: async ({ canvasElement }) => expectWashReadsAsAChip(canvasElement),
+};
+
+/** A minimal tag of every kind: no colour, each intent, a grey one and a colour of the caller's. */
+const MinimalTagsOfEveryKind = () => (
+  <ReqoreTagGroup>
+    <ReqoreTag minimal label='Records' />
+    <ReqoreTag minimal intent='info' label='Info' />
+    <ReqoreTag minimal intent='success' label='Success' />
+    <ReqoreTag minimal intent='warning' label='Warning' />
+    <ReqoreTag minimal intent='danger' label='Danger' />
+    <ReqoreTag minimal intent='muted' label='Muted' />
+    <ReqoreTag minimal color='#7d4cdb' label='Purple' />
+  </ReqoreTagGroup>
+);
+
+/** A minimal tag whose colour is `transparent`: no wash at all, so it is kept out of the chip check. */
+const TRANSPARENT_TAG = 'minimal-transparent-tag';
+
+/** Every minimal tag reads on its surface, and the transparent one draws no wash. */
+const expectMinimalTagsOnEverySurface = async (canvasElement: HTMLElement) => {
+  await waitFor(() => expect(canvasElement.querySelectorAll('.reqore-tag').length).toBeGreaterThan(20));
+  await expectMinimalTagsReadOnTheirSurface(canvasElement, `.reqore-tag:not(.${TRANSPARENT_TAG})`);
+
+  const transparent = canvasElement.querySelector<HTMLElement>(`.${TRANSPARENT_TAG}`);
+
+  await expect(transparent, 'the transparent tag').toBeTruthy();
+  await expect(
+    computedChannels(getComputedStyle(transparent!).backgroundColor)[3],
+    'the transparent tag draws no wash'
+  ).toBe(0);
+};
+
+const BADGES = [
+  1,
+  { label: 'in da middle', align: 'center' as const },
+  { label: 'right align', align: 'right' as const },
+  2,
+];
+
+/**
+ * Minimal tags of every kind on the theme's page and on what a page puts them on: a panel and buttons the other way
+ * round from the theme (light on a dark theme, dark on a light one), a white, a blue and an intent button (as badges),
+ * a data view and a key-value table.
+ */
+const MinimalTagSurfaces = ({ theme }: { theme: 'dark' | 'light' }) => {
+  const other = theme === 'dark' ? ('#ffffff' as const) : ('#1e1e1e' as const);
+  const otherName = theme === 'dark' ? 'light' : 'dark';
+
+  return (
+    <ReqoreControlGroup vertical gapSize='big' fluid>
+      <div data-surface={`the ${theme} page`}>
+        <MinimalTagsOfEveryKind />
+        <ReqoreTag minimal color='transparent' label='Transparent' className={TRANSPARENT_TAG} />
+      </div>
+      <ReqorePanel data-surface={`a ${otherName} panel`} customTheme={{ main: other }} padded flat>
+        <MinimalTagsOfEveryKind />
+      </ReqorePanel>
+      <ReqoreControlGroup vertical fluid>
+        {[
+          { surface: 'a white button', props: { intent: 'white' as const }, label: 'White button' },
+          { surface: `a ${otherName} button`, props: { customTheme: { main: other } }, label: `${otherName} button` },
+          { surface: 'a blue button', props: { customTheme: { main: '#1f5bb8' as const } }, label: 'Blue button' },
+          { surface: 'an intent button', props: { intent: 'success' as const }, label: 'Success button' },
+          // Mid-tone surfaces, where the button's own words are dark and a darker wash under them does not read.
+          { surface: 'a muted button', props: { intent: 'muted' as const }, label: 'Muted button' },
+          { surface: 'an amber button', props: { intent: 'pending' as const }, label: 'Pending button' },
+          {
+            surface: 'a brown button',
+            props: { customTheme: { main: '#a66321' as const } },
+            label: 'Brown button',
+          },
+        ].map(({ surface, props, label }) => (
+          <div key={surface} data-surface={surface}>
+            <ReqoreButton {...props} fluid badge={BADGES}>
+              {label}
+            </ReqoreButton>
+          </div>
+        ))}
+      </ReqoreControlGroup>
+      <ReqorePanel
+        data-surface='a red title bar'
+        customTheme={{ main: '#ff0000' }}
+        label='Orders'
+        badge={3}
+        flat
+      />
+      <ReqorePanel
+        data-surface={`a title drawn as a link on the ${theme} theme`}
+        label='Panel title as a link'
+        labelProps={{ as: 'a', href: '#' } as React.HTMLAttributes<HTMLAnchorElement>}
+        badge={[10, 0]}
+        flat
+      />
+      <div data-surface={`a data view on the ${theme} theme`}>
+        <ReqoreDataView showTypes data={{ order: 'SO-1042', paid: true, items: 3 }} />
+      </div>
+      <div data-surface={`a key-value table on the ${theme} theme`}>
+        <ReqoreKeyValueTable
+          data={{ status: 'Shipped', channel: 'Web' }}
+          valueRenderer={({ value }) => (
+            <ReqoreTag
+              minimal
+              intent={value === 'Shipped' ? 'success' : undefined}
+              label={String(value)}
+            />
+          )}
+        />
+      </div>
+    </ReqoreControlGroup>
+  );
+};
+
+export const MinimalTagsReadOnEverySurface: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders minimal tags of every kind (no colour, each intent, a grey one, a colour of their own) on the dark ' +
+          'page, on a light panel, on a white, a light, a blue, an intent, a muted, an amber and a brown button (as ' +
+          'badges), on a red title bar and a title drawn as a link (as badges), in a data view and in a key-value ' +
+          'table. Each takes its words and its wash from the surface it sits on: its words reach 4.5:1 against its ' +
+          'chip, and its chip stands apart from the surface. A minimal tag coloured transparent draws no wash.',
+      },
+    },
+  },
+  render: () => <MinimalTagSurfaces theme='dark' />,
+  play: async ({ canvasElement }) => expectMinimalTagsOnEverySurface(canvasElement),
+};
+
+export const MinimalTagsReadOnEverySurfaceLight: Story = {
+  args: { mainTheme: '#ffffff' } as Story['args'],
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders the same minimal tags on a light theme: on the white page, on a dark panel, on a white, a dark, a ' +
+          'blue, an intent, a muted, an amber and a brown button (as badges), on a red title bar and a title drawn as a ' +
+          'link (as badges), in a data view and in a key-value table. Each takes its words and its wash from the ' +
+          'surface it sits on: dark words in a coloured tag are a dark shade of its colour, and every tag reaches ' +
+          '4.5:1 against its chip and stands apart from its surface. A minimal tag coloured transparent draws no wash.',
+      },
+    },
+  },
+  render: () => <MinimalTagSurfaces theme='light' />,
+  play: async ({ canvasElement }) => expectMinimalTagsOnEverySurface(canvasElement),
 };

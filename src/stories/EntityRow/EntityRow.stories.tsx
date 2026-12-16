@@ -24,6 +24,8 @@ import { buttonSays } from '../utils/buttonSays';
 import { PHONE_STORY, withTouchScreen } from '../utils/touchScreen';
 import { withViewport } from '../utils/viewport';
 
+import { ThemedSurfaceComparison } from '../utils/themedSurface';
+import { STORY_LOGO, STORY_PORTRAIT } from '../utils/images';
 const meta = {
   title: 'Display/Entity Row',
   component: ReqoreEntityRow,
@@ -136,14 +138,14 @@ export const WithImage: Story = {
   parameters: {
     docs: {
       description: {
-        story: 'Renders EntityRow with an image asset.',
+        story: 'Renders EntityRow with a picture in its icon tile: a drawn logo for a payment provider integration.',
       },
     },
   },
   args: {
-    label: 'Stripe payment integration',
+    label: 'Payment provider integration',
     description: 'OAuth2 connected · Last sync 5 minutes ago',
-    iconImage: 'https://stripe.com/img/v3/home/social.png',
+    iconImage: STORY_LOGO,
     actions: [{ label: 'Manage' }],
   },
 };
@@ -269,6 +271,48 @@ export const Clickable: Story = {
     icon: 'StackLine',
     onClick: () => alert('Row clicked'),
     actions: [{ icon: 'ArrowRightSLine', minimal: true, flat: true }],
+  },
+};
+
+const onTappedRowClick = fn();
+
+export const ClickableAfterATapOnATouchScreen: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          'Renders a clickable row on a phone (390 px). A tap opens the row once, and once the finger is lifted the row is drawn as it was before the tap: no hover wash stays on what was touched.',
+      },
+    },
+  },
+  args: {
+    label: 'Inventory Reorder Trigger',
+    description: 'Watches stock thresholds and fires reorder workflows',
+    metadata: 'Last run: success · 16 hours ago',
+    icon: 'StackLine',
+    onClick: onTappedRowClick,
+  },
+  play: async ({ canvasElement }) => {
+    onTappedRowClick.mockClear();
+    await withTouchScreen(async (touch) => {
+      const row = await waitFor(() => {
+        const element = canvasElement.querySelector<HTMLElement>('.reqore-entity-row');
+        expect(element).toBeTruthy();
+        return element!;
+      });
+      const atRest = getComputedStyle(row).backgroundColor;
+
+      await touch.tap(row);
+      await waitFor(() => expect(onTappedRowClick).toHaveBeenCalledTimes(1));
+      if (touch.real) {
+        // a finger's tap leaves :hover on the row it touched, which is what this story is about
+        expect(row.matches(':hover')).toBe(true);
+      }
+      await waitFor(() => expect(getComputedStyle(row).backgroundColor).toBe(atRest));
+    });
   },
 };
 
@@ -1163,14 +1207,15 @@ const expectEntityActionsStacked = async (canvasElement: HTMLElement) => {
     boxes.slice(1).forEach((box, index) => {
       expect(box.top).toBeGreaterThanOrEqual(boxes[index].bottom - 0.5);
     });
-    // each the row's width at a phone's width, a finger's target; as wide as its label in a wider container
-    for (const box of boxes) {
+    /* each the row's width at a phone's width, a finger's target; as wide as its label in a wider container. The
+       last, Remove, destroys, and is one of the stack all the same: one group, one width. */
+    boxes.forEach((box) => {
       if (atPhoneWidth) {
         expect(Math.abs(box.width - column.width)).toBeLessThan(1);
       } else {
         expect(box.width).toBeLessThan(column.width - 1);
       }
-    }
+    });
   });
   // the icon-only Remove reads its tooltip as its label
   expect(row.querySelector('.reqore-entity-row-actions')?.textContent).toContain('Remove');
@@ -1220,7 +1265,7 @@ export const NarrowContainerActionsStack: Story = {
     docs: {
       description: {
         story:
-          "Renders a row with three actions kept in sight (`narrowActions='stack'`) in a 320px container on a wide screen: they stack under the label, one to a line, each the row's width - a 320px container is a phone's width or narrower, where a control spans its row on any screen - the labels whole and the Remove icon labelled with its tooltip; none reaches past the row.",
+          "Renders a row with three actions kept in sight (`narrowActions='stack'`) in a 320px container on a wide screen: they stack under the label, one to a line, each the row's width - a 320px container is a phone's width or narrower, where a control spans its row on any screen - Remove, which destroys, as wide as the others; the labels whole and the Remove icon labelled with its tooltip; none reaches past the row.",
       },
     },
   },
@@ -1297,7 +1342,7 @@ export const NarrowContainerActionsStackOnTouch: Story = {
     docs: {
       description: {
         story:
-          "The same stacked row on a phone with a finger (390 px): on a touch screen each action is a finger's height (44px), and a tap on Open its settings runs it without opening the row.",
+          "The same stacked row on a phone with a finger (390 px): the three actions are one group of one width, the row's, Remove too; on a touch screen each is a finger's height (44px), and a tap on Open its settings runs it without opening the row.",
       },
     },
   },
@@ -1317,5 +1362,260 @@ export const NarrowContainerActionsStackOnTouch: Story = {
       await waitFor(() => expect(onOpenSettings).toHaveBeenCalledTimes(1));
       expect(onEntityRowClick).not.toHaveBeenCalled();
     });
+  },
+};
+
+export const ThemedPanelSurface: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders entity rows on the default and on the themed surface: with `theme.panel` set their edge is the panel hairline.',
+      },
+    },
+  },
+  render: () => (
+    <ThemedSurfaceComparison>
+      <ReqoreEntityRow
+        label='Process Incoming Order'
+        description='Routes incoming orders into the warehouse pipeline'
+        metadata='Last run: success · just now'
+        icon='PlayCircleLine'
+        actions={[{ label: 'Run', icon: 'PlayLine' }]}
+      />
+    </ThemedSurfaceComparison>
+  ),
+};
+
+const onDeleteChat = fn();
+
+export const ADestructiveActionKeepsItsSizeOnAPhone: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          "Renders three chat rows in a 320px card on a phone (390 px): one whose only action is Delete chat (a bin with that tooltip, intent danger), one whose Delete chat is a red icon on a quiet button (marked `destructive`, no intent), and one whose only action is Open. Each Delete stays at the end of its row's label line, its bin alone at a finger's size, named Delete chat - the row is about the conversation. The Open still goes under the label and spans the row, the easiest target for a finger. Spanning, the bin had been written out as a red Delete chat bar under every row, a third of the row a destructive target under a thumb.",
+      },
+    },
+  },
+  render: () => (
+    <div style={{ width: 320, maxWidth: '100%' }}>
+      <ReqoreControlGroup vertical fluid>
+        <ReqoreEntityRow
+          className='chat-row-delete'
+          label='Payment holds for over-limit payers'
+          description='Yesterday · 12 messages'
+          fluid
+          onClick={onEntityRowClick}
+          actions={[
+            { icon: 'DeleteBinLine', tooltip: 'Delete chat', intent: 'danger', onClick: onDeleteChat },
+          ]}
+        />
+        <ReqoreEntityRow
+          className='chat-row-quiet-delete'
+          label='Release timing for the EU payers'
+          description='2 days ago · 7 messages'
+          fluid
+          onClick={onEntityRowClick}
+          actions={[
+            // a red icon on a quiet button, destructive by its marker, not its intent
+            {
+              icon: 'DeleteBinLine',
+              tooltip: 'Delete chat',
+              flat: true,
+              transparent: true,
+              iconColor: 'danger',
+              destructive: true,
+              onClick: onDeleteChat,
+            },
+          ]}
+        />
+        <ReqoreEntityRow
+          className='chat-row-open'
+          label='Inventory sync retries'
+          description='2 days ago · 4 messages'
+          fluid
+          actions={[{ label: 'Open', icon: 'ArrowRightLine' }]}
+        />
+      </ReqoreControlGroup>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    onDeleteChat.mockClear();
+    onEntityRowClick.mockClear();
+    await withTouchScreen(async (touch) => {
+      const deleteRow = await waitFor(() => {
+        const row = canvasElement.querySelector<HTMLElement>('.chat-row-delete[data-narrow="true"]');
+        expect(row).toBeTruthy();
+        return row!;
+      });
+      // at the end of the label's line, the bin alone, named by what it does
+      expect(deleteRow.getAttribute('data-actions')).toBe('end');
+      const bin = deleteRow.querySelector<HTMLElement>('.reqore-entity-row-actions .reqore-button')!;
+      expect(bin.getAttribute('aria-label')).toBe('Delete chat');
+      expect(bin.textContent?.trim()).toBe('');
+      const rowWidth = deleteRow.getBoundingClientRect().width;
+      expect(bin.getBoundingClientRect().width).toBeLessThan(rowWidth / 3);
+
+      // a quiet row's delete, a red icon with no danger intent, is destructive by its marker and stays put too
+      const quietRow = canvasElement.querySelector<HTMLElement>('.chat-row-quiet-delete')!;
+      expect(quietRow.getAttribute('data-actions')).toBe('end');
+      const quietBin = quietRow.querySelector<HTMLElement>('.reqore-entity-row-actions .reqore-button')!;
+      expect(quietBin.getAttribute('aria-label')).toBe('Delete chat');
+      expect(quietBin.hasAttribute('destructive')).toBe(false);
+      expect(quietBin.getBoundingClientRect().width).toBeLessThan(quietRow.getBoundingClientRect().width / 3);
+
+      // the other row's lone action still spans the row
+      const openRow = canvasElement.querySelector<HTMLElement>('.chat-row-open')!;
+      expect(openRow.getAttribute('data-actions')).toBe('row');
+      await expectLoneActionSpansTheRow(openRow, 'entity');
+
+      await touch.tap(bin);
+      await waitFor(() => expect(onDeleteChat).toHaveBeenCalledTimes(1));
+      expect(onEntityRowClick).not.toHaveBeenCalled();
+    });
+  },
+};
+
+export const AMembersListWithAvatars: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'A list of a team\'s members, each row led by an avatar (`avatar`) in place of the icon tile: a member with a picture shows it in a circle, one without shows the person icon in a filled circle, and one asked for initials shows them. The avatar is named by the row\'s label and takes the row\'s size. A picture used to sit in a rounded icon tile, and a member without one was a bare icon.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical style={{ width: 480 }}>
+      <ReqoreEntityRow
+        label='Ada Lovelace'
+        description='Owner'
+        avatar={{ image: STORY_PORTRAIT }}
+        actions={[{ icon: 'MoreLine', tooltip: 'Member actions' }]}
+      />
+      <ReqoreEntityRow label='Grace Hopper' description='Reviewer' avatar={{}} />
+      <ReqoreEntityRow label='Alan Turing' description='Invited' avatar={{ initials: true }} />
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    const rows = Array.from(canvasElement.querySelectorAll<HTMLElement>('.reqore-entity-row'));
+    await expect(rows.length).toBe(3);
+    for (const row of rows) {
+      const avatar = row.querySelector<HTMLElement>('.reqore-entity-row-avatar');
+      await expect(avatar, 'each row is led by an avatar').toBeTruthy();
+      await expect(row.querySelector('.reqore-entity-row-icon-tile'), 'not an icon tile').toBeNull();
+      await expect(Math.round(avatar!.getBoundingClientRect().width), "at the row's size").toBe(32);
+    }
+    await expect(rows[0].querySelector('.reqore-avatar-image')).toBeTruthy();
+    await expect(rows[1].querySelector('.reqore-avatar-icon')).toBeTruthy();
+    await expect(rows[2].querySelector('.reqore-avatar-initials')?.textContent).toBe('AT');
+    await expect(rows[2].querySelector('.reqore-entity-row-avatar')).toHaveAttribute('aria-label', 'Alan Turing');
+  },
+};
+
+/** The mark and the actions on the label's line, however long the description runs. */
+export const AlignedToTheFirstLine: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story: `A row whose description runs to several lines, with \`verticalAlign='start'\`: the icon tile and the actions sit level with the label, not halfway down the text.`,
+      },
+    },
+  },
+  args: {
+    verticalAlign: 'start',
+    label: 'Process Incoming Order',
+    description:
+      'Routes incoming Shopify orders into the warehouse pipeline. It checks each order against the stock levels, reserves the items, and hands the shipment to the carrier with the address and the parcel sizes it worked out, so the warehouse only has to pack it.',
+    icon: 'PlayCircleLine',
+    actions: [
+      { icon: 'MailCheckLine', tooltip: 'Mark read' },
+      { icon: 'DeleteBin7Line', tooltip: 'Remove' },
+    ],
+    style: { maxWidth: 520 },
+  },
+  play: async ({ canvasElement }) => {
+    const row = canvasElement.querySelector('.reqore-entity-row') as HTMLElement;
+    const top = (selector: string) =>
+      (row.querySelector(selector) as HTMLElement).getBoundingClientRect().top;
+    const label = top('.reqore-entity-row-label');
+    await waitFor(() => expect(Math.abs(top('.reqore-entity-row-icon-tile') - label)).toBeLessThan(8));
+    await expect(Math.abs(top('.reqore-entity-row-actions') - label)).toBeLessThan(8);
+  },
+};
+
+/** A row with a problem: the action that fixes it first, on its own; Edit and Test after it, joined. */
+const GROUPED_ACTIONS: IReqoreEntityRowProps['actions'] = [
+  { icon: 'ShareBoxLine', label: 'Authorize', intent: 'info' },
+  {
+    group: [
+      { icon: 'Edit2Line', label: 'Edit' },
+      { icon: 'SignalTowerLine', label: 'Test' },
+    ],
+  },
+];
+
+/** Authorize on its own, then Edit and Test as one group: touching, one outline. */
+const expectGroupedActions = async (canvasElement: HTMLElement) => {
+  await waitFor(() => {
+    const group = canvasElement.querySelector('.reqore-entity-row-action-group') as HTMLElement;
+    expect(group).not.toBeNull();
+    const [edit, test] = Array.from(group.querySelectorAll('.reqore-button')) as HTMLElement[];
+    expect([buttonSays(edit), buttonSays(test)]).toEqual(['Edit', 'Test']);
+    // joined: no gap between the two
+    expect(Math.abs(test.getBoundingClientRect().left - edit.getBoundingClientRect().right)).toBeLessThan(2);
+    const authorize = canvasElement.querySelector('.reqore-entity-row-actions .reqore-button') as HTMLElement;
+    expect(buttonSays(authorize)).toBe('Authorize');
+    expect(group.contains(authorize)).toBe(false);
+  });
+};
+
+export const AGroupOfActions: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a row with an action that stands on its own and a group action (`group`, as a panel’s): Authorize first, then Edit and Test joined, touching, with one outline, so the two read as one set and Authorize stands out from them.',
+      },
+    },
+  },
+  args: {
+    label: 'Team calendar',
+    description: 'Needs authorization',
+    icon: 'CalendarLine',
+    actions: GROUPED_ACTIONS,
+    style: { maxWidth: 640 },
+  },
+  play: async ({ canvasElement }) => {
+    await expectGroupedActions(canvasElement);
+  },
+};
+
+export const AGroupOfActionsInANarrowContainer: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders the same row in a 320px container: the actions move under the label as a row of buttons, Authorize on its own and Edit and Test still joined. With `narrowActions` set to `stack` or `menu`, a group’s actions are listed one by one instead.',
+      },
+    },
+  },
+  render: () => (
+    <StoryRowBox width={320} caption='A 320px container: the group stays joined'>
+      <ReqoreEntityRow
+        label='Team calendar'
+        description='Needs authorization'
+        icon='CalendarLine'
+        fluid
+        actions={GROUPED_ACTIONS}
+      />
+    </StoryRowBox>
+  ),
+  play: async ({ canvasElement }) => {
+    await expectGroupedActions(canvasElement);
   },
 };

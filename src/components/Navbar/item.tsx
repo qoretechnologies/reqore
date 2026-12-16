@@ -1,5 +1,6 @@
 import React, { forwardRef } from 'react';
 import { css } from 'styled-components';
+import { reqoreMedia } from '../../constants/breakpoints';
 import { IReqoreTheme } from '../../constants/theme';
 import styled, { omitStyleProps } from '../../helpers/styled';
 import { changeLightness, getMainColor } from '../../helpers/colors';
@@ -54,9 +55,11 @@ const StyledNavbarItem = styled.div.withConfig({
       return css`
         transition: background-color 0.2s ease-out;
         cursor: pointer;
-        &:hover {
-          background-color: ${theme[type]?.hoverColor ||
-          changeLightness(getMainColor(theme, type), 0.05)};
+        @media ${reqoreMedia.hover} {
+          &:hover {
+            background-color: ${theme[type]?.hoverColor ||
+            changeLightness(getMainColor(theme, type), 0.05)};
+          }
         }
         ${ScaleIconOnHover}
       `;

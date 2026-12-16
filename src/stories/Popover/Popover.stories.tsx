@@ -7,6 +7,7 @@ import { sleep } from '../../helpers/utils';
 import {
   ReqoreButton,
   ReqoreControlGroup,
+  ReqoreDropdown,
   ReqoreMenu,
   ReqoreMenuItem,
   ReqoreMessage,
@@ -1098,6 +1099,190 @@ export const HoverTooltipOpensForAMouse: Story = {
         const tooltip = document.querySelector('.reqore-popover-content');
         expect(tooltip).toHaveTextContent('What this button does');
       });
+    });
+  },
+};
+
+export const ArrowIsTheTooltipsColour: Story = {
+  parameters: {
+    // interaction-only: the play is the guard; `Tooltip Arrow On Every Side` pictures a tooltip's arrow
+    qlip: { skip: true },
+    docs: {
+      description: {
+        story:
+          "Renders a button with a hover's tooltip and opens it with the mouse: the tooltip's arrow is one square turned to a point, in the colour of its body, with a 1px hairline on its two outer sides only - the same edge the tooltip's body has - and a drop shadow, so it stands off a dark page with an even edge all round.",
+      },
+    },
+  },
+  render: () => <TooltipButtonsThatCount />,
+  play: async ({ canvasElement }) => {
+    const button = canvasElement.querySelector('.button-with-a-hover-tooltip') as HTMLElement;
+    await withMouse(async (mouse) => {
+      await mouse.restOn(button);
+      await waitFor(() => {
+        const tooltip = document.querySelector<HTMLElement>('.reqore-popover-content');
+        expect(tooltip).toHaveTextContent('What this button does');
+        const body = getComputedStyle(tooltip!.querySelector('.reqore-message')!).backgroundColor;
+        const arrow = getComputedStyle(tooltip!.querySelector('[data-popper-arrow]')!, '::before');
+        // the arrow is filled with the body's colour, turned to a point
+        expect(arrow.backgroundColor).toBe(body);
+        expect(arrow.transform).not.toBe('none');
+        expect(getComputedStyle(tooltip!).boxShadow).toContain('0px 0px 0px 1px');
+        // ONE edge: the hairline on exactly two sides of the one element, 1px each, and no
+        // second shape behind it whose overlap would draw the hairline twice
+        const edges = [
+          [arrow.borderTopWidth, arrow.borderTopColor],
+          [arrow.borderRightWidth, arrow.borderRightColor],
+          [arrow.borderBottomWidth, arrow.borderBottomColor],
+          [arrow.borderLeftWidth, arrow.borderLeftColor],
+        ].filter(([width]) => width !== '0px');
+        expect(edges).toHaveLength(2);
+        for (const [width, color] of edges) {
+          expect(width).toBe('1px');
+          expect(color).toMatch(/^rgba\(.+, 0\.1\)$/);
+        }
+        expect(getComputedStyle(tooltip!.querySelector('[data-popper-arrow]')!, '::after').content).toMatch(
+          /^(none|normal)$/
+        );
+      });
+    });
+  },
+};
+
+/**
+ * How far the arrow, as it is drawn, reaches into its tooltip's body, in px: the deepest corner of the
+ * part of its turned square that is drawn (its clip), measured in from the body's edge on the arrow's
+ * side. A square drawn whole reached 7.5px in, and under a translucent body that inner half showed as a
+ * second arrow inside the tooltip.
+ */
+const arrowReachIntoBody = (tooltip: HTMLElement, placement: (typeof TOOLTIP_SIDES)[number]): number => {
+  const arrow = tooltip.querySelector<HTMLElement>('[data-popper-arrow]')!;
+  const shape = getComputedStyle(arrow, '::before');
+  const side = parseFloat(shape.width);
+  const box = arrow.getBoundingClientRect();
+  const centreX = box.left + parseFloat(shape.left) + side / 2;
+  const centreY = box.top + parseFloat(shape.top) + side / 2;
+  const length = (value: string) => (value.endsWith('%') ? (parseFloat(value) / 100) * side : parseFloat(value));
+  const corners =
+    shape.clipPath === 'none'
+      ? [
+          [0, 0],
+          [side, 0],
+          [side, side],
+          [0, side],
+        ]
+      : Array.from(shape.clipPath.matchAll(/(-?[\d.]+(?:%|px)?) (-?[\d.]+(?:%|px)?)/g)).map(([, x, y]) => [
+          length(x),
+          length(y),
+        ]);
+  const body = tooltip.getBoundingClientRect();
+  const turn = Math.PI / 4;
+
+  return Math.max(
+    ...corners.map(([x, y]) => {
+      // the corner, turned 45deg about the square's centre, on the page
+      const dx = x - side / 2;
+      const dy = y - side / 2;
+      const pageX = centreX + dx * Math.cos(turn) - dy * Math.sin(turn);
+      const pageY = centreY + dx * Math.sin(turn) + dy * Math.cos(turn);
+
+      return {
+        top: body.bottom - pageY,
+        bottom: pageY - body.top,
+        left: body.right - pageX,
+        right: pageX - body.left,
+      }[placement];
+    })
+  );
+};
+
+const TOOLTIP_SIDES_STYLE = {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(2, 240px)',
+  gap: '90px 220px',
+  padding: '70px 150px',
+};
+const TOOLTIP_SIDES = ['top', 'bottom', 'left', 'right'] as const;
+
+export const TooltipArrowOnEverySide: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders four tooltips held open, one on each side of its button: every arrow is the tooltip's colour with the same 1px hairline as the tooltip's body, an even edge from the body round the arrow's point and back, with no brighter dot at the point or where the arrow meets the body. Each is one arrow, drawn only outside its tooltip, so none shows a second arrow inside it.",
+      },
+    },
+  },
+  render: () => (
+    <div style={TOOLTIP_SIDES_STYLE}>
+      {TOOLTIP_SIDES.map((placement) => (
+        <ReqorePopover
+          key={placement}
+          component={ReqoreButton}
+          componentProps={{ label: `Tooltip ${placement}`, className: `tooltip-side-${placement}` }}
+          content={`A tooltip on the ${placement}`}
+          placement={placement}
+          handler='click'
+          openOnMount
+          isReqoreComponent
+        />
+      ))}
+    </div>
+  ),
+  play: async () => {
+    await waitFor(() => {
+      const tooltips = Array.from(document.querySelectorAll<HTMLElement>('.reqore-popover-content'));
+      expect(tooltips).toHaveLength(TOOLTIP_SIDES.length);
+      for (const tooltip of tooltips) {
+        // one arrow, one shape
+        expect(tooltip.querySelectorAll('[data-popper-arrow]')).toHaveLength(1);
+        const shape = getComputedStyle(tooltip.querySelector('[data-popper-arrow]')!, '::before');
+        expect(shape.transform).not.toBe('none');
+        expect(
+          [shape.borderTopWidth, shape.borderRightWidth, shape.borderBottomWidth, shape.borderLeftWidth].filter(
+            (width) => width === '1px'
+          )
+        ).toHaveLength(2);
+        // drawn outside its body only (up to the body's hairline): nothing of it under the body to show through
+        const placement = tooltip.getAttribute('data-popper-placement')?.split('-')[0] as (typeof TOOLTIP_SIDES)[number];
+        expect(TOOLTIP_SIDES).toContain(placement);
+        expect(arrowReachIntoBody(tooltip, placement), `the ${placement} tooltip's arrow`).toBeLessThanOrEqual(0.5);
+      }
+    });
+  },
+};
+
+const EXPORT_ITEMS = [
+  { label: 'Export current view', icon: 'Download2Line' as const },
+  { label: 'Export full data', icon: 'DownloadLine' as const },
+];
+
+export const AMenuKeepsItsOwnEdge: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders a dropdown and opens it: the menu panel draws the only edge round the list, and the popover adds just a drop shadow, with no hairline ring outside the panel; its arrow stays the plain triangle, with no hairline edge of its own.",
+      },
+    },
+  },
+  render: () => <ReqoreDropdown label='Export' className='export-dropdown' items={EXPORT_ITEMS} />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(canvasElement.querySelector('.export-dropdown') as HTMLElement);
+    await waitFor(() => {
+      const popover = document.querySelector<HTMLElement>('.reqore-popover-content');
+      expect(popover).toHaveTextContent('Export current view');
+      const shadow = getComputedStyle(popover!).boxShadow;
+      // a shadow, but no 1px ring: the menu's own border is its edge
+      expect(shadow).not.toBe('none');
+      expect(shadow).not.toContain('0px 0px 0px 1px');
+      const arrow = popover!.querySelector('[data-popper-arrow]');
+      if (arrow) {
+        // the plain triangle: not the tooltip's turned square with a hairline edge
+        const shape = getComputedStyle(arrow, '::before');
+        expect(shape.transform).toBe('none');
+        expect(shape.backgroundColor).toBe('rgba(0, 0, 0, 0)');
+      }
     });
   },
 };

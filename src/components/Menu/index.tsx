@@ -5,10 +5,11 @@ import { ReqoreErrorBoundary } from '../..';
 import { HALF_PADDING_FROM_SIZE, RADIUS_FROM_SIZE } from '../../constants/sizes';
 import { IReqoreCustomTheme, IReqoreTheme, TReqoreIntent } from '../../constants/theme';
 import ReqoreThemeProvider from '../../containers/ThemeProvider';
-import { changeDarkness, changeLightness, getMainBackgroundColor } from '../../helpers/colors';
+import { changeLightness, getPanelBackgroundColor } from '../../helpers/colors';
 import styled, { omitStyleProps } from '../../helpers/styled';
 import { useCloneThroughFragments } from '../../hooks/useCloneThroughFragments';
 import { useCombinedRefs } from '../../hooks/useCombinedRefs';
+import { useScrollFade } from '../../hooks/useScrollFade';
 import { useReqoreTheme } from '../../hooks/useTheme';
 import {
   IReqoreComponent,
@@ -46,6 +47,11 @@ export interface IReqoreMenuProps
   };
   showResizableBorder?: boolean;
 }
+
+/** How far a menu's rows fade out at its top edge once they are scrolled past it, in px. */
+const MENU_TOP_FADE = 16;
+/** The first pixels of the fade show nothing: a sliver of a cut row there read as broken text. */
+const MENU_TOP_CLEAR = 4;
 
 export interface IReqoreMenuStyle extends IReqoreMenuProps {
   theme: IReqoreTheme;
@@ -86,9 +92,25 @@ const StyledReqoreMenu = styled(StyledEffect).withConfig({
   overflow-x: hidden;
   display: flex;
   flex-flow: column nowrap;
+  /* A transparent menu's rows scrolled past its top edge fade out there. Nothing marks that edge, so
+     the row it cut read as drawn under whatever sits above the menu: a dropdown level's path, its
+     back button, its search. Only the top, which shows once the reader has scrolled; the bottom
+     keeps its plain edge. A mask, not a colour laid over the rows, so it fits whatever surface the
+     menu is on. A menu with a background of its own is a card whose edge already shows, and a mask
+     would fade that background too, so it keeps its plain edge. A row the browser scrolls to (a
+     focus) stops below the fade. */
+  ${({ transparent }) =>
+    transparent &&
+    css`
+      scroll-padding-top: ${MENU_TOP_FADE}px;
+
+      &.reqore-menu-fade-top {
+        mask-image: linear-gradient(to bottom, transparent ${MENU_TOP_CLEAR}px, #000 ${MENU_TOP_FADE}px);
+      }
+    `}
 
   background-color: ${({ theme, transparent }) =>
-    transparent ? 'transparent' : changeDarkness(getMainBackgroundColor(theme), 0.03)};
+    transparent ? 'transparent' : getPanelBackgroundColor(theme)};
   border-radius: ${({ rounded, _size }) => (rounded ? `${RADIUS_FROM_SIZE[_size]}px` : `0`)};
 
   ${({ theme, position, _size, padded, isResizableLeft, showResizableBorder }) =>
@@ -132,7 +154,15 @@ const ReqoreMenu = memo(
       ref
     ) => {
       const theme = useReqoreTheme('main', customTheme, intent);
-      const { setRef } = useCombinedRefs(ref);
+      const { setRef, targetRef } = useCombinedRefs(ref);
+      // which edges have rows past them, carried as classes (see `useScrollFade`); only the top is drawn
+      useScrollFade({
+        scrollRef: targetRef,
+        axis: 'y',
+        enabled: !!rest.transparent,
+        startClassName: 'reqore-menu-fade-top',
+        endClassName: 'reqore-menu-more-below',
+      });
       // one callback for the menu's life: the element a resizable menu is drawn in is the one handed on
       const handleMenuRef = useCallback(
         (curRef) => {

@@ -1,9 +1,10 @@
 import { map, size } from 'lodash';
 import { rgba } from 'polished';
 import { useEffect, useRef, useState } from 'react';
-import { useDebounce, useMeasure } from 'react-use';
+import { useDebounce } from 'react-use';
+import { useMeasuredSize } from '../../hooks/useMeasuredSize';
 import { css } from 'styled-components';
-import { changeDarkness, getMainBackgroundColor } from '../../helpers/colors';
+import { getPanelBackgroundColor } from '../../helpers/colors';
 import styled, { omitStyleProps } from '../../helpers/styled';
 import { useReqoreProperty } from '../../hooks/useReqoreContext';
 import { useReqoreTheme } from '../../hooks/useTheme';
@@ -77,7 +78,7 @@ export const StyledCollectionItemContent = styled.div.withConfig({
         transition: 0.3s ease-in-out;
         background: linear-gradient(
           to top,
-          ${rgba(changeDarkness(getMainBackgroundColor(theme), 0.03), opacity)} 0%,
+          ${rgba(getPanelBackgroundColor(theme), opacity)} 0%,
           transparent 100%
         );
       }
@@ -102,7 +103,7 @@ export const ReqoreCollectionItem = ({
   const [isSelected, setIsSelected] = useState(false);
   const getAndIncreaseZIndex = useReqoreProperty('getAndIncreaseZIndex');
   const ref = useRef<HTMLDivElement>(null);
-  const [contentRef, sizes] = useMeasure();
+  const [contentRef, sizes] = useMeasuredSize<HTMLDivElement>();
   const originalDimensions = useRef(null);
   const [position, setPosition] = useState(undefined);
   const theme = useReqoreTheme('main', rest.customTheme, undefined, undefined, rest.inheritCustomTheme);

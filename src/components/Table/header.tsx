@@ -1,3 +1,4 @@
+import type { IReqoreEffect, TReqoreHexColor } from '../Effect';
 import { omit } from 'lodash';
 import { forwardRef, memo, useCallback, useEffect, useMemo } from 'react';
 import { css } from 'styled-components';
@@ -12,13 +13,14 @@ import { IWithReqoreSize } from '../../types/global';
 import { IReqoreButtonProps } from '../Button';
 import { IReqoreTableHeaderCellProps, ReqoreTableHeaderCell } from './headerCell';
 import {
+  IReqoreTableColumnGroupBox,
   calculatePinOffsets,
-  getColumnsMaxWidth,
-  getColumnsMinWidth,
-  getColumnsRenderedWidth,
+  columnGroupBoxCss,
+  getColumnGroupBox,
   getOnlyShownColumns,
   getTotalColumnsWidth,
   partitionPinnedColumns,
+  tableEdgeFade,
 } from './helpers';
 
 export type TColumnsUpdater = <T extends keyof IReqoreTableColumn>(
@@ -36,7 +38,11 @@ export interface IReqoreCustomHeaderCellProps
       | 'onFilterChange'
       | 'pinOffset'
       | 'pinEdge'
+      | 'pinnedSurface'
       | 'parentMinimal'
+      | 'parentHeaderEffect'
+      | 'dividers'
+      | 'sortIndicator'
       | 'sortAscendingLabel'
       | 'sortDescendingLabel'
       | 'pinLeftLabel'
@@ -69,6 +75,14 @@ export interface IReqoreTableSectionProps extends IWithReqoreSize {
    * `header.transparent` still wins.
    */
   minimal?: boolean;
+  /** See `IReqoreTableProps.headerEffect`. */
+  headerEffect?: IReqoreEffect;
+  /** See `IReqoreTableProps.pinnedSurface`: a pinned header cell paints it, as a pinned body cell does. */
+  pinnedSurface?: TReqoreHexColor;
+  /** See `IReqoreTableProps.headerDividers`. */
+  dividers?: boolean;
+  /** See `IReqoreTableProps.sortIndicator`. */
+  sortIndicator?: 'wash' | 'arrow';
   /** See `IReqoreTableProps.sortAscendingLabel`. */
   sortAscendingLabel?: string;
   /** See `IReqoreTableProps.sortDescendingLabel`. */
@@ -104,6 +118,8 @@ const StyledTableHeaderWrapper = styled.div<IReqoreTableSectionStyle>`
     /* A sideways swipe is the table's to handle (it scrolls the body, which this
        header follows); the page still pans up and down under a finger. */
     touch-action: pan-y;
+    /* Fades with the body it follows, on the same edges (the body sets the attribute on both). */
+    ${tableEdgeFade}
 
     flex-shrink: 0;
     flex-flow: column;
@@ -134,21 +150,13 @@ export const StyledColumnGroupHeader = styled.div<IReqoreTableHeaderStyle>`
   `}
 `;
 
+// The group's box: the same as the one its columns are drawn in in every body row (`columnGroupBoxCss`).
 const StyledColumnGroup = styled.div.withConfig({
   shouldForwardProp: omitStyleProps('width'),
-})<IReqoreTableHeaderStyle>`
+})<IReqoreTableHeaderStyle & IReqoreTableColumnGroupBox>`
   display: flex;
   flex-flow: column;
-  flex-shrink: 0;
-  width: ${({ width }) => width}px;
-  max-width: ${({ maxWidth = 9999 }) => maxWidth}px;
-  min-width: ${({ minWidth, width }) => minWidth || width}px;
-
-  ${({ grow }) =>
-    grow &&
-    css`
-      flex-grow: ${grow};
-    `}
+  ${(box) => columnGroupBoxCss(box)}
 `;
 
 const StyledColumnGroupHeaders = styled.div`
@@ -170,12 +178,6 @@ const StyledTableHeaderRow = styled.div<{ theme: IReqoreTheme }>`
   }
 `;
 
-const getColumnsGrow = (columns: IReqoreTableColumn[]): number | undefined => {
-  const grow = columns.reduce((total, column) => total + (column.grow ?? 0), 0);
-
-  return grow || undefined;
-};
-
 const ReqoreTableHeader = forwardRef<HTMLDivElement, IReqoreTableSectionProps>(
   (
     {
@@ -190,6 +192,10 @@ const ReqoreTableHeader = forwardRef<HTMLDivElement, IReqoreTableSectionProps>(
       bodyRef,
       tableWidth,
       minimal,
+      headerEffect,
+      pinnedSurface,
+      dividers,
+      sortIndicator,
       sortAscendingLabel,
       sortDescendingLabel,
       pinLeftLabel,
@@ -203,8 +209,14 @@ const ReqoreTableHeader = forwardRef<HTMLDivElement, IReqoreTableSectionProps>(
   ) => {
     const { targetRef, setRef } = useCombinedRefs(ref);
 
-    const pinOffsets = useMemo(() => calculatePinOffsets(columns), [columns]);
-    const totalColumnsWidth = useMemo(() => getTotalColumnsWidth(columns), [columns]);
+    const pinOffsets = useMemo(
+      () => calculatePinOffsets(columns, tableWidth),
+      [columns, tableWidth]
+    );
+    const totalColumnsWidth = useMemo(
+      () => getTotalColumnsWidth(columns, tableWidth),
+      [columns, tableWidth]
+    );
 
     useEffect(() => {
       const el = targetRef.current;
@@ -269,7 +281,11 @@ const ReqoreTableHeader = forwardRef<HTMLDivElement, IReqoreTableSectionProps>(
         onFilterChange,
         pinOffset: pinInfo?.offset,
         pinEdge: pinInfo?.isEdge,
+        pinnedSurface,
         parentMinimal: minimal,
+        parentHeaderEffect: headerEffect,
+        dividers,
+        sortIndicator,
         sortAscendingLabel,
         sortDescendingLabel,
         pinLeftLabel,
@@ -291,13 +307,10 @@ const ReqoreTableHeader = forwardRef<HTMLDivElement, IReqoreTableSectionProps>(
 
       return (
         <StyledColumnGroup
-          grow={getColumnsGrow(subColumns)}
+          {...getColumnGroupBox(subColumns)}
           key={dataId}
           className='reqore-table-column-group'
           data-reqore-table-column-group-id={dataId}
-          width={getColumnsRenderedWidth(subColumns)}
-          maxWidth={getColumnsMaxWidth(subColumns)}
-          minWidth={getColumnsMinWidth(subColumns)}
         >
           {renderHeaderCell(headerComponent, {
             ...minimalHeaderDefaults,
@@ -315,6 +328,9 @@ const ReqoreTableHeader = forwardRef<HTMLDivElement, IReqoreTableSectionProps>(
             hasColumns: true,
             grow: 1,
             parentMinimal: minimal,
+        parentHeaderEffect: headerEffect,
+        dividers,
+        sortIndicator,
           })}
           <StyledColumnGroupHeaders className='reqore-table-headers'>
             {renderUnpinnedColumns(subColumns)}

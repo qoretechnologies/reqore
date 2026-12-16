@@ -22,9 +22,9 @@ import { ReqoreLayoutContent, ReqoreUIProvider, useReqoreProperty } from '../src
 /** See `panel.test.tsx`: jsdom never measures, so the width is fed in. */
 let mockedPanelWidth = 0;
 
-vi.mock('react-use', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('react-use')>();
-  return { ...actual, useMeasure: () => [noop, { width: mockedPanelWidth }] };
+vi.mock('../src/hooks/useMeasuredSize', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/hooks/useMeasuredSize')>();
+  return { ...actual, useMeasuredSize: () => [noop, { width: mockedPanelWidth, height: 0 }] };
 });
 
 /** Opens the shared confirmation the moment it mounts, as a caller's click would. */

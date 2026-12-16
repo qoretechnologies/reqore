@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import React from 'react';
 import { ReqoreSelect, ReqoreUIProvider } from '../src';
 import { IReqoreSelectSingleProps } from '../src/components/Select';
@@ -105,7 +105,11 @@ test('Renders <ReqoreSelect /> and REPLACES the value when another item is picke
     );
   });
 
+  // the list opens at a press on the box, not at a focus
+
   fireEvent.focus(document.querySelector('.reqore-input')!);
+
+  fireEvent.click(document.querySelector('.reqore-input')!);
 
   vi.advanceTimersByTime(1);
 
@@ -134,7 +138,11 @@ test('Renders <ReqoreSelect /> and deselects the value by picking it again', () 
     );
   });
 
+  // the list opens at a press on the box, not at a focus
+
   fireEvent.focus(document.querySelector('.reqore-input')!);
+
+  fireEvent.click(document.querySelector('.reqore-input')!);
 
   vi.advanceTimersByTime(1);
 
@@ -151,7 +159,11 @@ test('Renders <ReqoreSelect /> and does not select a disabled item', () => {
     render(<SelectTestComponent items={MultiSelectItems} onValueChange={onValueChange} />);
   });
 
+  // the list opens at a press on the box, not at a focus
+
   fireEvent.focus(document.querySelector('.reqore-input')!);
+
+  fireEvent.click(document.querySelector('.reqore-input')!);
 
   vi.advanceTimersByTime(1);
 
@@ -166,7 +178,11 @@ test('Renders disabled <ReqoreSelect /> when there are no items and none can be 
     render(<SelectTestComponent />);
   });
 
+  // the list opens at a press on the box, not at a focus
+
   fireEvent.focus(document.querySelector('.reqore-input')!);
+
+  fireEvent.click(document.querySelector('.reqore-input')!);
 
   expect(document.querySelector('.reqore-input')?.getAttribute('disabled')).toBe('');
   expect(document.querySelectorAll('.reqore-popover-content').length).toBe(0);
@@ -218,6 +234,78 @@ test('Renders <ReqoreSelect /> without a divider when nothing matched', () => {
   expect(screen.queryByText('Values matching your query')).toBe(null);
 });
 
+/** The row of the dropdown that carries the given words. */
+const listRow = (label: string) =>
+  screen.getAllByText(label).at(-1)!.closest('.reqore-menu-item') as HTMLElement;
+
+test('Renders <ReqoreSelect /> offering the typed text in green by default', () => {
+  act(() => {
+    render(<SelectTestComponent items={MultiSelectItems} canCreateItems />);
+  });
+
+  fireEvent.change(document.querySelector('.reqore-input')!, {
+    target: { value: 'nothing matches this' },
+  });
+
+  vi.advanceTimersByTime(1);
+
+  expect(getComputedStyle(listRow('Create new "nothing matches this"')).backgroundImage).toContain(
+    'gradient'
+  );
+});
+
+test('Renders <ReqoreSelect /> offering the typed text as its consumer words and draws it', () => {
+  const onValueChange = vi.fn();
+
+  act(() => {
+    render(
+      <SelectTestComponent
+        items={MultiSelectItems}
+        canCreateItems
+        enterKeySelects
+        onValueChange={onValueChange}
+        // an answer in the person's own words: not a new record, so not green, and said as using the text
+        createItemProps={(query) => ({ label: `Use “${query}”`, icon: 'CornerDownLeftLine', effect: undefined })}
+        showNoMatchWhileCreating={false}
+      />
+    );
+  });
+
+  fireEvent.focus(document.querySelector('.reqore-input')!);
+  fireEvent.click(document.querySelector('.reqore-input')!);
+  fireEvent.change(document.querySelector('.reqore-input')!, {
+    target: { value: 'Orders come from the shop' },
+  });
+
+  vi.advanceTimersByTime(1);
+
+  const offer = listRow('Use “Orders come from the shop”');
+  expect(offer).toBeTruthy();
+  expect(getComputedStyle(offer).backgroundImage).not.toContain('gradient');
+  // the offer is the only thing said: no line about values that do not exist
+  expect(screen.queryByText('No existing value found')).toBe(null);
+  expect(screen.queryByText(/^Create new/)).toBe(null);
+
+  fireEvent.keyDown(document.querySelector('.reqore-input')!, { key: 'Enter' });
+
+  expect(onValueChange).toHaveBeenNthCalledWith(1, 'Orders come from the shop');
+});
+
+test('Renders <ReqoreSelect /> keeping the no-match line when the typed text is NOT offered', () => {
+  act(() => {
+    render(<SelectTestComponent items={MultiSelectItems} showNoMatchWhileCreating={false} />);
+  });
+
+  fireEvent.change(document.querySelector('.reqore-input')!, {
+    target: { value: 'nothing matches this' },
+  });
+
+  vi.advanceTimersByTime(1);
+
+  // nothing else would say why the list is empty
+  expect(screen.getAllByText('No existing value found')).toBeTruthy();
+});
+
 test('Renders <ReqoreSelect /> with a divider above the values that DID match', () => {
   act(() => {
     render(<SelectTestComponent items={MultiSelectItems} canCreateItems />);
@@ -247,7 +335,11 @@ test('Renders <ReqoreSelect /> that creates a value with the ENTER key', () => {
     );
   });
 
+  // the list opens at a press on the box, not at a focus
+
   fireEvent.focus(document.querySelector('.reqore-input')!);
+
+  fireEvent.click(document.querySelector('.reqore-input')!);
   fireEvent.change(document.querySelector('.reqore-input')!, {
     target: { value: '$.create.status' },
   });
@@ -315,7 +407,11 @@ test('Renders <ReqoreSelect multi /> holding many values', () => {
     render(<MultiTestComponent />);
   });
 
+  // the list opens at a press on the box, not at a focus
+
   fireEvent.focus(document.querySelector('.reqore-input')!);
+
+  fireEvent.click(document.querySelector('.reqore-input')!);
 
   vi.advanceTimersByTime(1);
 
@@ -342,4 +438,119 @@ test('Renders <ReqoreSelect multi /> with the multi labels, not the single ones'
   // a pure rename of ReqoreMultiSelect and has to render exactly as before
   expect(screen.getByText('No items selected')).toBeTruthy();
   expect(screen.queryByText('No value selected')).toBe(null);
+});
+
+test('A focus alone leaves the list closed; a key or a press on the box opens it', () => {
+  act(() => {
+    render(<SelectTestComponent items={MultiSelectItems} />);
+  });
+
+  const box = document.querySelector('.reqore-input') as HTMLInputElement;
+
+  // a form puts the caret in its first field: that is no request for the list
+  act(() => {
+    box.focus();
+    fireEvent.focus(box);
+  });
+  vi.advanceTimersByTime(1);
+  expect(document.querySelectorAll('.reqore-popover-content').length).toBe(0);
+
+  // the keyboard asks for it
+  act(() => {
+    fireEvent.keyDown(box, { key: 'ArrowDown' });
+  });
+  vi.advanceTimersByTime(1);
+  expect(document.querySelectorAll('.reqore-popover-content').length).toBe(1);
+
+  act(() => {
+    fireEvent.keyDown(document, { key: 'Escape' });
+  });
+  vi.advanceTimersByTime(1);
+  expect(document.querySelectorAll('.reqore-popover-content').length).toBe(0);
+
+  // and so does a press
+  act(() => {
+    fireEvent.click(box);
+  });
+  vi.advanceTimersByTime(1);
+  expect(document.querySelectorAll('.reqore-popover-content').length).toBe(1);
+});
+
+test('A pick from the list gives the focus back to the box, and the list stays closed', () => {
+  let container!: HTMLElement;
+  act(() => {
+    ({ container } = render(<SelectTestComponent items={MultiSelectItems} />));
+  });
+
+  const box = container.querySelector('.reqore-input') as HTMLInputElement;
+  act(() => {
+    box.focus();
+    fireEvent.click(box);
+  });
+  vi.advanceTimersByTime(1);
+
+  const list = document.querySelector('.reqore-popover-content') as HTMLElement;
+  const choice = within(list).getAllByText('Existing item 3')[0];
+  act(() => {
+    (choice.closest('button') ?? choice).focus();
+    fireEvent.click(choice);
+  });
+  act(() => {
+    vi.advanceTimersByTime(50);
+  });
+
+  expect(document.activeElement).toBe(box);
+  expect(document.querySelectorAll('.reqore-popover-content').length).toBe(0);
+});
+
+test('selectedItemWrap lets every chosen chip wrap, a typed value no item offers too, unless the item says otherwise', () => {
+  const typed = 'warehouse/eu-central/returns/awaiting-inspection/second-pass';
+  const chipOf = (text: string) => screen.getByText(text).closest('.reqore-tag') as HTMLElement;
+  const type = (text: string) => {
+    fireEvent.focus(document.querySelector('.reqore-input')!);
+    fireEvent.click(document.querySelector('.reqore-input')!);
+    fireEvent.change(document.querySelector('.reqore-input')!, { target: { value: text } });
+    vi.advanceTimersByTime(1);
+    fireEvent.keyDown(document.querySelector('.reqore-input')!, { key: 'Enter' });
+  };
+
+  // a typed value: its chip wraps instead of ending in an ellipsis
+  let view: ReturnType<typeof render>;
+  act(() => {
+    view = render(
+      <SelectTestComponent
+        items={MultiSelectItems}
+        canCreateItems
+        enterKeySelects
+        selectedItemWrap
+      />
+    );
+  });
+  type(typed);
+  expect(chipOf(typed).querySelector('.reqore-tag-label')).toBeNull();
+  expect(
+    getComputedStyle(chipOf(typed).querySelector('.reqore-tag-content') as HTMLElement).whiteSpace
+  ).not.toBe('nowrap');
+  act(() => view.unmount());
+
+  // without it the same chip ends in an ellipsis, as before
+  act(() => {
+    view = render(<SelectTestComponent items={MultiSelectItems} canCreateItems enterKeySelects />);
+  });
+  type(typed);
+  expect(chipOf(typed).querySelector('.reqore-tag-label')).not.toBeNull();
+  act(() => view.unmount());
+
+  // an item's own wrap wins
+  act(() => {
+    render(
+      <SelectTestComponent
+        items={[{ value: 'Existing item 1', wrap: false }]}
+        value='Existing item 1'
+        selectedItemWrap
+      />
+    );
+  });
+  vi.advanceTimersByTime(1);
+  expect(chipOf('Existing item 1').querySelector('.reqore-tag-label')).not.toBeNull();
 });

@@ -12,8 +12,7 @@ import { IReqoreInputProps } from '../src/components/Input';
 
 /*
  * Every observer reports the width it is told, now and again on `resize`. Installed before the
- * table is imported: react-use's `useMeasure`, which measures the table, settles at import time on
- * a version that measures nothing where there is no ResizeObserver, as under jsdom.
+ * table is imported, so that every observer the table makes (`useMeasuredSize`) is this one.
  */
 const SizedResizeObserver = vi.hoisted(() => {
   class Observer {

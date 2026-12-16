@@ -3,6 +3,7 @@ import { map, size } from 'lodash';
 import {
   forwardRef,
   memo,
+  MutableRefObject,
   useCallback,
   useImperativeHandle,
   useLayoutEffect,
@@ -10,7 +11,8 @@ import {
   useRef,
   useState,
 } from 'react';
-import { BaseEditor, createEditor, Editor, Range, Transforms } from 'slate';
+import { flushSync } from 'react-dom';
+import { BaseEditor, BaseSelection, createEditor, Descendant, Editor, Range, Transforms } from 'slate';
 import { HistoryEditor, withHistory } from 'slate-history';
 import {
   Editable,
@@ -18,6 +20,7 @@ import {
   Slate,
   useReadOnly,
   useSelected,
+  useSlate,
   useSlateStatic,
   withReact,
 } from 'slate-react';
@@ -26,8 +29,19 @@ import {
   RenderElementProps,
   RenderLeafProps,
 } from 'slate-react/dist/components/editable';
+import { rgba } from 'polished';
 import { ReqoreButton, ReqoreControlGroup, ReqorePanel, ReqoreTextarea } from '../..';
+import { getReadableColor } from '../../helpers/colors';
+import {
+  BADGE_SIZE_TO_PX,
+  SIZE_TO_PX,
+  TEXTAREA_PADDING_FROM_SIZE,
+  TSizes,
+} from '../../constants/sizes';
+import { IReqoreTheme } from '../../constants/theme';
+import { getControlTextSize } from '../../helpers/typeScale';
 import { getOneLessSize } from '../../helpers/utils';
+import { useReqoreTheme } from '../../hooks/useTheme';
 import { IReqoreDropdownProps } from '../Dropdown';
 import { IReqoreDropdownItemProps } from '../Dropdown/item';
 import { IReqorePanelAction, IReqorePanelProps } from '../Panel';
@@ -110,13 +124,44 @@ export interface IReqoreRichTextEditorProps
  * consumer passes neither prop. */
 /** A chip's own controls: a click on them is not a click on the chip's body. */
 const CHIP_CONTROLS = '.reqore-tag-remove, .reqore-tag-action';
+/* The editor's line height, as a multiple of its text size, but never more than its box has room for: a
+   one-line editor is as tall as the other controls of its size. A theme's type scale can set a control's
+   text large enough that one and a half times it overflowed the box (13px small text: a 19.5px line in a
+   small box with room for 19, half a pixel taller than the button beside it). A line is this tall whatever
+   sits in it: the text and the chips are placed so that neither makes it taller (see the leaf and
+   `composeTagProps`). The 2 is the box's border, top and bottom. */
+const LINE_HEIGHT = 1.5;
+const getLineHeightPx = (theme: IReqoreTheme, editorSize: TSizes): number =>
+  Math.min(
+    getControlTextSize(theme, editorSize) * LINE_HEIGHT,
+    SIZE_TO_PX[editorSize] - TEXTAREA_PADDING_FROM_SIZE[editorSize] * 2 - 2
+  );
+/* A leaf is text in the line, so it sits on the line's baseline. A Reqore inline span is centred
+   (vertical-align: middle), which raised its box past the line's and made a one-line editor about a pixel
+   taller than the controls of its size beside it. */
+const LEAF_STYLE = { verticalAlign: 'baseline' } as const;
 const NO_TAG_PROPS = (): IReqoreTagProps => ({});
+/** How many reported values the editor keeps for a host that never hands its value back. */
+const REPORTED_LIMIT = 50;
 const EMPTY_TAG_PROPS: IReqoreTagProps = {};
 const EMPTY_TAGS_LIST_PROPS: IReqoreRichTextEditorProps['tagsListProps'] = {};
 
 export const TemplateElement = memo((props: RenderElementProps & { tagProps: IReqoreTagProps }) => {
   const selected = useSelected();
   const editor = useSlateStatic();
+  const theme = useReqoreTheme();
+  /* A chip in the selection is a chosen value, and keeps its own colour (its source's, or the plain chip) with a
+     ring in the text's colour around it: it was painted blue, which says only that a filter is on. */
+  const tagStyle = useMemo(
+    () =>
+      selected
+        ? {
+            ...props.tagProps?.style,
+            boxShadow: `0 0 0 2px ${rgba(getReadableColor(theme, undefined, undefined, true), 0.6)}`,
+          }
+        : props.tagProps?.style,
+    [selected, props.tagProps?.style, theme]
+  );
   /* Slate's own answer, which is the editor's `readOnly` — it reaches `Editable`
      as a DOM-valid prop and Slate reads it back. It is NOT the whole answer: the
      editor's `disabled` never reaches Slate, so `composeTagProps` marks the chip
@@ -132,9 +177,8 @@ export const TemplateElement = memo((props: RenderElementProps & { tagProps: IRe
      That is not merely a missing convenience. A field whose entire value is one
      reference renders as one chip and nothing else, so the chip IS the control:
      with no way to get a cursor into the editor, nothing could be typed into it
-     at all. Reported against a test assertion's `Value`, where it made a
-     path deeper than any offered candidate — the case the rich-text control
-     exists for — impossible to write by hand.
+     at all. In such a field, a path deeper than any offered candidate — the
+     case the rich-text control exists for — could not be written by hand.
 
      The cursor goes AFTER the chip, which is where a walk is continued
      (`$.order.id` -> `$.order.id.value`). Both calls above are kept and are
@@ -219,7 +263,12 @@ export const TemplateElement = memo((props: RenderElementProps & { tagProps: IRe
            the text field looked focused and took no typing. */
         tabIndex={-1}
         contentEditable={false}
-        intent={selected ? 'info' : props.tagProps?.intent}
+        style={tagStyle}
+        className={
+          selected
+            ? `${props.tagProps?.className ?? ''} reqore-tag-selected`.trim()
+            : props.tagProps?.className
+        }
       />
       {props.children}
     </>
@@ -244,6 +293,167 @@ export const withTemplates = (editor: HistoryEditor & ReactEditor) => {
   return editor;
 };
 
+/** Slate's own test (it does not export it): its Android input manager keeps time of its own. */
+const IS_ANDROID = typeof navigator !== 'undefined' && /Android/.test(navigator.userAgent);
+
+/**
+ * Draws each change to the document before the next key is handled.
+ *
+ * Slate tells React of a change after the key that made it, so React draws it in a task of its own, and a key can
+ * come first: a fast typist, a held key, a scanner typing a code, a host that takes long to draw. The page then
+ * lags the document, and Slate, which types a letter through the page at the caret the page shows, put the key
+ * where the page still had the caret (out of order), or, where the page did not show that place yet, threw
+ * ("Cannot resolve a DOM point from Slate point") and the key was lost. A key's own change is drawn before the
+ * next key, so Slate's is drawn as soon as Slate reports it. Not on Android, where Slate's input manager draws
+ * on a schedule of its own.
+ */
+const withRedrawBeforeTheNextKey = <T extends Editor>(editor: T): T => {
+  if (IS_ANDROID) {
+    return editor;
+  }
+  const { onChange } = editor;
+
+  editor.onChange = (options) => {
+    flushSync(() => onChange(options));
+  };
+
+  return editor;
+};
+
+/** Where the page has the caret: the DOM nodes and offsets of a selection's two ends. */
+interface ICaretSpot {
+  anchorNode: Node | null;
+  anchorOffset: number;
+  focusNode: Node | null;
+  focusOffset: number;
+}
+
+const caretSpotOf = (selection: Selection | null | undefined): ICaretSpot | undefined =>
+  selection
+    ? {
+        anchorNode: selection.anchorNode,
+        anchorOffset: selection.anchorOffset,
+        focusNode: selection.focusNode,
+        focusOffset: selection.focusOffset,
+      }
+    : undefined;
+
+const isSameCaretSpot = (a?: ICaretSpot, b?: ICaretSpot) =>
+  !!a &&
+  !!b &&
+  a.anchorNode === b.anchorNode &&
+  a.anchorOffset === b.anchorOffset &&
+  a.focusNode === b.focusNode &&
+  a.focusOffset === b.focusOffset;
+
+/**
+ * The page's selection in the editor's window; none before the editable is first drawn, since slate-react learns
+ * the window only then and throws when asked for it sooner.
+ */
+const pageSelectionOf = (editor: ReactEditor): Selection | null => {
+  try {
+    return ReactEditor.getWindow(editor).getSelection();
+  } catch {
+    return null;
+  }
+};
+
+/** The caret the page showed after the editable last redrew, and the document and selection it showed. */
+interface IShownCaret {
+  spot?: ICaretSpot;
+  document: Descendant[];
+  selection: BaseSelection;
+}
+
+/**
+ * Takes the caret the page has into the editor's selection, as slate-react's own `selectionchange` handler would,
+ * only sooner. The same test that handler applies before it takes a caret: one slate-react itself would accept,
+ * and never while composing (an IME owns the selection then). Throws where the page's caret is no point of the
+ * document; a caller catches it.
+ */
+const takeThePageCaret = (editor: ReactEditor) => {
+  const domSelection = ReactEditor.getWindow(editor).getSelection();
+  const { anchorNode, focusNode } = domSelection ?? {};
+
+  if (
+    domSelection &&
+    domSelection.rangeCount > 0 &&
+    anchorNode &&
+    focusNode &&
+    !ReactEditor.isComposing(editor) &&
+    ReactEditor.hasSelectableTarget(editor, anchorNode) &&
+    ReactEditor.hasSelectableTarget(editor, focusNode)
+  ) {
+    const range = ReactEditor.toSlateRange(editor, domSelection, {
+      exactMatch: false,
+      suppressThrow: true,
+    });
+
+    if (range && !(editor.selection && Range.equals(editor.selection, range))) {
+      Transforms.select(editor, range);
+    }
+  }
+};
+
+/**
+ * Rendered just before the editable: takes a caret the page moved before the editable redraws.
+ *
+ * slate-react takes a caret the page moved (a click, a tap, a selection handle, a test putting it) on the
+ * `selectionchange` that follows, at most every 100 ms. The editable, each time it redraws, puts the page's caret
+ * back where its own selection is. A redraw in between (the host passing new props, a value coming back) put the
+ * caret back where it was before the move, and the next key went there: a key typed at the start of a text, where
+ * a click had just put the caret, landed at its end. This takes the move first, when the page's caret has moved
+ * since the editable last showed it and the editor's document and selection are the ones it showed. A selection
+ * the editor moved itself since (a click on a chip puts the caret after it, a value from the host, a transform)
+ * is the newer, and stays the editor's to show. Not on Android, where Slate's input manager keeps the caret.
+ */
+const ReadTheCaretBeforeRedrawing = ({ shown }: { shown: MutableRefObject<IShownCaret | undefined> }) => {
+  const editor = useSlate();
+  // where the page has the caret as this redraw begins, before it changes the page
+  const atRender = caretSpotOf(pageSelectionOf(editor));
+
+  useLayoutEffect(() => {
+    const before = shown.current;
+
+    if (
+      IS_ANDROID ||
+      !before ||
+      before.document !== editor.children ||
+      before.selection !== editor.selection ||
+      ReactEditor.isReadOnly(editor) ||
+      !ReactEditor.isFocused(editor) ||
+      isSameCaretSpot(atRender, before.spot) ||
+      // moved again since this redraw began, or moved by the redraw itself: not a move to take
+      !isSameCaretSpot(atRender, caretSpotOf(pageSelectionOf(editor)))
+    ) {
+      return;
+    }
+
+    try {
+      takeThePageCaret(editor);
+    } catch {
+      // nothing to take: slate-react's own handler still runs
+    }
+  });
+
+  return null;
+};
+
+/** Rendered just after the editable: notes where the page shows the caret once the editable has redrawn. */
+const NoteTheShownCaret = ({ shown }: { shown: MutableRefObject<IShownCaret | undefined> }) => {
+  const editor = useSlate();
+
+  useLayoutEffect(() => {
+    shown.current = {
+      spot: caretSpotOf(pageSelectionOf(editor)),
+      document: editor.children,
+      selection: editor.selection,
+    };
+  });
+
+  return null;
+};
+
 const Leaf = ({ attributes, children, leaf }: RenderLeafProps) => {
   if (leaf.bold) {
     children = <strong>{children}</strong>;
@@ -265,6 +475,7 @@ const Leaf = ({ attributes, children, leaf }: RenderLeafProps) => {
     <ReqoreSpan
       inline
       {...attributes}
+      style={LEAF_STYLE}
       effect={{
         weight: leaf.bold ? 'bold' : 'normal',
         italic: leaf.italic,
@@ -425,10 +636,14 @@ export const ReqoreRichTextEditor = forwardRef<
     ref
   ) => {
     // Create a Slate editor object that won't change across renders.
-    const [editor] = useState(() => withTemplates(withReact(withHistory(createEditor()))));
+    const [editor] = useState(() =>
+      withRedrawBeforeTheNextKey(withTemplates(withReact(withHistory(createEditor()))))
+    );
 
     useImperativeHandle(ref, () => editor, [editor]);
     const [target, setTarget] = useState<Range | undefined>();
+    const theme = useReqoreTheme();
+    const lineHeightPx = getLineHeightPx(theme, (rest.size ?? 'normal') as TSizes);
 
     /* The value is compared with the document as it is committed - in a layout effect, which runs before
        the browser handles another key. A passive effect ran after painting and, under load, after the next
@@ -437,15 +652,50 @@ export const ReqoreRichTextEditor = forwardRef<
        went to the end ("arr.for" typed came out "arr.fr"). */
     const valueKey = JSON.stringify(value);
     const mounted = useRef(false);
+    /* The documents the editor has reported to its host and not had back yet, as `valueKey` spells them. A host
+       that hands the value back late (it waits for a pause, or passes it through a form of its own) gives the
+       editor its own earlier text while a newer one is shown. Taken as a value from outside, that text replaced
+       the document: the keys typed since were lost, the caret went to the end, and Slate threw for a caret the
+       page did not show yet ("Cannot resolve a DOM point from Slate point"). Such a value is the host catching
+       up: it acknowledges that report and every earlier one, and the document stays as it is. A value the
+       editor never reported is a change from outside and replaces the document. (The one value it cannot tell
+       from an echo: a host setting, on purpose, a text the editor reported a moment ago whose echo is still on
+       its way. The editor keeps what it shows.)
+       A document is recorded as the host is told of it, before the host can change it. A host may change the
+       document while it is told (it draws a reference typed out in full as a chip), and the document it was told
+       of is the one it hands back until it is told of the change. Recorded after the host had changed it, that
+       document was taken as a value from outside: it replaced the chips and put the caret at the end, so a key
+       typed between a pair of brackets the editor had just closed came after them. */
+    const reported = useRef<string[]>([]);
+    // the document recorded last: a move of the caret tells the host of the same document again
+    const lastRecorded = useRef<Descendant[] | undefined>(undefined);
+    const recordReported = useCallback((document: Descendant[]) => {
+      if (document === lastRecorded.current) {
+        return;
+      }
+      lastRecorded.current = document;
+      reported.current.push(JSON.stringify(document));
+      if (reported.current.length > REPORTED_LIMIT) {
+        reported.current.shift();
+      }
+    }, []);
     useLayoutEffect(() => {
       if (!mounted.current) {
         mounted.current = true;
         return;
       }
-      // Only update the editor's children if the value has changed
+      // The host holds what is shown: every report has come back
       if (valueKey === JSON.stringify(editor.children)) {
+        reported.current = [];
         return;
       }
+      const echoed = reported.current.indexOf(valueKey);
+      if (echoed !== -1) {
+        reported.current = reported.current.slice(echoed + 1);
+        return;
+      }
+      // A value of the host's own: nothing reported before it will come back
+      reported.current = [];
       // Use Slate transforms instead of direct mutation
       try {
         Editor.withoutNormalizing(editor, () => {
@@ -496,7 +746,7 @@ export const ReqoreRichTextEditor = forwardRef<
      */
     const tagPropsCache = useMemo(
       () => new WeakMap<CustomElement, IReqoreTagProps>(),
-      [editor, getTagProps, tagsProps, onTagClick, rest.size, rest.readOnly, rest.disabled]
+      [editor, getTagProps, tagsProps, onTagClick, rest.size, rest.readOnly, rest.disabled, lineHeightPx]
     );
 
     const composeTagProps = useCallback(
@@ -512,12 +762,27 @@ export const ReqoreRichTextEditor = forwardRef<
           ...getTagProps(element),
         };
         const interactive = !rest.readOnly && !rest.disabled;
+        /* A chip is one size less than its editor, unless it says its own size: then it is that size. The
+           editor's size won over the chip's, so a chip that has to be `small` to be pressed by a finger was
+           `tiny` in a `small` editor, its label taller than its box. */
+        const chipSize: TSizes = finalProps.size ?? (rest.size ? getOneLessSize(rest.size) : 'small');
+        /* A chip keeps the line as tall as it is. It is drawn from the line's top with margins that make
+           its outer box exactly one line: a chip shorter than the line is centred in it, and one as tall or
+           taller (a chip of its editor's size, or a small one under a type scale whose text is small)
+           reaches over the line's edges into the editor's padding by the same amount at each end. Centred
+           on the text instead, it pushed the line apart, and a one-line editor with a chip was taller than
+           one without and than a button of its size beside it. */
+        /* A chip that asks for its own alignment is placed as it asks, without these margins. */
+        const chipMargin = finalProps.verticalAlign
+          ? undefined
+          : `${(lineHeightPx - BADGE_SIZE_TO_PX[chipSize]) / 2}px`;
         const composed: IReqoreTagProps = {
           ...finalProps,
-          /* A chip is one size less than its editor, unless it says its own size: then it is that size. The
-             editor's size won over the chip's, so a chip that has to be `small` to be pressed by a finger was
-             `tiny` in a `small` editor, its label taller than its box (a reference chip). */
-          size: finalProps.size ?? (rest.size ? getOneLessSize(rest.size) : 'small'),
+          size: chipSize,
+          verticalAlign: finalProps.verticalAlign ?? 'top',
+          style: chipMargin
+            ? { marginTop: chipMargin, marginBottom: chipMargin, ...finalProps.style }
+            : finalProps.style,
           /* Says "not choosable" to the chip itself, which withholding the
              handlers below cannot: `TemplateElement` binds a click of its own to
              place the cursor, so an uninteractive editor still hands the tag a
@@ -559,6 +824,7 @@ export const ReqoreRichTextEditor = forwardRef<
         rest.size,
         rest.readOnly,
         rest.disabled,
+        lineHeightPx,
       ]
     );
 
@@ -764,6 +1030,9 @@ export const ReqoreRichTextEditor = forwardRef<
 
        Collapsed selections only: a RANGE spanning a chip is how it gets
        selected for deletion and must be left alone. */
+    // where the page showed the caret after the editable last redrew (`ReadTheCaretBeforeRedrawing`)
+    const shownCaret = useRef<IShownCaret | undefined>(undefined);
+
     const repairCaretBesideVoid = useCallback(() => {
       if (rest.readOnly || rest.disabled) {
         return;
@@ -782,7 +1051,7 @@ export const ReqoreRichTextEditor = forwardRef<
          is dropped, and by the time the handler runs there is no caret left to
          adopt — the field reads as frozen.
 
-         Measured in an app's test editor: Slate's selection `null` at the first
+         Measured in an app's editor: Slate's selection `null` at the first
          keystroke while the browser caret sat correctly beside the chip; the
          same story passed only when the key happened to land more than 100ms
          after the last throttled call.
@@ -790,30 +1059,7 @@ export const ReqoreRichTextEditor = forwardRef<
          Only a caret slate-react itself would accept is taken, and never while
          composing — an IME owns the selection then. */
       try {
-        const domSelection = ReactEditor.getWindow(editor).getSelection();
-        const { anchorNode, focusNode } = domSelection ?? {};
-
-        /* The same test slate-react's own handler applies before it adopts a
-           caret, so this takes exactly what that handler would take, only
-           sooner. */
-        if (
-          domSelection &&
-          domSelection.rangeCount > 0 &&
-          anchorNode &&
-          focusNode &&
-          !ReactEditor.isComposing(editor) &&
-          ReactEditor.hasSelectableTarget(editor, anchorNode) &&
-          ReactEditor.hasSelectableTarget(editor, focusNode)
-        ) {
-          const clicked = ReactEditor.toSlateRange(editor, domSelection, {
-            exactMatch: false,
-            suppressThrow: true,
-          });
-
-          if (clicked && !(editor.selection && Range.equals(editor.selection, clicked))) {
-            Transforms.select(editor, clicked);
-          }
-        }
+        takeThePageCaret(editor);
       } catch {
         // Nothing to adopt is not an error; the throttled handler still runs.
       }
@@ -880,17 +1126,24 @@ export const ReqoreRichTextEditor = forwardRef<
     }, [editor, rest.readOnly, rest.disabled]);
 
     return (
-      <ReqorePanel flat padded={false} minimal transparent size='small' {...panelProps}>
+      /* An invisible container (flat, minimal, transparent): it must not round its corners. A rounded panel
+         clips with `overflow: hidden`, so a theme's larger panel radius cut the editable box's own smaller
+         corners (and its focus ring) off, leaving a stub at each end. A consumer that makes it visible can
+         round it through `panelProps`. */
+      <ReqorePanel flat padded={false} minimal transparent rounded={false} size='small' {...panelProps}>
         <Slate
           editor={editor}
           initialValue={value as any}
           onChange={(data) => {
+            // before the host is told: it may change the document while it is (`reported` above)
+            recordReported(data);
             const { selection } = editor;
 
             setTarget(selection);
             onChange?.(data as CustomElement[]);
           }}
         >
+          <ReadTheCaretBeforeRedrawing shown={shownCaret} />
           <ReqoreTextarea<Pick<EditableProps, 'renderElement' | 'renderLeaf' | 'decorate'>>
             {...rest}
             renderElement={renderElement}
@@ -900,7 +1153,7 @@ export const ReqoreRichTextEditor = forwardRef<
             onMouseUp={repairCaretBesideVoid}
             as={RefSafeSlateEditable}
             style={{
-              lineHeight: 1.5,
+              lineHeight: `${lineHeightPx}px`,
               outline: 'none',
             }}
             onClearClick={
@@ -955,6 +1208,10 @@ export const ReqoreRichTextEditor = forwardRef<
                     </ReqoreControlGroup>,
                   ]
                 : undefined,
+              /* The templates as rows in one card: each was drawn as it asked,
+                 and an item that asks for an edge was a card per template. A host can still ask
+                 for cards (`tagsListProps.listAsRows: false`). */
+              listAsRows: true,
               ...tagsListProps,
               items,
               onBeforeOpen: handleTemplatesBeforeOpen,
@@ -982,6 +1239,7 @@ export const ReqoreRichTextEditor = forwardRef<
               },
             }}
           />
+          <NoteTheShownCaret shown={shownCaret} />
         </Slate>
       </ReqorePanel>
     );

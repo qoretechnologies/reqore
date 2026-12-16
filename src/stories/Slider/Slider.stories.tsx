@@ -1,4 +1,5 @@
 import { StoryObj } from '@storybook/react';
+import { expect, waitFor } from 'storybook/test';
 import { useState } from 'react';
 import ReqoreControlGroup from '../../components/ControlGroup';
 import { ReqoreSlider } from '../../components/Slider';
@@ -129,12 +130,26 @@ export const WithLabels: Story = {
     docs: {
       description: {
         story:
-          'Renders Slider with labels applied.',
+          'Renders Slider with labels applied. The value beside each thumb is shown whole, however narrow the thumb.',
       },
     },
   },
   args: {
     showLabels: true,
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(async () => {
+      await expect(canvasElement.querySelectorAll('.reqore-tag').length).toBeGreaterThan(0);
+    });
+
+    // Neither cut by the tag's edge nor ended in an ellipsis inside it.
+    for (const tag of Array.from(canvasElement.querySelectorAll<HTMLElement>('.reqore-tag'))) {
+      await expect(tag.scrollWidth).toBeLessThanOrEqual(tag.clientWidth + 1);
+
+      for (const label of Array.from(tag.querySelectorAll<HTMLElement>('.reqore-tag-label'))) {
+        await expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth + 1);
+      }
+    }
   },
 };
 export const WithLabelsBelow: Story = {

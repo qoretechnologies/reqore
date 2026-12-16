@@ -1,11 +1,13 @@
 import { StoryFn, StoryObj } from '@storybook/react';
-import { fireEvent, within } from 'storybook/test';
+import { expect, fireEvent, waitFor, within } from 'storybook/test';
 import { IReqoreMenuProps } from '../../components/Menu';
 import { IReqoreMenuItemProps } from '../../components/Menu/item';
 import { ReqoreMenuSection } from '../../components/Menu/section';
 import {
+  ReqoreContent,
   ReqoreControlGroup,
   ReqoreInput,
+  ReqoreLayoutContent,
   ReqoreMenu,
   ReqoreMenuDivider,
   ReqoreMenuItem,
@@ -14,6 +16,10 @@ import {
 import { StoryMeta } from '../utils';
 import { IntentArg, argManager } from '../utils/args';
 
+import { ThemedSurfaceComparison } from '../utils/themedSurface';
+import { withMouse } from '../utils/mouse';
+import { IReqoreTheme } from '../../constants/theme';
+import ReqoreUIProvider from '../../containers/UIProvider';
 const { createArg } = argManager<IReqoreMenuProps>();
 
 const meta = {
@@ -589,5 +595,190 @@ export const WithEffect: Story = {
         },
       },
     },
+  },
+};
+
+export const ThemedPanelSurface: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a menu on the default and on the themed surface: with `theme.panel` set the menu sits on the panel surface.',
+      },
+    },
+  },
+  render: () => (
+    <ThemedSurfaceComparison>
+      <ReqoreMenu width='210px' rounded>
+        <ReqoreMenuItem icon='EditLine' label='Edit' />
+        <ReqoreMenuItem icon='FileCopyLine' label='Duplicate' />
+        <ReqoreMenuItem icon='DeleteBinLine' label='Delete' intent='danger' />
+      </ReqoreMenu>
+    </ThemedSurfaceComparison>
+  ),
+};
+
+/** The vertical centre of an element, in the page. */
+const middleOf = (element: Element) => {
+  const { top, height } = element.getBoundingClientRect();
+  return top + height / 2;
+};
+
+const A_ROW_S_COUNT_AND_ACTION = 'story-row-with-count-and-action';
+
+export const ARowsCountAndActionSitOnOneLine: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'A navigation menu whose rows carry a name, a count and an add action, with a description under the name or without one. The name, its count and the add action sit on one line, the count before the action, also when the row is two lines tall, and the action is as tall as its row.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreMenu width='320px' className={A_ROW_S_COUNT_AND_ACTION}>
+      {[
+        { label: 'Workflows', description: 'Run orders and every order they process', count: 7 },
+        { label: 'Services', description: 'Long-running code with an API', count: 14 },
+        { label: 'Jobs', count: 3 },
+      ].map(({ label, description, count }) => (
+        <ReqoreMenuItem
+          key={label}
+          label={label}
+          description={description}
+          icon='FlowChart'
+          size='small'
+          transparent
+          wrap={false}
+          badge={[{ label: count, align: 'right' }]}
+          rightAction={{ icon: 'AddLine', compact: true, tooltip: `New ${label.toLowerCase()}` }}
+        />
+      ))}
+    </ReqoreMenu>
+  ),
+  play: async ({ canvasElement }) => {
+    const rows = await waitFor(() => {
+      const found = canvasElement.querySelectorAll('.reqore-menu-item');
+      expect(found.length).toBe(3);
+      return [...found];
+    });
+
+    for (const row of rows) {
+      const name = row.textContent;
+      const group = row.parentElement!;
+      const badge = row.querySelector('.reqore-button-badge')!;
+      const action = group.querySelector('.reqore-menu-item-right-action')!;
+      const plus = action.querySelector('.reqore-icon')!;
+      const title = row.querySelector('.reqore-button-text-content')!;
+
+      // Within 2px, the rounding between a tag's box and an icon's: centred in a two-line row,
+      // the plus sat half a line lower.
+      await expect(
+        Math.abs(middleOf(plus) - middleOf(badge)),
+        `${name}: the plus sits on the count's line`
+      ).toBeLessThanOrEqual(2);
+      // the action is one box with the row: as tall as it, whether the row is one line or two
+      await expect(
+        Math.abs(action.getBoundingClientRect().height - row.getBoundingClientRect().height),
+        `${name}: the action takes the row's height`
+      ).toBeLessThanOrEqual(1);
+      await expect(
+        Math.abs(middleOf(badge) - middleOf(title)),
+        `${name}: the count sits on the name's line`
+      ).toBeLessThanOrEqual(2);
+      await expect(
+        action.getBoundingClientRect().left,
+        `${name}: the count comes before the action`
+      ).toBeGreaterThanOrEqual(badge.getBoundingClientRect().right);
+    }
+  },
+};
+
+/** An entry's look under the pointer or the keyboard: its fill and its ring. */
+const answerOf = (element: Element) => {
+  const style = getComputedStyle(element);
+  return { fill: style.backgroundColor, ring: style.outlineStyle };
+};
+const NO_FILL = ['transparent', 'rgba(0, 0, 0, 0)'];
+/** A theme that draws danger as its words and icon (`intentLook` outline). */
+const DANGER_AS_OUTLINE: Partial<IReqoreTheme> = {
+  main: '#121212',
+  buttons: { intentLook: { danger: 'outline' } },
+};
+
+export const DangerEntriesAnswerThePointerAndTheKeyboard: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a row menu of Clone, Delete and Delete with runtime data under a theme that draws danger as red words and icon (`intentLook: { danger: "outline" }`), with no box at rest. Pointing at Delete lights it up as pointing at Clone does: the same ring and a faint red fill, its words staying red. Reaching it from the keyboard fills it too, with the focus ring.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreUIProvider theme={DANGER_AS_OUTLINE}>
+      <ReqoreLayoutContent>
+        <ReqoreContent>
+          <ReqoreMenu width='320px' rounded>
+            <ReqoreMenuItem icon='FileCopyLine' label='Clone' />
+            <ReqoreMenuItem icon='DeleteBinFill' label='Delete' intent='danger' />
+            <ReqoreMenuItem
+              icon='DeleteBin6Line'
+              label='Delete with runtime data'
+              intent='danger'
+              description='Also deletes what was recorded while running. This cannot be undone.'
+            />
+          </ReqoreMenu>
+        </ReqoreContent>
+      </ReqoreLayoutContent>
+    </ReqoreUIProvider>
+  ),
+  play: async ({ canvasElement }) => {
+    const entry = (label: string) =>
+      // a button draws its label twice (the copies swap under the pointer): either names its entry
+      within(canvasElement).getAllByText(label)[0].closest<HTMLElement>('.reqore-menu-item')!;
+    const clone = entry('Clone');
+    const del = entry('Delete');
+    // drawn in the outline look: red words and icon, no box at rest
+    expect(del.getAttribute('data-intent-text')).toMatch(/^outline/);
+    const rest = answerOf(del);
+    expect(NO_FILL).toContain(rest.fill);
+
+    await withMouse(async (mouse) => {
+      // only the browser's own mouse draws :hover
+      if (!mouse.real) return;
+      await mouse.restOn(clone);
+      await waitFor(() => expect(answerOf(clone).ring).not.toBe('none'));
+      const cloneRing = answerOf(clone).ring;
+      for (const danger of [del, entry('Delete with runtime data')]) {
+        const restColor = getComputedStyle(danger).color;
+        await mouse.restOn(danger);
+        await waitFor(() => {
+          const pointed = answerOf(danger);
+          expect(NO_FILL).not.toContain(pointed.fill);
+          // the same ring as Clone's under the pointer
+          expect(pointed.ring).toBe(cloneRing);
+          // its words stay in the danger colour (once the button's colour transition settles)
+          expect(getComputedStyle(danger).color).toBe(restColor);
+        });
+      }
+    });
+
+    // the keyboard: Tab from Clone reaches Delete, which is filled and ringed
+    let browser: { userEvent: { tab(): Promise<void> } } | undefined;
+    try {
+      browser = (await import('vitest/browser')) as never;
+    } catch {
+      browser = undefined;
+    }
+    if (!browser) return;
+    clone.focus();
+    await browser.userEvent.tab();
+    expect(document.activeElement).toBe(del);
+    await waitFor(() => {
+      const focused = answerOf(del);
+      expect(NO_FILL).not.toContain(focused.fill);
+      expect(focused.ring).not.toBe('none');
+    });
   },
 };

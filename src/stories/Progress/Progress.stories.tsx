@@ -1,5 +1,5 @@
 import { StoryFn, StoryObj } from '@storybook/react';
-import { userEvent } from 'storybook/test';
+import { expect, userEvent, waitFor } from 'storybook/test';
 import { useEffect, useState } from 'react';
 import ReqoreProgress, { IReqoreProgressProps } from '../../components/Progress';
 import { ReqoreControlGroup } from '../../index';
@@ -53,15 +53,24 @@ const IntentsTemplate: StoryFn<IReqoreProgressProps> = (args) => {
   );
 };
 
+/** Where the live values stop, so every capture of the story shows the same frame. */
+const LIVE_UPDATE_SETTLES_AT = 60;
+
 const LiveUpdateTemplate: StoryFn<IReqoreProgressProps> = (args) => {
   const [value, setValue] = useState(0);
 
+  // One step of 5 every 300ms, up to where the values settle.
   useEffect(() => {
-    const interval = setInterval(() => {
-      setValue((prev) => (prev >= 100 ? 0 : prev + 5));
-    }, 300);
-    return () => clearInterval(interval);
-  }, []);
+    if (value >= LIVE_UPDATE_SETTLES_AT) {
+      return undefined;
+    }
+
+    const step = setTimeout(
+      () => setValue((prev) => Math.min(prev + 5, LIVE_UPDATE_SETTLES_AT)),
+      300
+    );
+    return () => clearTimeout(step);
+  }, [value]);
 
   return (
     <ReqoreControlGroup vertical gapSize='big' style={{ width: '400px' }}>
@@ -266,11 +275,33 @@ export const LiveUpdate: Story = {
     docs: {
       description: {
         story:
-          'Renders Progress with values that update live.',
+          'Renders three progress bars whose value updates live, rising by 5% every 300ms until it settles at 60%. The play waits until every bar shows 60% and its fill has glided to that width, so the capture is the same each time.',
       },
     },
   },
   render: LiveUpdateTemplate,
+  play: async ({ canvasElement }) => {
+    await waitFor(
+      () =>
+        expect(
+          Array.from(canvasElement.querySelectorAll('.reqore-progress-value')).map(
+            (label) => label.textContent
+          )
+        ).toEqual(Array(3).fill(`${LIVE_UPDATE_SETTLES_AT}%`)),
+      { timeout: 6000 }
+    );
+    // The fill glides to a new width (0.3s): wait until each bar has arrived.
+    await waitFor(() =>
+      canvasElement.querySelectorAll<HTMLElement>('.reqore-progress-bar').forEach((bar) => {
+        const track = bar.parentElement as HTMLElement;
+        expect(
+          Math.abs(
+            bar.getBoundingClientRect().width - (track.clientWidth * LIVE_UPDATE_SETTLES_AT) / 100
+          )
+        ).toBeLessThan(0.5);
+      })
+    );
+  },
 };
 
 export const WithTooltip: Story = {

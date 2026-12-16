@@ -1,16 +1,17 @@
 import classNames from 'classnames';
 import _size from 'lodash/size';
-import { mix, rgba, saturate, tint } from 'polished';
-import React, { forwardRef, HTMLAttributes, useCallback, useMemo } from 'react';
+import { getContrast, mix, parseToRgb, rgba, saturate, tint } from 'polished';
+import React, { forwardRef, HTMLAttributes, useCallback, useContext, useMemo } from 'react';
 import { css } from 'styled-components';
 import { ReqorePopover, useReqoreTheme } from '../..';
+import { reqoreMedia } from '../../constants/breakpoints';
 import { CONTROL_ICON_OPACITY } from '../../constants/colors';
 import { SYSTEM_FONT } from '../../constants/fonts';
+import { IReqoreSurface, ReqoreSurfaceContext } from '../../context/SurfaceContext';
 import {
   BADGE_RADIUS_FROM_RADIUS_SIZE,
   BADGE_RADIUS_FROM_SIZE,
   BADGE_SIZE_TO_PX,
-  CONTROL_TEXT_FROM_SIZE,
   resolveRadius,
   TAG_HORIZONTAL_PADDING_FROM_SIZE,
   TAG_VERTICAL_PADDING_FROM_SIZE,
@@ -18,13 +19,14 @@ import {
   TAG_RADIUS_FROM_RADIUS_SIZE,
   TAG_RADIUS_FROM_SIZE,
   TAG_SIZE_TO_PX,
-  TAG_TEXT_FROM_SIZE,
   TSizes,
 } from '../../constants/sizes';
+import { getControlTextSize, getTagTextSize } from '../../helpers/typeScale';
 import { IReqoreTheme, TReqoreIntent } from '../../constants/theme';
 import {
   changeLightness,
   getColorFromMaybeString,
+  getFocusRingColor,
   getOpaqueColor,
   getReadableAccentColor,
   getReadableColor,
@@ -155,6 +157,13 @@ export interface IReqoreCustomTagProps
     IWithReqoreFlat,
     IWithReqoreCustomTheme {
   fixed?: boolean | 'key' | 'label';
+  /**
+   * A tag inside a sentence: it flows with the text around it and wraps across lines as a word does, each line's
+   * piece keeping its own edge and fill (box-decoration-break: clone), and its whole label shown, never cut. A
+   * tag in prose was an unbreakable box, so on a phone the text before it, the tag and the text after it took a
+   * line each.
+   */
+  inline?: boolean;
   align?: 'left' | 'right' | 'center';
   size?: TSizes;
   label?: string | number;
@@ -295,6 +304,10 @@ export interface IReqoreTagStyle extends IReqoreTagProps {
   /** Set for a `soft` or `text` tag only: a solid tag keeps its original rules. */
   $appearance?: TReqoreTagAppearance;
   $appearanceColors?: IReqoreTagAppearanceColors;
+  /** A minimal tag on a known surface (`ReqoreSurfaceContext`): its wash and its words, worked out there. */
+  $minimalColours?: IReqoreMinimalTagColours;
+  /** A minimal tag coloured `transparent`: it draws no wash. */
+  $transparent?: boolean;
 }
 
 /**
@@ -352,15 +365,156 @@ export const REQORE_TAG_STYLE_PROPS = listReqoreStyleProps<
   verticalAlign: true,
   width: true,
   wrap: true,
+  inline: true,
 });
 
 // The layout flags a containing `ReqoreControlGroup` hands the tag are not the element's either
 // (`fill` is an SVG attribute, so a `span` would keep it).
+
+/**
+ * A minimal tag draws on the surface it sits on, so its colours come from that surface, not from its theme: a tag's
+ * theme is the app's or an ancestor's custom one, while what it sits on may be a white button, a light panel or a
+ * coloured one (a badge on a white button drew white words on a white wash). The words around a tag are drawn to read
+ * on that surface, so a minimal tag starts from them (`currentColor`): its words are those words, or those words
+ * pulled toward its colour, and its wash is a little of them.
+ */
+
+/**
+ * The wash of a minimal tag with no colour, or a grey one: a darkened copy of the words around it, laid thinly over
+ * the surface. Under light words (a dark or a coloured surface) it is a little lighter than a near-black surface and a
+ * little darker than a coloured one, so the words keep their contrast; under dark words (a light surface) it is a
+ * grey, darker than the surface. One mix serves every surface, with no theme to ask: on a dark theme it is within a
+ * level or two of the white wash at 8% it was, on a light one of the black wash at 30%.
+ *
+ * `[opacity, share of the words]` per strength: at rest, under the pointer (or a grey colour at rest, `muted`, which
+ * adds nothing a wash of the words does not, so it is a step stronger: a 20% wash of grey over white was the white),
+ * and a grey one under the pointer.
+ */
+const MINIMAL_WASH_STEPS = [
+  [30, 43],
+  [40, 49],
+  [50, 53],
+] as const;
+
+export const uncolouredMinimalWash = (hovered?: boolean, grey?: boolean): string => {
+  const [opacity, words] = MINIMAL_WASH_STEPS[Number(!!hovered) + Number(!!grey)];
+
+  return `color-mix(in srgb, color-mix(in srgb, currentColor ${words}%, black) ${opacity}%, transparent)`;
+};
+
+/** How much of a minimal tag's words is its colour; the rest is the words around it (`minimalWordsColour`). */
+const MINIMAL_WORDS_SHARE = 0.3;
+
+/**
+ * The words of a minimal tag with a colour: the words around it pulled toward its colour. The colour it is pulled
+ * toward is placed so that beside white words, a dark surface's, it gives the light tint of the colour a minimal tag's
+ * words always were; beside black words, a light surface's, it gives a dark shade of the colour, which reads there.
+ */
+export const minimalWordsColour = (color: string): string =>
+  `color-mix(in srgb, ${minimalWordsToward(color)} ${MINIMAL_WORDS_SHARE * 100}%, currentColor)`;
+
+/** The colour a minimal tag's words are pulled toward, `MINIMAL_WORDS_SHARE` of them (`minimalWordsColour`). */
+const minimalWordsToward = (color: string): string => {
+  const { red, green, blue } = parseToRgb(saturate(1, tint(0.8, color)));
+  const toward = (channel: number) =>
+    Math.min(
+      255,
+      Math.max(0, Math.round((channel - (1 - MINIMAL_WORDS_SHARE) * 255) / MINIMAL_WORDS_SHARE))
+    );
+
+  return `rgb(${toward(red)}, ${toward(green)}, ${toward(blue)})`;
+};
+
+/** WCAG's least contrast for small text: what a minimal tag's words reach on its wash. */
+export const MINIMAL_TAG_WORDS_CONTRAST = 4.5;
+
+export interface IReqoreMinimalTagColours {
+  background: string;
+  hoverBackground: string;
+  words: string;
+}
+
+const isOpaqueColour = (colour: string): boolean => {
+  try {
+    const parsed = parseToRgb(colour);
+
+    return !('alpha' in parsed) || parsed.alpha === 1;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * A minimal tag's wash and words on a surface its host knows (`ReqoreSurfaceContext`): the wash the CSS draws from
+ * the words around it (`uncolouredMinimalWash`), or a coloured tag's tint, and those words where they reach
+ * `MINIMAL_TAG_WORDS_CONTRAST` on it (and on its hover wash, for a tag that can be pressed). Where they do not, dark
+ * words under a darker wash on a mid-grey or an amber button, a link's blue in a title, the words are the readable
+ * one of white and black on the wash, pulled toward a coloured tag's colour where that still reads. A tag coloured
+ * `transparent` draws no wash. Undefined where the surface or the words are not one opaque colour.
+ */
+export const getMinimalTagColours = (
+  { surface, words }: IReqoreSurface,
+  color?: string,
+  transparent?: boolean,
+  interactive?: boolean
+): IReqoreMinimalTagColours | undefined => {
+  if (!isOpaqueColour(surface) || !isOpaqueColour(words)) {
+    return undefined;
+  }
+
+  const coloured = !transparent && !!color && !isAchromatic(color as TReqoreHexColor);
+  const grey = !transparent && !!color && !coloured;
+  let background: string;
+  let hoverBackground: string;
+  let restChip: string;
+  let hoverChip: string;
+
+  if (coloured) {
+    background = rgba(color, 0.2);
+    hoverBackground = rgba(color, 0.5);
+    restChip = mix(0.2, color, surface);
+    hoverChip = mix(0.5, color, surface);
+  } else {
+    const [restOpacity, restShare] = MINIMAL_WASH_STEPS[Number(grey)];
+    const [hoverOpacity, hoverShare] = MINIMAL_WASH_STEPS[1 + Number(grey)];
+    const restWash = mix(restShare / 100, words, '#000000');
+    const hoverWash = mix(hoverShare / 100, words, '#000000');
+
+    background = transparent ? 'transparent' : rgba(restWash, restOpacity / 100);
+    hoverBackground = rgba(hoverWash, hoverOpacity / 100);
+    restChip = transparent ? surface : mix(restOpacity / 100, restWash, surface);
+    hoverChip = mix(hoverOpacity / 100, hoverWash, surface);
+  }
+
+  const chips = interactive ? [restChip, hoverChip] : [restChip];
+  const leastContrast = (candidate: string) =>
+    Math.min(...chips.map((chip) => getContrast(candidate, chip)));
+  const wordsFrom = (base: string) =>
+    coloured ? mix(MINIMAL_WORDS_SHARE, minimalWordsToward(color), base) : base;
+  const hostWords = wordsFrom(words);
+
+  if (leastContrast(hostWords) >= MINIMAL_TAG_WORDS_CONTRAST) {
+    return { background, hoverBackground, words: hostWords };
+  }
+
+  const readable =
+    leastContrast('#ffffff') >= leastContrast('#000000') ? '#ffffff' : '#000000';
+  const readableWords = wordsFrom(readable);
+
+  return {
+    background,
+    hoverBackground,
+    words: leastContrast(readableWords) >= MINIMAL_TAG_WORDS_CONTRAST ? readableWords : readable,
+  };
+};
+
 export const StyledTag = styled(StyledEffect).withConfig({
   shouldForwardProp: omitStyleProps(...REQORE_TAG_STYLE_PROPS, ...REQORE_CONTROL_GROUP_CHILD_PROPS),
 })<IReqoreTagStyle>`
   display: inline-flex;
-  justify-content: center;
+  /* safe: what is wider than the tag starts at its start and is cut at its end only,
+     never at both ends as a centred overflow is */
+  justify-content: safe center;
   flex-shrink: 0;
   align-items: stretch;
   /* Only when the caller has not asked for a family. StyledTag extends StyledEffect,
@@ -375,7 +529,7 @@ export const StyledTag = styled(StyledEffect).withConfig({
     `}
   overflow: hidden;
   vertical-align: ${({ verticalAlign = 'middle' }) => verticalAlign};
-  font-size: ${({ size }) => TAG_TEXT_FROM_SIZE[size]}px;
+  font-size: ${({ size, theme }) => getTagTextSize(theme, size)}px;
   line-height: 1.1;
 
   min-width: ${({ size, asBadge }) => (asBadge ? BADGE_SIZE_TO_PX[size] : TAG_SIZE_TO_PX[size])}px;
@@ -400,6 +554,48 @@ export const StyledTag = styled(StyledEffect).withConfig({
         : `${resolveRadius(size, radiusSize, TAG_RADIUS_FROM_SIZE, TAG_RADIUS_FROM_RADIUS_SIZE)}px`};
   width: ${({ width }) => width || undefined};
   transition: all 0.2s ease-out;
+  /* The focus ring's width and place at rest, so the transition fades only its colour in. */
+  outline-width: 2px;
+  outline-color: transparent;
+  outline-offset: -2px;
+
+  /* A tag inside a sentence (inline): inline all the way down, so it breaks across lines with the text around
+     it, each piece drawn whole; its label is shown in full. NO BACKTICKS in this comment. */
+  ${({ inline }: IReqoreTagStyle) =>
+    inline &&
+    css`
+      display: inline;
+      flex: none;
+      min-width: 0;
+      max-width: none;
+      overflow: visible;
+      vertical-align: baseline;
+      line-height: inherit;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      -webkit-box-decoration-break: clone;
+      box-decoration-break: clone;
+
+      .reqore-tag-content,
+      .reqore-tag-content > *,
+      .reqore-tag-label {
+        display: inline;
+        min-height: 0;
+        white-space: normal;
+        overflow: visible;
+        text-overflow: clip;
+        -webkit-box-decoration-break: clone;
+        box-decoration-break: clone;
+      }
+
+      /* The leading icon stays one small box on the line of the words after it: a flex box inside an
+         inline one would take a line of its own. */
+      .reqore-tag-key-content {
+        display: inline-flex;
+        min-height: 0;
+        vertical-align: middle;
+      }
+    `}
 
   ${({ align }) => {
     if (align === 'left') {
@@ -434,34 +630,50 @@ export const StyledTag = styled(StyledEffect).withConfig({
             asBadge ? BADGE_SIZE_TO_PX[size] : TAG_SIZE_TO_PX[size]}px;
         `}
 
-  /* How a MINIMAL tag colours its label.
+  /* How a MINIMAL tag colours its label: from the words around it, which are drawn to read on the
+     surface the tag sits on (see uncolouredMinimalWash).
 
      Minimal paints the colour at 20% alpha, so what the label actually sits on
-     is mostly the surface underneath — not the colour. For a CHROMATIC colour a
-     light tint of it reads on either theme. For an ACHROMATIC one there is no
-     tint to take: a 20% wash of grey over the surface IS the surface, so the
-     label is read against the surface, exactly as the no-colour case does.
+     is mostly the surface underneath — not the colour. For a CHROMATIC colour the
+     label is those words pulled toward the colour (minimalWordsColour): a light
+     tint of it on a dark surface, a dark shade of it on a light one. For an
+     ACHROMATIC one there is no tint to take: a 20% wash of grey over the surface
+     IS the surface, so the label is the words around it, exactly as the no-colour
+     case does.
 
-     It used to fall through to the readable colour for the colour at FULL
-     strength. A near-white muted intent is light, so that returned BLACK, and
-     the tag rendered black text on a 20% wash over a near-black page — reported
-     as "black text on a dark grey background; it's very hard to read", and true
-     of every minimal tag with a grey intent. */
-  ${({ theme, color, labelKey, minimal, $appearanceColors }: IReqoreTagStyle) => {
+     It used to take a light tint on every surface, so on a light one the label
+     was white on white; and before that an achromatic one fell through to the
+     readable colour for the colour at FULL strength: a near-white muted intent is
+     light, so that returned BLACK on a near-black page. */
+  ${({
+    theme,
+    color,
+    labelKey,
+    minimal,
+    $appearanceColors,
+    $minimalColours,
+    $transparent,
+  }: IReqoreTagStyle) => {
     if ($appearanceColors) {
       return undefined;
     }
 
     return css`
       background-color: ${minimal
-        ? color
-          ? rgba(color, 0.2)
-          : rgba(changeLightness('#000000', 0.05), 0.3)
+        ? $minimalColours
+          ? $minimalColours.background
+          : $transparent
+            ? 'transparent'
+            : color && color !== 'transparent' && !isAchromatic(color)
+              ? rgba(color, 0.2)
+              : uncolouredMinimalWash(false, !!color && color !== 'transparent')
         : color || changeLightness(theme.main, 0.1)};
-      color: ${minimal && color && color !== 'transparent'
-        ? isAchromatic(color)
-          ? getReadableColorFrom(changeLightness(theme.main, 0.1))
-          : saturate(1, tint(0.8, color))
+      color: ${minimal
+        ? $minimalColours
+          ? $minimalColours.words
+          : !$transparent && color && color !== 'transparent' && !isAchromatic(color)
+            ? minimalWordsColour(color)
+            : 'inherit'
         : color && color !== 'transparent'
           ? getReadableColorFrom(color)
           : getReadableColorFrom(changeLightness(theme.main, 0.1))};
@@ -472,29 +684,33 @@ export const StyledTag = styled(StyledEffect).withConfig({
     `;
   }}
 
-  ${({ theme, color, interactive, minimal, effect, $appearanceColors }) =>
+  ${({ theme, color, interactive, minimal, effect, $appearanceColors, $minimalColours, $transparent }) =>
     interactive && !$appearanceColors
       ? css`
           cursor: pointer;
-          &:hover {
-            .reqore-tag-content,
-            .reqore-tag-key-content {
-              ${ActiveIconScale}
-            }
+          @media ${reqoreMedia.hover} {
+            &:hover {
+              .reqore-tag-content,
+              .reqore-tag-key-content {
+                ${ActiveIconScale}
+              }
 
-            ${!effect?.gradient &&
-            css`
-              background-color: ${minimal
-                ? color
-                  ? rgba(color, 0.5)
-                  : rgba(changeLightness('#000000', 0.05), 0.4)
-                : color || changeLightness(theme.main, 0.15)};
-              color: ${minimal
-                ? getReadableColor(theme, undefined, undefined, false, theme.originalMain)
-                : color
-                  ? getReadableColorFrom(color)
-                  : getReadableColor(theme, undefined, undefined)};
-            `}
+              ${!effect?.gradient &&
+              css`
+                background-color: ${minimal
+                  ? $minimalColours
+                    ? $minimalColours.hoverBackground
+                    : !$transparent && color && !isAchromatic(color)
+                      ? rgba(color, 0.5)
+                      : uncolouredMinimalWash(true, !$transparent && !!color)
+                  : color || changeLightness(theme.main, 0.15)};
+                color: ${minimal
+                  ? ($minimalColours?.words ?? 'inherit')
+                  : color
+                    ? getReadableColorFrom(color)
+                    : getReadableColor(theme, undefined, undefined)};
+              `}
+            }
           }
         `
       : undefined}
@@ -520,16 +736,18 @@ export const StyledTag = styled(StyledEffect).withConfig({
       ${interactive &&
       css`
         cursor: pointer;
-        &:hover {
-          .reqore-tag-content,
-          .reqore-tag-key-content {
-            ${ActiveIconScale}
-          }
+        @media ${reqoreMedia.hover} {
+          &:hover {
+            .reqore-tag-content,
+            .reqore-tag-key-content {
+              ${ActiveIconScale}
+            }
 
-          ${!effect?.gradient &&
-          css`
-            background-color: ${$appearanceColors.hoverBackground};
-          `}
+            ${!effect?.gradient &&
+            css`
+              background-color: ${$appearanceColors.hoverBackground};
+            `}
+          }
         }
       `}
 
@@ -562,7 +780,7 @@ export const StyledTag = styled(StyledEffect).withConfig({
   /* Only gate on hover where hover exists — see the same guard on ReqorePanel.
      On touch a \`show: 'hover'\` tag action would otherwise be display:none with
      no route to it at all. */
-  @media (hover: hover) and (pointer: fine) {
+  @media ${reqoreMedia.hoverCapable} {
     &:not(:hover) {
       .reqore-tag-action-hidden {
         display: none;
@@ -570,10 +788,12 @@ export const StyledTag = styled(StyledEffect).withConfig({
     }
   }
 
-  &:focus,
-  &:active {
-    outline: 2px solid ${({ theme, color }) => changeLightness(color || theme.main, 0.25)};
+  /* Inside the edge, where a clipping box around the tag (a cell, a scrolling group) cannot cut it. */
+  &:focus-visible {
+    outline: 2px solid ${({ theme }) => getFocusRingColor(theme)};
     outline-offset: -2px;
+    /* At once, not eased in: see the button's ring. */
+    transition: none;
   }
 `;
 
@@ -606,10 +826,12 @@ const StyledTagContentWrapper = styled.span<{
   $wrap?: boolean;
   $hasWidth?: boolean;
   $capped?: boolean;
+  $truncates?: boolean;
 }>`
   display: flex;
   align-items: center;
-  justify-content: center;
+  /* safe: a label wider than the wrapper starts at its start, so only its end is cut */
+  justify-content: safe center;
   flex: ${({ fixed }) => (fixed === 'label' ? '0 0 auto' : 1)};
   min-height: 100%;
 
@@ -621,8 +843,14 @@ const StyledTagContentWrapper = styled.span<{
      as "ps://host/a/", and a label key disappears off the left entirely.
 
      min-width is the other half: a flex item defaults to min-width:auto, which is its
-     content's width, so flex-shrink alone still cannot take it below the text. */
-  ${({ $capped }) =>
+     content's width, so flex-shrink alone still cannot take it below the text.
+
+     A tag with no cap is still held to its container (max-width: 100%), so a long label
+     in a narrow box met the same clip. Without a key, the wrapper is the label's only
+     share of the tag, so it may go below its text there too ($truncates): the label then
+     ends in an ellipsis. With a key it keeps its floor, which is what splits the tag
+     evenly between the key and the label. */
+  ${({ $capped, $truncates }) =>
     $capped
       ? css`
           flex-shrink: 1;
@@ -631,6 +859,10 @@ const StyledTagContentWrapper = styled.span<{
         `
       : css`
           flex-shrink: 0;
+          ${$truncates &&
+          css`
+            min-width: 0;
+          `}
         `}
 `;
 
@@ -640,9 +872,10 @@ const StyledTagContent = styled(StyledTextEffect)<{
   $wrap?: boolean;
   $hasWidth?: boolean;
   $capped?: boolean;
+  $truncates?: boolean;
 }>`
-  ${({ $capped }) =>
-    $capped &&
+  ${({ $capped, $truncates }) =>
+    ($capped || $truncates) &&
     css`
       min-width: 0;
     `}
@@ -658,7 +891,7 @@ const StyledTagContent = styled(StyledTextEffect)<{
       ? 'flex-start'
       : labelAlign === 'right'
         ? 'flex-end'
-        : 'center'};
+        : 'safe center'};
   `}
 
   ${({ $wrap, $hasWidth }) =>
@@ -685,18 +918,37 @@ const StyledTagContentKey = styled(StyledTagContent)`
 `;
 
 /**
+ * Room above and below a truncating label's line, given back by a negative margin.
+ *
+ * A box that hides its overflow clips at its padding edge, and a tag's line is 1.1 times its
+ * text: a glyph that hangs below that line, the tail of a `g` or the underscore of `_id`, was
+ * cut off with the overflow. The padding moves the clip past the glyph and the margin takes the room back, so
+ * the label sits where it did and only its end is cut.
+ */
+const TRUNCATED_LABEL_INK_ROOM = css`
+  padding-top: 0.2em;
+  padding-bottom: 0.2em;
+  margin-top: -0.2em;
+  margin-bottom: -0.2em;
+`;
+
+/**
  * The label's own box when the tag is capped.
  *
  * text-overflow needs a block box: StyledTagContent is a flex container (that is how
  * the label is vertically centred), and its text child is an ANONYMOUS flex item,
  * which cannot take text-overflow — the declaration already on StyledTagContent has
  * therefore never produced an ellipsis, only a hard clip. Giving the label a real
- * element of its own is what turns the clip into an ellipsis, and it is rendered only
- * for a capped tag so every other tag keeps exactly the DOM it had.
+ * element of its own is what turns the clip into an ellipsis. A tag with a key, a
+ * wrapping tag and a tag given a width keep exactly the DOM they had.
  *
  * This is Appendix A.9 ("cascade ellipsis, never apply to the wrapper") applied to the
  * tag: the slot clips, the text-bearing element inside it ellipsizes, and only the
  * LABEL is wrapped so the icons and the label key keep their natural width.
+ *
+ * It is also rendered for a tag with no cap whose label nothing else shapes (no key,
+ * no wrap, no width, not fixed): such a tag is held to its container, and a label
+ * longer than that box ends in an ellipsis rather than being cut at both ends.
  */
 const StyledTruncatedLabel = styled.span`
   min-width: 0;
@@ -705,6 +957,7 @@ const StyledTruncatedLabel = styled.span`
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  ${TRUNCATED_LABEL_INK_ROOM}
 `;
 
 /**
@@ -731,6 +984,7 @@ const StyledTruncatedLabelHead = styled.span`
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  ${TRUNCATED_LABEL_INK_ROOM}
 `;
 
 /* Never shrinks: it is the half the caller asked to keep. */
@@ -767,7 +1021,7 @@ const StyledButtonWrapper = styled.span.withConfig({
   shouldForwardProp: omitStyleProps('color'),
 })<IReqoreTagStyle>`
   flex-shrink: 0;
-  font-size: ${({ size }) => CONTROL_TEXT_FROM_SIZE[size]}px;
+  font-size: ${({ size, theme }) => getControlTextSize(theme, size)}px;
   width: ${({ size }) => BADGE_SIZE_TO_PX[size]}px;
   display: flex;
   justify-content: center;
@@ -778,16 +1032,18 @@ const StyledButtonWrapper = styled.span.withConfig({
     .reqore-icon {
       transform: scale(0.85);
     }
-    &:hover {
-      cursor: pointer;
-      background-color: ${$appearanceColors
-        ? $appearanceColors.buttonHoverBackground
-        : color && !effect?.gradient
-          ? changeLightness(color, 0.09)
-          : rgba('#000000', 0.2)};
+    @media ${reqoreMedia.hover} {
+      &:hover {
+        cursor: pointer;
+        background-color: ${$appearanceColors
+          ? $appearanceColors.buttonHoverBackground
+          : color && !effect?.gradient
+            ? changeLightness(color, 0.09)
+            : rgba('#000000', 0.2)};
 
-      .reqore-icon {
-        transform: scale(1);
+        .reqore-icon {
+          transform: scale(1);
+        }
       }
     }
   `}
@@ -872,6 +1128,12 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
        already fixed the box. Honouring all three at once would mean guessing which
        the caller meant. */
     const capped = !!maxWidth && !wrap && !width;
+    /* With no cap the tag is still held to its container (max-width: 100%). A label with
+       nothing else deciding its shape (no wrap, no width, not fixed) ends in an ellipsis
+       there rather than running past the tag's edge. A tag with a key keeps its even
+       split, so it is left as it was. */
+    const truncates =
+      !capped && !wrap && !width && !labelKey && rest.fixed !== true && rest.fixed !== 'label';
 
     /* Split once per label rather than per render. Only a string can be cut in the
        middle — a numeric label is short by nature and has no meaningful halves. */
@@ -889,6 +1151,10 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
     const interactive = !!onClick && !rest.disabled && !readOnly;
 
     const tagColor = getCustomColor(intent);
+    /* A minimal tag on a surface its host knows works out its wash and its words there; elsewhere the CSS takes
+       the words around it. `transparent` is a colour a caller names for no wash: resolved, it is the page's. */
+    const surface = useContext(ReqoreSurfaceContext);
+    const transparentColour = !intent && color === 'transparent';
     /* A soft or text tag with no intent and no colour takes its colour from
        effect.color, the one other place a caller can name one. */
     const appearanceColor =
@@ -906,6 +1172,14 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
        readable shade already — left in the effect it would repaint the label in the
        raw colour, which is what the appearance exists to avoid. */
     const effectColorIsTagColor = !!appearanceColors && !tagColor && !!rest.effect?.color;
+
+    const minimalColours = useMemo(
+      () =>
+        minimal && surface && !appearanceColors && !rest.effect?.gradient
+          ? getMinimalTagColours(surface, tagColor, transparentColour, interactive)
+          : undefined,
+      [minimal, surface, appearanceColors, rest.effect?.gradient, tagColor, transparentColour, interactive]
+    );
 
     const effect = useMemo(
       () => ({
@@ -930,6 +1204,8 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
         color={tagColor}
         $appearance={appearanceColors ? appearance : undefined}
         $appearanceColors={appearanceColors}
+        $minimalColours={minimalColours}
+        $transparent={transparentColour}
         className={`${className || ''} reqore-tag`}
         size={size}
         ref={ref}
@@ -1005,6 +1281,7 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
             $wrap={wrap}
             $hasWidth={!!width}
             $capped={capped}
+            $truncates={truncates}
             hasKey={!!labelKey}
             fixed={rest.fixed}
           >
@@ -1015,6 +1292,7 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
                 $wrap={wrap}
                 $hasWidth={!!width}
                 $capped={capped}
+                $truncates={truncates}
                 labelAlign={labelAlign || (labelKey ? 'left' : 'center')}
                 compact={compact}
                 effect={
@@ -1024,7 +1302,7 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
                   } as IReqoreEffect
                 }
               >
-                {!capped ? (
+                {!capped && !truncates ? (
                   label
                 ) : middleParts ? (
                   <StyledMiddleTruncatedLabel className='reqore-tag-label'>

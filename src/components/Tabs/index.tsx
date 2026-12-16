@@ -1,4 +1,5 @@
-import React, { ReactElement, useCallback, useState } from 'react';
+import { createPortal } from 'react-dom';
+import React, { createContext, ReactElement, useCallback, useContext, useState } from 'react';
 import { useUpdateEffect } from 'react-use';
 import { css } from 'styled-components';
 import { ReqoreErrorBoundary } from '../..';
@@ -12,7 +13,7 @@ import { TReqoreEffectColor } from '../Effect';
 import { IReqoreMenuProps } from '../Menu';
 import { IReqorePopoverProps } from '../Popover';
 import { TReqoreTabsContentPadding } from './content';
-import ReqoreTabsList from './list';
+import ReqoreTabsList, { TReqoreTabsOverflowLabel } from './list';
 
 export type TReqoreTabsActiveMarker = 'fill' | 'line';
 
@@ -25,6 +26,11 @@ export interface IReqoreTabsListItem extends Omit<IReqoreButtonProps, 'id'> {
   onCloseClick?: (id: string | number) => any;
   activeIntent?: TReqoreIntent;
   closeIcon?: IReqoreIconName;
+  /**
+   * The name of the tab's close button (its tooltip and accessible name: the button is an icon
+   * alone). Defaults to `'Close <label>'`, or `'Close'` for a tab whose label is not text.
+   */
+  closeLabel?: string;
   loadingIconType?: IWithReqoreLoading['loadingIconType'];
   show?: boolean;
 }
@@ -83,8 +89,13 @@ export interface IReqoreTabsProps extends IReqoreComponent, React.HTMLAttributes
    * when the currently active tab is visible in the strip — an overflowed
    * active tab keeps showing its own label so the user can see which tab is
    * selected.
+   *
+   * A function is given the tabs folded into the menu and names them, so the tab says
+   * what it holds rather than a bare "More". The strip folds against the width of the
+   * label it returns, so keep it short (a count, or the first tab and a count): a label
+   * listing every folded tab is as wide as they are and makes no room.
    */
-  overflowLabel?: string | number;
+  overflowLabel?: TReqoreTabsOverflowLabel;
   /**
    * When true the tab strip is not rendered at all — the tabs component
    * behaves as a bare content switcher driven only by `activeTab`. Use this
@@ -96,6 +107,12 @@ export interface IReqoreTabsProps extends IReqoreComponent, React.HTMLAttributes
    * Reqore's "never hide built-in chrome via CSS" contract.
    */
   hideTabsList?: boolean;
+  /**
+   * Share a horizontal tab row. A `host` makes room at its trailing edge for a
+   * `parent` list in the active panel. Only the list moves. The child retains
+   * its panels, selection and overflow menu. Without a host it renders locally.
+   */
+  tabRow?: 'host' | 'parent';
   // Internal prop, ignore!
   _testWidth?: number;
 }
@@ -109,6 +126,23 @@ const StyledTabs = styled.div.withConfig({
     height: ${fillParent ? '100%' : undefined};
     flex-flow: ${vertical ? 'row' : 'column'};
   `}
+`;
+
+const ParentTabRow = createContext<HTMLDivElement | null>(null);
+
+const StyledTabRow = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  min-width: 0;
+`;
+
+const StyledSecondarySlot = styled.div`
+  display: contents;
+
+  > .reqore-tabs-list {
+    justify-content: flex-end;
+  }
 `;
 
 const ReqoreTabs = ({
@@ -138,6 +172,7 @@ const ReqoreTabs = ({
   overflowPopoverProps,
   overflowLabel,
   hideTabsList,
+  tabRow,
   errorBoundaryOptions,
   ...rest
 }: IReqoreTabsProps) => {
@@ -164,6 +199,37 @@ const ReqoreTabs = ({
     [onTabChange]
   );
 
+  const parentRow = useContext(ParentTabRow);
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const host = tabRow === 'host' && !vertical && !hideTabsList;
+  const shareParent = tabRow === 'parent' && !vertical && parentRow;
+  const list = hideTabsList ? null : (
+    <ReqoreTabsList
+      sharedRow={host || !!shareParent}
+      tabs={tabs}
+      padded={padded}
+      flat={flat}
+      fill={fill}
+      size={size}
+      width={width}
+      vertical={vertical}
+      _testWidth={_testWidth}
+      activeTab={_activeTab}
+      wrapTabNames={wrapTabNames}
+      activeTabIntent={activeTabIntent}
+      activeTabMarker={activeTabMarker}
+      activeTabMarkerColor={activeTabMarkerColor}
+      customTheme={customTheme}
+      intent={intent}
+      onTabChange={handleTabChange}
+      loadingIconType={loadingIconType}
+      useReactTransition={useReactTransition}
+      overflowMenuProps={overflowMenuProps}
+      overflowPopoverProps={overflowPopoverProps}
+      overflowLabel={overflowLabel}
+    />
+  );
+
   return (
     <ReqoreErrorBoundary {...errorBoundaryOptions}>
       <StyledTabs
@@ -172,44 +238,33 @@ const ReqoreTabs = ({
         vertical={vertical}
         className={`${className || ''} reqore-tabs`}
       >
-        {hideTabsList ? null : (
-          <ReqoreTabsList
-            tabs={tabs}
-            padded={padded}
-            flat={flat}
-            fill={fill}
-            size={size}
-            width={width}
-            vertical={vertical}
-            _testWidth={_testWidth}
-            activeTab={_activeTab}
-            wrapTabNames={wrapTabNames}
-            activeTabIntent={activeTabIntent}
-            activeTabMarker={activeTabMarker}
-            activeTabMarkerColor={activeTabMarkerColor}
-            customTheme={customTheme}
-            intent={intent}
-            onTabChange={handleTabChange}
-            loadingIconType={loadingIconType}
-            useReactTransition={useReactTransition}
-            overflowMenuProps={overflowMenuProps}
-            overflowPopoverProps={overflowPopoverProps}
-            overflowLabel={overflowLabel}
-          />
+        {host ? (
+          <StyledTabRow className='reqore-tabs-row'>
+            {list}
+            <StyledSecondarySlot className='reqore-tabs-secondary' ref={setSlot} />
+          </StyledTabRow>
+        ) : shareParent && list ? (
+          createPortal(list, shareParent)
+        ) : (
+          list
         )}
         {React.Children.map(children, (child) =>
           child &&
           tabs.find((tab) => tab.id === child.props?.tabId)?.show !== false &&
-          (child.props?.tabId === _activeTab || !unMountOnTabChange)
-            ? React.cloneElement(child, {
+          (child.props?.tabId === _activeTab || !unMountOnTabChange) ? (
+            <ParentTabRow.Provider
+              key={child.props.tabId}
+              value={host && child.props.tabId === _activeTab ? slot : null}
+            >
+              {React.cloneElement(child, {
                 padded: child.props?.padded || tabsPadding,
-                key: child.props?.tabId,
                 style:
-                  child.props?.tabId === _activeTab
+                  child.props.tabId === _activeTab
                     ? child.props.style
                     : { ...(child.props.style || {}), display: 'none' },
-              })
-            : null
+              })}
+            </ParentTabRow.Provider>
+          ) : null
         )}
       </StyledTabs>
     </ReqoreErrorBoundary>

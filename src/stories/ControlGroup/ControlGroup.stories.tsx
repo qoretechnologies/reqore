@@ -1060,3 +1060,66 @@ export const StackedWrappedGroupKeepsALabelThatFitsOnAPhone: Story = {
     await expectStackedRails(canvasElement);
   },
 };
+
+const seamOf = (element: Element) => getComputedStyle(element).boxShadow;
+
+export const StackedFlatButtonsShowTheSeam: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders flat buttons joined in a stack that asks for its seams (`seams`), in a row, in a column and on a ' +
+          'light fill: a hairline a shade darker than the fill marks each seam, so two joined buttons read as two, and ' +
+          'the first button has none. A stack that does not ask (the default) joins its buttons with no line, and a ' +
+          'stack of bordered buttons keeps its shared border.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical gapSize='big'>
+      <ReqoreControlGroup stack flat seams className='seam-row'>
+        <ReqoreButton icon='EditLine'>Edit connection</ReqoreButton>
+        <ReqoreButton icon='AddLine'>New connection</ReqoreButton>
+        <ReqoreButton icon='DeleteBinLine'>Remove</ReqoreButton>
+      </ReqoreControlGroup>
+      <ReqoreControlGroup stack flat seams vertical className='seam-column'>
+        <ReqoreButton icon='EditLine'>Edit connection</ReqoreButton>
+        <ReqoreButton icon='AddLine'>New connection</ReqoreButton>
+      </ReqoreControlGroup>
+      <ReqoreControlGroup stack flat seams className='seam-light' customTheme={{ main: '#ffffff' }}>
+        <ReqoreButton>Day</ReqoreButton>
+        <ReqoreButton>Week</ReqoreButton>
+        <ReqoreButton>Month</ReqoreButton>
+      </ReqoreControlGroup>
+      <ReqoreControlGroup stack flat className='seam-default'>
+        <ReqoreButton icon='EditLine'>Edit connection</ReqoreButton>
+        <ReqoreButton icon='AddLine'>New connection</ReqoreButton>
+      </ReqoreControlGroup>
+      <ReqoreControlGroup stack seams className='seam-bordered'>
+        <ReqoreButton flat={false}>First</ReqoreButton>
+        <ReqoreButton flat={false}>Second</ReqoreButton>
+      </ReqoreControlGroup>
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    const buttonsOf = (group: string) =>
+      Array.from(canvasElement.querySelectorAll(`.${group} > .reqore-button`));
+    await waitFor(() => expect(buttonsOf('seam-row')).toHaveLength(3));
+    for (const group of ['seam-row', 'seam-light']) {
+      const [first, ...rest] = buttonsOf(group);
+      // the first has no seam; every one after it has one on its left edge
+      await expect(seamOf(first)).toBe('none');
+      for (const button of rest) await expect(seamOf(button)).toMatch(/ 1px 0px 0px 0px inset$/);
+    }
+    const [top, bottom] = buttonsOf('seam-column');
+    await expect(seamOf(top)).toBe('none');
+    // in a column the seam is on the top edge
+    await expect(seamOf(bottom)).toMatch(/ 0px 1px 0px 0px inset$/);
+    // bordered buttons share their border and get no line of their own
+    for (const button of buttonsOf('seam-bordered')) await expect(seamOf(button)).toBe('none');
+    // a stack that does not ask for seams joins its buttons with no line
+    for (const button of buttonsOf('seam-default')) await expect(seamOf(button)).toBe('none');
+    // the line is a shade darker than the fill: a wash of black, never a light line on a dark button
+    await expect(seamOf(buttonsOf('seam-row')[1])).toMatch(/^rgba\(0, 0, 0, 0\.3\) /);
+  },
+};

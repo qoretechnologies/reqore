@@ -1,9 +1,10 @@
-import { expect, fireEvent, fn, within } from 'storybook/test';
+import { expect, fireEvent, fn, userEvent, within } from 'storybook/test';
 import { StoryObj } from '@storybook/react';
 import { noop } from 'lodash';
 import ReqoreLink from '../../components/Link';
 import { ReqoreControlGroup, ReqoreP } from '../../index';
 import { StoryMeta } from '../utils';
+import { withMouse } from '../utils/mouse';
 
 const meta = {
   title: 'Navigation/Link',
@@ -32,6 +33,7 @@ export const Default: Story = {
   play: async ({ canvasElement }) => {
     const link = within(canvasElement).getByText('reqore docs') as HTMLAnchorElement;
     await expect(link.tagName).toBe('A');
+    await expect(getComputedStyle(link).textDecorationLine).toBe('underline');
     await expect(link.getAttribute('href')).toBe('https://reqore.qoretechnologies.com');
   },
 };
@@ -135,6 +137,101 @@ export const Intents: Story = {
       </ReqoreLink>
     </ReqoreControlGroup>
   ),
+};
+
+const checkHoverUnderline = async (link: HTMLElement, atRest: string, hovered: string) => {
+  const expectLine = (line: string) => {
+    const parts = link.querySelectorAll('.reqore-link-text-head, .reqore-link-text-tail');
+    for (const element of [link, ...Array.from(parts)]) {
+      expect(getComputedStyle(element).textDecorationLine).toBe(line);
+    }
+  };
+
+  expectLine(atRest);
+  await withMouse(async (mouse) => {
+    if (mouse.real) {
+      await mouse.restOn(link);
+      expectLine(hovered);
+    }
+  });
+  expectLine(atRest);
+};
+
+export const AlwaysUnderlined: Story = {
+  args: { href: '#reference', children: 'Reference guide', underline: true },
+  parameters: {
+    docs: { description: { story: 'The reference link stays underlined at rest and on hover.' } },
+  },
+  play: async ({ canvasElement }) => {
+    await checkHoverUnderline(
+      await within(canvasElement).findByRole('link'),
+      'underline',
+      'underline'
+    );
+  },
+};
+
+export const NeverUnderlined: Story = {
+  args: { href: '#reference', children: 'Reference guide', underline: false },
+  parameters: {
+    docs: { description: { story: 'The reference link keeps its text plain even on hover.' } },
+  },
+  play: async ({ canvasElement }) => {
+    await checkHoverUnderline(await within(canvasElement).findByRole('link'), 'none', 'none');
+  },
+};
+
+export const UnderlineOnHover: Story = {
+  args: {
+    href: 'https://example.com/reference/keyboard-shortcuts',
+    children: 'https://example.com/reference/keyboard-shortcuts',
+    underline: 'hover',
+    maxWidth: '16em',
+    truncate: 'middle',
+  },
+  parameters: {
+    docs: {
+      description: { story: 'Hover over the shortened address to underline both visible ends.' },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const link = await within(canvasElement).findByRole('link');
+    expect(link.querySelectorAll('.reqore-link-text-head, .reqore-link-text-tail')).toHaveLength(2);
+    await checkHoverUnderline(link, 'none', 'underline');
+  },
+};
+
+export const UnderlineOnKeyboardFocus: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Tab from the index to the reference action to see its underline and focus ring together.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreP>
+      Browse the <ReqoreLink href='#index'>index</ReqoreLink> or{' '}
+      <ReqoreLink onClick={noop} underline='hover'>
+        open the reference guide
+      </ReqoreLink>
+      .
+    </ReqoreP>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const index = await canvas.findByRole('link');
+    const action = canvas.getByRole('button');
+    expect(getComputedStyle(action).textDecorationLine).toBe('none');
+    index.focus();
+    const browser = await import('vitest/browser').catch(() => undefined);
+    await (browser?.userEvent ?? userEvent).tab();
+    expect(action).toHaveFocus();
+    expect(action.matches(':focus-visible')).toBe(true);
+    expect(getComputedStyle(action).textDecorationLine).toBe('underline');
+    expect(getComputedStyle(action).outlineStyle).toBe('solid');
+  },
 };
 
 /** Flows inline inside running text. */

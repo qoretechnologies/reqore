@@ -1,8 +1,10 @@
 import { forwardRef, memo, useMemo, MouseEvent } from 'react';
 import { css } from 'styled-components';
+import { reqoreMedia } from '../../constants/breakpoints';
 import styled from '../../helpers/styled';
-import { PADDING_FROM_SIZE, TEXT_FROM_SIZE, TSizes } from '../../constants/sizes';
-import { changeLightness } from '../../helpers/colors';
+import { PADDING_FROM_SIZE, TSizes } from '../../constants/sizes';
+import { getTextSize } from '../../helpers/typeScale';
+import { getFocusRingColor } from '../../helpers/colors';
 import { isStringSize } from '../../helpers/utils';
 import { useReqoreTheme } from '../../hooks/useTheme';
 import {
@@ -31,8 +33,8 @@ export interface IReqoreLinkProps
   external?: boolean;
   /** Disable the link — non-interactive and dimmed. */
   disabled?: boolean;
-  /** Underline the text. Defaults to `true`. */
-  underline?: boolean;
+  /** Underline always (the default), never, or on hover and keyboard focus (`'hover'`). */
+  underline?: boolean | 'hover';
   /** Leading icon, rendered before the text. Setting an icon switches the link
    *  to an `inline-flex` row so the icon and text stay vertically centered. */
   icon?: IReqoreIconName;
@@ -75,7 +77,7 @@ export interface IReqoreLinkProps
 
 interface IReqoreLinkStyle {
   _size?: TSizes | string;
-  $underline?: boolean;
+  $underline?: IReqoreLinkProps['underline'];
   $inline?: boolean;
   $maxWidth?: string;
 }
@@ -166,26 +168,34 @@ export const StyledLink = styled(StyledSpan)<IReqoreLinkStyle>`
   background: transparent;
   font-family: inherit;
   font-weight: inherit;
-  font-size: ${({ _size }) =>
-    _size ? (isStringSize(_size) ? `${TEXT_FROM_SIZE[_size]}px` : _size) : 'inherit'};
+  font-size: ${({ _size, theme }) =>
+    _size
+      ? isStringSize(_size)
+        ? `${getTextSize(theme, _size as TSizes)}px`
+        : _size
+      : 'inherit'};
   text-align: left;
   cursor: pointer;
-  /* Doubled selector raises specificity above the Layout's global
-     '.layout a { text-decoration: none }' reset, which would otherwise
-     strip the underline from the anchor variant. */
-  && {
-    text-decoration: ${({ $underline }) => ($underline === false ? 'none' : 'underline')};
-    text-decoration-thickness: 1px;
-    text-underline-offset: 3px;
-  }
-  /* A capped link lays its text out in an inline-flex row, and an inline-flex
-     box does not paint its own decoration over its flex items — so a truncated
-     link silently stopped looking like a link. The parts draw it themselves,
-     from the same flag, rather than each inheriting a rule that does not cross
-     that boundary. */
+  --reqore-link-decoration: ${({ $underline = true }) => ($underline === true ? 'underline' : 'none')};
+  ${({ $underline }) =>
+    $underline === 'hover' &&
+    css`
+      &:not(:disabled):not([aria-disabled='true']):focus-visible {
+        --reqore-link-decoration: underline;
+      }
+
+      @media ${reqoreMedia.hover} {
+        &:not(:disabled):not([aria-disabled='true']):hover {
+          --reqore-link-decoration: underline;
+        }
+      }
+    `}
+  /* The anchor must outrank the layout's link reset. Inside a capped link the flex
+     items paint their own decoration, so they read the same value as the link. */
+  &&,
   && .reqore-link-text-head,
   && .reqore-link-text-tail {
-    text-decoration: ${({ $underline }) => ($underline === false ? 'none' : 'underline')};
+    text-decoration: var(--reqore-link-decoration);
     text-decoration-thickness: 1px;
     text-underline-offset: 3px;
   }
@@ -193,13 +203,14 @@ export const StyledLink = styled(StyledSpan)<IReqoreLinkStyle>`
     opacity 0.15s ease,
     color 0.15s ease;
 
-  &:hover {
-    opacity: 0.82;
+  @media ${reqoreMedia.hover} {
+    &:hover {
+      opacity: 0.82;
+    }
   }
 
   &:focus-visible {
-    outline: 2px solid
-      ${({ theme, intent }) => changeLightness(intent ? theme.intents[intent] : theme.main, 0.2)};
+    outline: 2px solid ${({ theme }) => getFocusRingColor(theme)};
     outline-offset: 2px;
     border-radius: 2px;
   }

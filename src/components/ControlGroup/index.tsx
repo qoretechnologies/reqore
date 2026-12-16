@@ -12,6 +12,7 @@ import React, {
 import { useMount, useUnmount } from 'react-use';
 import { css } from 'styled-components';
 import { ReqoreButton, ReqoreDrawer } from '../..';
+import { reqoreMedia } from '../../constants/breakpoints';
 import { CONTROL_GROUP_COLLAPSE_VARIABLE } from '../../constants/controlGroup';
 import { GAP_FROM_SIZE, RADIUS_FROM_SIZE, TSizes } from '../../constants/sizes';
 import { IReqoreTheme } from '../../constants/theme';
@@ -40,6 +41,12 @@ export interface IReqoreControlGroupComponentProps
     IWithReqoreCustomTheme,
     IWithReqoreEffect {
   stack?: boolean;
+  /**
+   * Draw a hairline at each seam of a stack's flat children (`stack`): a flat child has no border, so two of them
+   * side by side meet with nothing between them. Off by default: the joined children then read as one control,
+   * as a segmented pick or an entry with its own action does. A nested group follows its parent's.
+   */
+  seams?: boolean;
   fixed?: boolean;
   rounded?: boolean;
   responsive?: boolean;
@@ -177,9 +184,14 @@ export const StyledReqoreControlGroup = styled(StyledEffect).withConfig({
         border-radius: 0;
         position: relative;
 
-        &:hover,
         &:focus-within {
           z-index: 1;
+        }
+
+        @media ${reqoreMedia.hover} {
+          &:hover {
+            z-index: 1;
+          }
         }
       }
     `;
@@ -201,6 +213,20 @@ export const StyledReqoreControlGroup = styled(StyledEffect).withConfig({
  * with their own defaults, where an absent key and an undefined one are the
  * same thing.
  */
+/**
+ * The hairline between two flat children joined in a stack (`seams`). A flat child has no border, so two of them
+ * side by side meet with nothing between them and read as one wide button with two labels. The line is drawn
+ * inside the child (an inset shadow), so it takes no room, and it is a shade darker than the child's own fill: a
+ * wash of black, which darkens a dark fill and a light one alike and follows a custom theme without the group
+ * reading it.
+ */
+const STACK_SEAM_COLOR = 'rgba(0, 0, 0, 0.3)';
+const STACK_SEAM_ACROSS = `inset 1px 0 0 0 ${STACK_SEAM_COLOR}`;
+const STACK_SEAM_DOWN = `inset 0 1px 0 0 ${STACK_SEAM_COLOR}`;
+
+/** A group folded to its "⋯" alone keeps that button's width: one object, for the memoised group. */
+const FOLDED_AWAY_STYLE: React.CSSProperties = { minWidth: 'max-content' };
+
 const definedOnly = <T extends Record<string, any>>(props: T): Partial<T> => {
   const rv: Partial<T> = {};
   for (const key of Object.keys(props) as (keyof T)[]) {
@@ -225,6 +251,7 @@ const ReqoreControlGroup = memo(
     rounded = true,
     wrap,
     stack,
+    seams = false,
     isInsideStackGroup,
     isInsideVerticalGroup,
     isMasterGroupRounded,
@@ -303,7 +330,9 @@ const ReqoreControlGroup = memo(
     const checkIfOverflowing = useCallback(() => {
       return (
         ref.current &&
-        ref.current.clientWidth > 40 &&
+        // At 40px too: a panel floors its folding group there, and a group at its floor that
+        // stopped measuring kept what it had not folded yet, cut off by the group's edge.
+        ref.current.clientWidth >= 40 &&
         !vertical &&
         responsive &&
         ref.current.scrollWidth > ref.current.clientWidth
@@ -613,10 +642,27 @@ const ReqoreControlGroup = memo(
                 : {}
             : {};
 
+          // The seam, where the group asks for it (`seams`): on every flat child but the first, on its leading
+          // edge (left in a row, top in a column).
+          // Not in a group that wraps (its rows have no single leading edge), not on a minimal child (it has no
+          // fill to join), not on a child with an intent (an intent drawn as an outline is a shadow of its own),
+          // and never over a shadow the child is given.
+          const seam =
+            seams &&
+            childIsFlat &&
+            !wrap &&
+            !isFirstChild &&
+            !(props?.minimal ?? minimal) &&
+            !(props?.intent || intent) &&
+            props?.style?.boxShadow === undefined
+              ? { boxShadow: isVertical ? STACK_SEAM_DOWN : STACK_SEAM_ACROSS }
+              : {};
+
           newProps = {
             ...newProps,
             style: {
               ...collapseMargin,
+              ...seam,
               // Squared corners are injected as an explicit `0` (not `undefined`)
               // so the inline style wins over a child's own border-radius — most
               // importantly `pill`, whose large styled-components radius otherwise
@@ -636,6 +682,10 @@ const ReqoreControlGroup = memo(
                   isMasterGroupRounded: isChild ? isMasterGroupRounded : rounded,
                   isInsideStackGroup: isStack,
                   isInsideVerticalGroup: isVertical,
+                  // a nested group follows its parent's seams; nothing else is handed them
+                  ...(childType === ReqoreControlGroup && seams && props?.seams === undefined
+                    ? { seams }
+                    : {}),
                   isFirst: isChild ? getIsFirst(index) : undefined,
                   isLast: isChild ? getIsLast(index) : undefined,
                   isLastInFirstGroup: getIsLastInFirstGroup(index),
@@ -671,8 +721,13 @@ const ReqoreControlGroup = memo(
         customTheme,
         isMasterGroupRounded,
         wrap,
+        seams,
       ]
     );
+
+    // Everything that can fold has: only the "⋯" is left in the row.
+    const foldedAway =
+      !!responsive && !vertical && !!overflowingChildren && overflowingChildren >= foldable.length;
 
     // Get the overflown children
     const overflownChildren = useMemo(
@@ -688,6 +743,7 @@ const ReqoreControlGroup = memo(
               foldable.slice(overflowingChildren),
               <ReqoreButton
                 key='control-group-menu'
+                className='reqore-control-group-overflow'
                 icon='MenuLine'
                 customTheme={customTheme}
                 tooltip={{
@@ -740,6 +796,9 @@ const ReqoreControlGroup = memo(
           style={{
             overflowX: responsive ? 'auto' : undefined,
             ...rest.style,
+            // Folded to its "⋯" alone, the group is at least that button's width: there is nothing
+            // left to fold, and a group squeezed narrower cut the button off (a page head on a phone).
+            ...(foldedAway ? FOLDED_AWAY_STYLE : {}),
           }}
           size={size}
           gapSize={gapSize}

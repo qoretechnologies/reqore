@@ -7,7 +7,7 @@ import {
   useTransition,
 } from '@react-spring/web';
 import { Resizable } from 're-resizable';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { css } from 'styled-components';
 import styled from '../../helpers/styled';
@@ -19,6 +19,7 @@ import type { IReqoreConfirmationModal } from '../../containers/ReqoreProvider';
 import ReqoreThemeProvider from '../../containers/ThemeProvider';
 import { getSwipeStep } from '../../helpers/gestures';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { useReqoreEscClose } from '../../hooks/useReqoreEscClose';
 import {
   DRAG_CONTROL_SELECTOR,
   IPointerDragDelta,
@@ -39,16 +40,16 @@ export type TPosition = 'top' | 'bottom' | 'left' | 'right';
  * number an app built on reqore converged on for every one of its drawers: a 620–720px
  * side panel in a 900px window leaves a sliver of page that is not usable
  * anyway, so the sheet is the honest layout there. The provider's own
- * `isMobile` (≤ 480px) is too narrow for drawers that wide — at 600px such a
+ * `isMobile` (< 600px) is too narrow for drawers that wide — at 700px such a
  * panel covers the viewport with its handle off-screen — and
- * `isMobileOrTablet` (≤ 1200px) would put sheets on landscape tablets.
+ * `isMobileOrTablet` (< 1200px) would put sheets on landscape tablets.
  */
 export const DRAWER_SHEET_BREAKPOINT = 900;
 
 /**
  * Which viewport width switches a `responsiveLayout` drawer into a sheet:
- * `'mobile'` is the provider's `isMobile` (≤ 480px), `'tablet'` is its
- * `isMobileOrTablet` (≤ 1200px), and a number is a width in px, inclusive.
+ * `'mobile'` is the provider's `isMobile` (< 600px), `'tablet'` is its
+ * `isMobileOrTablet` (< 1200px), and a number is a width in px, inclusive.
  * Omitted, it is `DRAWER_SHEET_BREAKPOINT`. Reqore owns these numbers; a
  * consumer never carries a media query of its own for this.
  */
@@ -270,8 +271,16 @@ export const DRAWER_MIN_SIZE = '150px';
  *   bottom of the 45-75 characters a line has to hold to read as prose rather
  *   than as a column of two-word rows.
  * - **80px tall.** The panel header is 55px and is fully visible from 60px;
- *   80px keeps the header whole and leaves one 20px line of the content the
- *   modal exists to show.
+ *   80px keeps the header whole and leaves one line of the content the modal
+ *   exists to show ({@link MODAL_CONTENT_LINE_PX}). That is the floor for a
+ *   modal with no title bar. With one, the default height floor is the modal's
+ *   own title bar, as tall as it is drawn at that width (a title of two lines,
+ *   or actions under the title, `wrapActionsBelowTitle`, as at 200px, take
+ *   more than one row), plus the content's top padding, that line (or all of the
+ *   content, where it needs less) and whatever the modal draws under its content
+ *   (its bottom actions), and never less than 80px: without the padding or the
+ *   bottom actions the line was half hidden. A floor the consumer declares
+ *   replaces it, as below.
  *
  * THE FLOOR ALSO APPLIES AT REST, which is worth stating plainly because it is
  * easy to assume otherwise. `re-resizable` takes `minWidth` / `minHeight` both
@@ -296,6 +305,19 @@ export const DRAWER_MIN_SIZE = '150px';
 export const MODAL_MIN_WIDTH = '200px';
 /** See {@link MODAL_MIN_WIDTH}. */
 export const MODAL_MIN_HEIGHT = '80px';
+/**
+ * The line of content a modal at its height floor keeps under its title bar, below the content's own
+ * top padding: 80px less the 55px header of one row, room for one line of body text. See
+ * {@link MODAL_MIN_WIDTH}.
+ */
+export const MODAL_CONTENT_LINE_PX = 25;
+
+/**
+ * A length the modal measured, kept as the browser lays it out: in 64ths of a pixel, so a sum of measured
+ * lengths stays exact. Rounded up to a whole pixel, the floor of a modal whose content needs less than a
+ * line (a confirmation with its message in the title bar) made it up to a pixel taller than its content.
+ */
+const inLayoutUnits = (px: number) => Math.round(px * 64) / 64;
 
 export interface IReqoreDrawerProps extends Omit<IReqorePanelProps, 'size' | 'resizable'> {
   children?: any;
@@ -303,9 +325,24 @@ export interface IReqoreDrawerProps extends Omit<IReqorePanelProps, 'size' | 're
   isHidden?: boolean;
   position?: TPosition;
   hidable?: boolean;
+  /**
+   * The name of a `hidable` drawer's hide button (its tooltip and accessible name: the button is
+   * an arrow alone). Defaults to `'Hide'`.
+   */
+  hideLabel?: string;
+  /** The name of the button that shows a hidden drawer again. Defaults to `'Show'`. */
+  showLabel?: string;
   resizable?: boolean;
   onClose?: () => void;
   onHideToggle?: (isHidden: boolean) => void;
+  /**
+   * Whether the drawer (or modal) draws its title bar. Default `true`. `false` draws none — no
+   * label, icon, badge, close button or header actions — for a dialog whose content already says
+   * what it is (a search box, a command palette, whose heading would only repeat its input).
+   * Escape and a click on the backdrop still close it, and `label`, when it is a string, is the
+   * dialog's accessible name. Bottom actions are unaffected.
+   */
+  titleBar?: boolean;
   hasBackdrop?: boolean;
   size?: string | 'auto';
   panelSize?: IReqorePanelProps['size'];
@@ -368,7 +405,7 @@ export interface IReqoreDrawerProps extends Omit<IReqorePanelProps, 'size' | 're
    * whole viewport, its resize handle sits off-screen and nothing says why
    * the page behind it stopped responding. With `responsiveLayout`, at or
    * below the breakpoint — `DRAWER_SHEET_BREAKPOINT` (900px) unless `below`
-   * says `'mobile'` (≤ 480px), `'tablet'` (≤ 1200px) or a px number — the
+   * says `'mobile'` (< 600px), `'tablet'` (< 1200px) or a px number — the
    * drawer attaches to the bottom edge (or the `position` given), takes
    * `100%` of that axis (or the `size` given) up to a `maxSize` of `90vh`
    * (or the one given; `'100%'` for edge to edge), and drops the affordances
@@ -598,6 +635,21 @@ const getSlideTransform = (slide: SpringValue<number>, position: TPosition) =>
     return `translate(${x}px, ${y}px)`;
   });
 
+/** A modal's width on a phone, and the most it may take there: the page's 16px gutter each side. */
+export const MODAL_PHONE_WIDTH = 'calc(100vw - 32px)';
+
+/** What a drawer hands its panel instead of the title bar's props when `titleBar` is `false`. */
+const NO_TITLE_BAR: Partial<IReqorePanelProps> = {
+  label: undefined,
+  icon: undefined,
+  badge: undefined,
+  breadcrumbs: undefined,
+  description: undefined,
+  collapsible: false,
+  onClose: undefined,
+  actions: [],
+};
+
 export const ReqoreDrawer: React.FC<IReqoreDrawerProps> = memo(
   ({
     children,
@@ -613,10 +665,13 @@ export const ReqoreDrawer: React.FC<IReqoreDrawerProps> = memo(
     minWidth,
     minHeight,
     onClose,
+    titleBar = true,
     hasBackdrop = true,
     size: sizeProp,
     resizable: resizableProp = true,
     hidable: hidableProp,
+    hideLabel = 'Hide',
+    showLabel = 'Show',
     onHideToggle,
     className,
     flat,
@@ -635,6 +690,11 @@ export const ReqoreDrawer: React.FC<IReqoreDrawerProps> = memo(
     panelSize,
     confirmOnClose,
     focusTrap,
+    // A dialog's description takes a row of its own under the title bar. Beside the title it
+    // shared the title's column, and the bar centres its icon and its close button on that whole
+    // column: under a message of a few lines both sat halfway down it, away from the title they
+    // belong to. A caller's `'inline'` still wins.
+    descriptionPosition = 'below',
     ...rest
   }: IReqoreDrawerProps) => {
     // Ref for the drawer wrapper to enable focus trapping
@@ -642,6 +702,22 @@ export const ReqoreDrawer: React.FC<IReqoreDrawerProps> = memo(
     const animations = useReqoreProperty('animations');
     const confirmAction = useReqoreProperty('confirmAction');
     const customPortalId = useReqoreProperty('customPortalId');
+    // The app's dialog surface, decided once (`options.dialogOpacity` / `dialogBlur`): a call
+    // site's own `opacity` wins.
+    const dialogOpacity = useReqoreProperty('dialogOpacity');
+    const dialogBlur = useReqoreProperty('dialogBlur');
+    const panelOpacity = opacity ?? dialogOpacity;
+    // With a backdrop, `blur` is the backdrop's; the panel's own frost is `dialogBlur`, and only
+    // a see-through panel has anything to frost. (It was forced to 0, so a translucent drawer
+    // showed the page through its body, sharp.) Without a backdrop, `blur` is the panel's own,
+    // and the app's `dialogBlur` frosts it when the call site sets none: a drawer with no
+    // backdrop is no less a dialog.
+    const seeThrough = panelOpacity !== undefined && panelOpacity < 1;
+    const panelBlur = hasBackdrop
+      ? seeThrough
+        ? dialogBlur
+        : 0
+      : (blur ?? (seeThrough ? dialogBlur : undefined));
     const getAndIncreaseZIndex = useReqoreProperty('getAndIncreaseZIndex');
     const theme = useReqoreTheme('main', customTheme, intent, undefined, inheritCustomTheme);
     const isMobile = useReqoreProperty('isMobile');
@@ -693,9 +769,15 @@ export const ReqoreDrawer: React.FC<IReqoreDrawerProps> = memo(
     // By default, enable focus trap for modals and drawers with backdrop
     const shouldTrapFocus = focusTrap ?? (_isModal || hasBackdrop);
 
-    // Use focus trap to keep focus within the drawer when open
+    /* Focus goes into every open drawer and back to what had it when the drawer closes. A modal one
+       (a modal, a drawer with a backdrop) also keeps Tab inside and focuses its first control; one
+       that is not modal (no backdrop, the page beside it stays usable) takes focus as a whole, its
+       box, and lets Tab leave. A drawer without a backdrop used to neither take focus nor give it
+       back, so a keyboard user opened it and stayed on the page behind it. */
     useFocusTrap(drawerRef, {
-      active: isOpen && shouldTrapFocus && !hidden,
+      active: isOpen && !hidden,
+      trap: shouldTrapFocus,
+      initialFocus: shouldTrapFocus ? 'first' : 'container',
       restoreFocus: true,
       autoFocus: true,
     });
@@ -706,6 +788,107 @@ export const ReqoreDrawer: React.FC<IReqoreDrawerProps> = memo(
         height: height || (layout === 'vertical' ? 'auto' : size || '300px'),
       });
     }, [position, size, width, height]);
+
+    /**
+     * The height a modal needs for its own chrome and one line of its content, kept current, for its
+     * default height floor ({@link MODAL_MIN_HEIGHT}): its title bar, the content's top padding and a line
+     * (or all of the content, where it needs less), and everything it draws under the content (its bottom
+     * actions, the frame's bottom edge). Where the title takes two lines or the actions go under it, the
+     * bar is taller than the one row 80px was measured for, and a modal dragged to its floor cut its close
+     * control off at the bottom edge and showed none of its content; with the padding or the bottom
+     * actions left out, the line it kept was half hidden. Read only for a modal whose caller declares no
+     * floor. What it reads follows the modal's width, never its height, so the floor it sets settles. The
+     * observer's answer is applied on the next frame, not in its callback, so the layout it changes is not
+     * the one being observed (`ResizeObserver loop`).
+     */
+    const [floorExtent, setFloorExtent] = useState(0);
+    const measuresChrome = layout === 'center' && !minHeight && !minSize && isOpen && !hidden;
+    // Bottom actions arriving or going change what is under the content.
+    const hasBottomActions = !!rest.bottomActions?.length;
+
+    useLayoutEffect(() => {
+      const bar = measuresChrome
+        ? drawerRef.current?.querySelector<HTMLElement>(
+            '.reqore-drawer-resizable > .reqore-drawer > .reqore-panel-title'
+          )
+        : undefined;
+
+      if (!bar) {
+        setFloorExtent(0);
+        return undefined;
+      }
+
+      const box = bar.closest<HTMLElement>('.reqore-drawer-resizable');
+      const parts = Array.from(bar.parentElement?.children ?? []) as HTMLElement[];
+      const content = parts.find((part) => part.classList.contains('reqore-panel-content'));
+      /** What the box draws under the content: its bottom actions, a media frame at the bottom. */
+      const under = content ? parts.slice(parts.indexOf(content) + 1) : [];
+      /* In the box's own pixels: the enter spring scales the modal, and a transform ending is no resize,
+         so a size read mid-spring would never be read again. */
+      const read = () => {
+        const boxRect = box?.getBoundingClientRect();
+        const boxTop = boxRect?.top ?? 0;
+        const scale = (box?.offsetHeight && boxRect ? boxRect.height / box.offsetHeight : 1) || 1;
+        const barBottom = (bar.getBoundingClientRect().bottom - boxTop) / scale;
+        const bottomEdge = box ? parseFloat(getComputedStyle(box).borderBottomWidth) || 0 : 0;
+
+        if (!content) {
+          setFloorExtent(inLayoutUnits(barBottom + bottomEdge + MODAL_CONTENT_LINE_PX));
+          return;
+        }
+
+        const contentRect = content.getBoundingClientRect();
+        const contentTop = Math.max(barBottom, (contentRect.top - boxTop) / scale);
+        // One line of content under the content's own top padding, or all of the content where it
+        // needs less: a confirmation with its message in the title bar shows no content, and a line
+        // kept for it was an empty band under its buttons. `scrollHeight` is in the box's own pixels.
+        const contentNeeds = Math.min(
+          (parseFloat(getComputedStyle(content).paddingTop) || 0) + MODAL_CONTENT_LINE_PX,
+          content.scrollHeight
+        );
+        // Under the content: the parts that follow it, with their margins, and the frame's bottom edge.
+        // Never the room left under the content as drawn: that follows the box's height, so a floor read
+        // from it at one height is a pixel off at another, and the space under content that does not
+        // fill the box would raise the floor past the modal's own size.
+        const followers =
+          under.reduce((sum, part) => {
+            const style = getComputedStyle(part);
+            return (
+              sum +
+              part.getBoundingClientRect().height / scale +
+              (parseFloat(style.marginTop) || 0) +
+              (parseFloat(style.marginBottom) || 0)
+            );
+          }, 0) + bottomEdge;
+        setFloorExtent(inLayoutUnits(contentTop + contentNeeds + followers));
+      };
+      read();
+
+      if (typeof ResizeObserver === 'undefined') {
+        return undefined;
+      }
+
+      let frame = 0;
+      const observer = new ResizeObserver(() => {
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(read);
+      });
+      // The bar and the bottom actions wrap as the modal narrows.
+      [bar, ...under].forEach((part) => observer.observe(part));
+
+      return () => {
+        cancelAnimationFrame(frame);
+        observer.disconnect();
+      };
+    }, [measuresChrome, titleBar, hasBottomActions]);
+
+    const modalHeightFloor = useMemo(
+      () =>
+        floorExtent
+          ? `${Math.max(parseFloat(MODAL_MIN_HEIGHT), floorExtent)}px`
+          : MODAL_MIN_HEIGHT,
+      [floorExtent]
+    );
 
     const reducedMotion = usePrefersReducedMotion();
     // Motion is off when the user asked for less of it, or when dialog animations are off: the
@@ -737,6 +920,9 @@ export const ReqoreDrawer: React.FC<IReqoreDrawerProps> = memo(
         builtActions.push({
           responsive: false,
           icon: getHideShowIcon(position, _isHidden),
+          // An arrow alone named nothing for a screen reader.
+          tooltip: _isHidden ? showLabel : hideLabel,
+          'aria-label': _isHidden ? showLabel : hideLabel,
           onClick: () => {
             setIsHidden(!_isHidden);
 
@@ -749,7 +935,7 @@ export const ReqoreDrawer: React.FC<IReqoreDrawerProps> = memo(
       }
 
       return builtActions;
-    }, [hidable, position, onClose, actions, _isHidden]);
+    }, [hidable, position, onClose, actions, _isHidden, hideLabel, showLabel]);
 
     const positions = useMemo(() => {
       /* Centering the modal. */
@@ -766,6 +952,16 @@ export const ReqoreDrawer: React.FC<IReqoreDrawerProps> = memo(
         left: position === 'left' || layout === 'horizontal' ? (floating ? '10px' : 0) : undefined,
       };
     }, [_isModal, position, layout, floating]);
+
+    // Escape closes the drawer in front, through the provider's stack: a modal, a confirmation
+    // over a drawer, nested drawers - only the top one closes.
+    useReqoreEscClose({
+      isOpen,
+      onClose,
+      disabled: rest.disabled,
+      closeOnEscPress: rest.closeOnEscPress,
+      confirmOnClose,
+    });
 
     const handleClose = onClose
       ? () => {
@@ -1072,8 +1268,11 @@ export const ReqoreDrawer: React.FC<IReqoreDrawerProps> = memo(
               ref={drawerRef}
               zIndex={wrapperZIndex}
               className='reqore-drawer-wrapper'
-              role={_isModal || hasBackdrop ? 'dialog' : undefined}
+              // A dialog either way; only one with a backdrop is modal.
+              role='dialog'
               aria-modal={_isModal || hasBackdrop ? 'true' : undefined}
+              // With no title bar, the label still names the dialog for a screen reader.
+              aria-label={!titleBar && typeof rest.label === 'string' ? rest.label : undefined}
             >
               <Resizable
                 className={`${className || ''} reqore-drawer-resizable${
@@ -1086,7 +1285,7 @@ export const ReqoreDrawer: React.FC<IReqoreDrawerProps> = memo(
                 }
                 minHeight={
                   layout === 'center'
-                    ? minHeight || minSize || MODAL_MIN_HEIGHT
+                    ? minHeight || minSize || modalHeightFloor
                     : layout === 'horizontal'
                     ? hidden
                       ? 0
@@ -1094,7 +1293,12 @@ export const ReqoreDrawer: React.FC<IReqoreDrawerProps> = memo(
                     : undefined
                 }
                 maxWidth={
-                  layout === 'vertical' || layout === 'center' ? maxSize || '90vw' : undefined
+                  layout === 'vertical'
+                    ? maxSize || '90vw'
+                    : layout === 'center'
+                    ? // A phone keeps the page's 16px gutter each side, not 90vw's ~20px.
+                      maxSize || (isMobile ? MODAL_PHONE_WIDTH : '90vw')
+                    : undefined
                 }
                 minWidth={
                   layout === 'center'
@@ -1136,6 +1340,8 @@ export const ReqoreDrawer: React.FC<IReqoreDrawerProps> = memo(
                       customTheme={theme}
                       className='reqore-drawer-control reqore-drawer-hide-button'
                       icon={getHideShowIcon(position, _isHidden)}
+                      tooltip={_isHidden ? showLabel : hideLabel}
+                      aria-label={_isHidden ? showLabel : hideLabel}
                       onClick={onHideToggleClick}
                     />
                   </StyledCloseWrapper>
@@ -1143,9 +1349,11 @@ export const ReqoreDrawer: React.FC<IReqoreDrawerProps> = memo(
                 {!hidden && (
                   <ReqorePanel
                     {...rest}
+                    _dialogTitle
+                    descriptionPosition={descriptionPosition}
                     size={panelSize}
-                    opacity={opacity}
-                    blur={hasBackdrop ? 0 : blur}
+                    opacity={panelOpacity}
+                    blur={panelBlur}
                     actions={_actions}
                     customTheme={customTheme}
                     intent={intent}
@@ -1155,6 +1363,7 @@ export const ReqoreDrawer: React.FC<IReqoreDrawerProps> = memo(
                     closeButtonProps={closeButtonProps}
                     className={`reqore-drawer`}
                     style={panelStyle}
+                    {...(titleBar ? {} : NO_TITLE_BAR)}
                   >
                     {children}
                   </ReqorePanel>

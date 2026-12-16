@@ -498,3 +498,58 @@ test('Clicking inside popover does not close it when closeOnInsideClick is false
   // Popover should still be open (closeOnInsideClick is false)
   expect(document.querySelectorAll('.reqore-popover-content').length).toBe(1);
 });
+
+test('A click inside a popover opened from inside another does not close the outer one', async () => {
+  const onRowClick = vi.fn();
+
+  render(
+    <ReqoreUIProvider>
+      <ReqorePopover
+        component='p'
+        handler='click'
+        closeOnInsideClick={false}
+        closeOnOutsideClick
+        isReqoreComponent
+        content={
+          <ReqorePopover
+            component='span'
+            handler='click'
+            closeOnInsideClick={false}
+            isReqoreComponent
+            content={<button onClick={onRowClick}>A row of the inner menu</button>}
+          >
+            Open the inner menu
+          </ReqorePopover>
+        }
+      >
+        Open the panel
+      </ReqorePopover>
+      <p>Somewhere else</p>
+    </ReqoreUIProvider>
+  );
+
+  fireEvent.click(screen.getByText('Open the panel'));
+  act(() => {
+    vi.advanceTimersByTime(1);
+  });
+  fireEvent.click(screen.getByText('Open the inner menu'));
+  act(() => {
+    vi.advanceTimersByTime(1);
+  });
+  expect(document.querySelectorAll('.reqore-popover-content').length).toBe(2);
+
+  // the inner menu's row is drawn outside the panel's surface, but it is the panel's own
+  fireEvent.click(screen.getByText('A row of the inner menu'));
+  act(() => {
+    vi.advanceTimersByTime(1);
+  });
+  expect(onRowClick).toHaveBeenCalled();
+  expect(screen.getByText('Open the inner menu')).toBeTruthy();
+
+  // a click really outside still closes the panel
+  fireEvent.click(screen.getByText('Somewhere else'));
+  act(() => {
+    vi.advanceTimersByTime(1);
+  });
+  expect(screen.queryByText('Open the inner menu')).toBeNull();
+});
