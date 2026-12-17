@@ -970,6 +970,63 @@ export const GroupedColumns: Story = {
   },
 };
 
+/** Nothing in a header is cut off: every header cell, a group's included, ends inside the header. */
+const expectHeaderNotClipped = async (canvasElement: HTMLElement) => {
+  await waitFor(() =>
+    expect(canvasElement.querySelectorAll('.reqore-table-column-group').length).toBeGreaterThan(0)
+  );
+  const header = canvasElement.querySelector('.reqore-table-header-wrapper') as HTMLElement;
+  const bottom = header.getBoundingClientRect().bottom;
+  const cells = Array.from(
+    header.querySelectorAll('.reqore-table-header-cell, .reqore-table-column-group-header')
+  ) as HTMLElement[];
+  expect(cells.length).toBeGreaterThan(0);
+  for (const cell of cells) {
+    const label = cell.textContent?.trim() || 'a header cell';
+    expect(
+      Math.round(cell.getBoundingClientRect().bottom),
+      `"${label}" ends inside the header`
+    ).toBeLessThanOrEqual(Math.round(bottom));
+  }
+  expect(header.scrollHeight, 'the header holds all it draws').toBeLessThanOrEqual(
+    header.clientHeight + 1
+  );
+};
+
+export const GroupedColumnsAtSizeTiny: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story: `Renders the grouped columns at size tiny: the group headers, the column headers under them and the column with a description are all whole, none cut off at the bottom of the header.`,
+      },
+    },
+  },
+  args: {
+    columns: defaultColumns,
+    data: tableData.data,
+    height: 320,
+    size: 'tiny',
+    label: 'Grouped columns, tiny',
+  },
+  play: async ({ canvasElement }) => expectHeaderNotClipped(canvasElement),
+};
+
+export const GroupedColumnsAtSizeMicro: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story: `Renders the grouped columns at size micro, the smallest: every header is whole, none cut off at the bottom of the header.`,
+      },
+    },
+  },
+  args: {
+    ...GroupedColumnsAtSizeTiny.args,
+    size: 'micro',
+    label: 'Grouped columns, micro',
+  },
+  play: async ({ canvasElement }) => expectHeaderNotClipped(canvasElement),
+};
+
 export const CompactCenteredRuntimeColumns: Story = {
   parameters: {
     docs: {
