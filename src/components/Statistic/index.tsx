@@ -4,6 +4,7 @@ import { css } from 'styled-components';
 import styled from '../../helpers/styled';
 import {
   HEADER_SIZE_TO_NUMBER,
+  ICON_FROM_SIZE,
   PADDING_FROM_SIZE,
   resolveRadius,
   TSizes,
@@ -36,6 +37,7 @@ import {
   IWithReqoreFlat,
   IWithReqoreFluid,
   IWithReqoreSize,
+  IWithReqoreSkeleton,
   IWithReqoreTooltip,
 } from '../../types/global';
 import { IReqoreIconName } from '../../types/icons';
@@ -43,6 +45,7 @@ import ReqoreControlGroup from '../ControlGroup';
 import { IReqoreEffect, patchPrimaryGradient, StyledEffect, TReqoreEffectColor } from '../Effect';
 import { ReqoreHeading, StyledHeader } from '../Header';
 import ReqoreIcon, { IReqoreIconProps } from '../Icon';
+import { StyledSkeleton } from '../Skeleton';
 import { ReqoreSpan } from '../Span';
 import { ReqoreTooltipComponent } from '../TooltipComponent';
 
@@ -95,6 +98,7 @@ export interface IReqoreStatisticProps
     IWithReqoreFluid,
     IWithReqoreFlat,
     IWithReqoreSize,
+    IWithReqoreSkeleton,
     IWithReqoreTooltip {
   /** The primary value to display */
   value: string | number;
@@ -172,6 +176,13 @@ export interface IReqoreStatisticProps
    * `.reqore-statistic-footer`.
    */
   footer?: React.ReactNode;
+  /**
+   * The figure is still coming: its label, icon and footer are drawn, and its figure, trend and
+   * description are pulsing bars where they will be, each the height of the line it holds, so
+   * nothing moves when they arrive. The statistic is `aria-busy`, and a figure that counts up
+   * starts counting when it arrives.
+   */
+  skeleton?: boolean;
   /** Effect applied to the card background (supports gradients) */
   effect?: IReqoreEffect;
   /** Text alignment */
@@ -446,6 +457,23 @@ const StyledStatisticValueRow = styled.div<{ $element?: TReqoreStatisticValueEle
 `;
 
 /** The value itself while it counts: there for screen readers, not on screen. */
+/**
+ * A bar where a line of a statistic will be: inline, on the line's baseline, so the line keeps the
+ * height its text will have.
+ */
+const StyledStatisticSkeleton = styled(StyledSkeleton)`
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: baseline;
+
+  /* Where an icon will be: the icon's box, so the line keeps its height, painted the size of the
+     glyph inside it rather than of the box. */
+  &.reqore-statistic-skeleton-icon {
+    flex: 0 0 auto;
+    transform: scale(0.6);
+  }
+`;
+
 const StyledStatisticValueFinal = styled.span`
   position: absolute;
   width: 1px;
@@ -515,6 +543,7 @@ const ReqoreStatistic = memo(
         description,
         descriptionEffect,
         footer,
+        skeleton,
         effect,
         align = 'center',
         size = 'normal',
@@ -541,9 +570,31 @@ const ReqoreStatistic = memo(
       // What a ReqoreHeading resolves for itself: the value's text never takes the intent.
       const valueTheme = useReqoreTheme('main');
       const valueRowRef = useRef<HTMLDivElement>(null);
-      const { display, final, counting } = useCountUp(value, countUp, valueRowRef);
+      // A figure still coming counts up when it arrives, not under its bar.
+      const { display, final, counting } = useCountUp(
+        value,
+        skeleton ? false : countUp,
+        valueRowRef
+      );
 
       const secondarySize = useMemo(() => getOneLessSize(size), [size]);
+      // A bar where a line will be, in the line's own font size (`em`), for a statistic still
+      // coming (`skeleton`); a round one, of its own size, where an icon will be.
+      const skeletonBar = useCallback(
+        (width: string, round?: boolean) => (
+          <StyledStatisticSkeleton
+            as='span'
+            aria-hidden='true'
+            className={`reqore-statistic-skeleton${round ? ' reqore-statistic-skeleton-icon' : ''}`}
+            $size={size}
+            $width={width}
+            $height={round ? width : '0.75em'}
+            $circle={!!round}
+            theme={theme}
+          />
+        ),
+        [size, theme]
+      );
       const labelTextEffect = useMemo(
         (): IReqoreEffect => ({
           ...getSecondaryTextEffect(theme, 0.7),
@@ -644,6 +695,7 @@ const ReqoreStatistic = memo(
           role={rest.role ?? (rest.onClick ? 'button' : undefined)}
           tabIndex={rest.tabIndex ?? (pressable ? 0 : undefined)}
           aria-disabled={rest.onClick && disabled ? true : rest['aria-disabled']}
+          aria-busy={skeleton ? true : rest['aria-busy']}
           onKeyDown={rest.onClick || onKeyDown ? handleKeyDown : undefined}
           // Render as a real block-level `<div>`. The base styled
           // element (`StyledEffect`) is a `<span>`, which is wrong
@@ -700,7 +752,19 @@ const ReqoreStatistic = memo(
               className='reqore-statistic-value-row'
               data-figure-size={figureSize}
             >
-              {prefix && (
+              {skeleton ? (
+                // One line of the figure's own size, holding a bar where its text will be.
+                <StatisticValuePart
+                  as={valueAs}
+                  size={valueSize}
+                  theme={valueTheme}
+                  className='reqore-statistic-value-skeleton'
+                  effect={valueEffect?.textSize ? { textSize: valueEffect.textSize } : undefined}
+                >
+                  {skeletonBar('3.2em')}
+                </StatisticValuePart>
+              ) : null}
+              {!skeleton && prefix && (
                 <StatisticValuePart
                   as={valueAs}
                   size={valueSize}
@@ -711,27 +775,29 @@ const ReqoreStatistic = memo(
                   {prefix}
                 </StatisticValuePart>
               )}
-              <StatisticValuePart
-                as={valueAs}
-                size={valueSize}
-                theme={valueTheme}
-                className={partClass('reqore-statistic-value', valueEffect)}
-                effect={valueEffect}
-              >
-                {counting ? (
-                  <>
-                    <span aria-hidden='true' className='reqore-statistic-value-count'>
-                      {display}
-                    </span>
-                    <StyledStatisticValueFinal className='reqore-statistic-value-final'>
-                      {final}
-                    </StyledStatisticValueFinal>
-                  </>
-                ) : (
-                  display
-                )}
-              </StatisticValuePart>
-              {suffix && (
+              {!skeleton && (
+                <StatisticValuePart
+                  as={valueAs}
+                  size={valueSize}
+                  theme={valueTheme}
+                  className={partClass('reqore-statistic-value', valueEffect)}
+                  effect={valueEffect}
+                >
+                  {counting ? (
+                    <>
+                      <span aria-hidden='true' className='reqore-statistic-value-count'>
+                        {display}
+                      </span>
+                      <StyledStatisticValueFinal className='reqore-statistic-value-final'>
+                        {final}
+                      </StyledStatisticValueFinal>
+                    </>
+                  ) : (
+                    display
+                  )}
+                </StatisticValuePart>
+              )}
+              {!skeleton && suffix && (
                 <StatisticValuePart
                   as={valueAs}
                   size={valueSize}
@@ -750,11 +816,21 @@ const ReqoreStatistic = memo(
                 verticalAlign='center'
                 className='reqore-statistic-trend'
               >
-                <ReqoreIcon icon={trendIcon!} size={secondarySize} intent={trendIntent} />
-                {trend.value !== undefined && (
-                  <ReqoreSpan size={secondarySize} intent={trendIntent}>
-                    {trend.value}
-                  </ReqoreSpan>
+                {skeleton ? (
+                  // The arrow's place and the words', so the line is as tall as it will be.
+                  <>
+                    {skeletonBar(`${ICON_FROM_SIZE[secondarySize]}px`, true)}
+                    <ReqoreSpan size={secondarySize}>{skeletonBar('3em')}</ReqoreSpan>
+                  </>
+                ) : (
+                  <>
+                    <ReqoreIcon icon={trendIcon!} size={secondarySize} intent={trendIntent} />
+                    {trend.value !== undefined && (
+                      <ReqoreSpan size={secondarySize} intent={trendIntent}>
+                        {trend.value}
+                      </ReqoreSpan>
+                    )}
+                  </>
                 )}
               </ReqoreControlGroup>
             )}
@@ -764,7 +840,7 @@ const ReqoreStatistic = memo(
                 className='reqore-statistic-description'
                 effect={descriptionTextEffect}
               >
-                {description}
+                {skeleton ? skeletonBar('10em') : description}
               </ReqoreSpan>
             )}
           </ReqoreControlGroup>

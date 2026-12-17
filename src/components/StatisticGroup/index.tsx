@@ -31,7 +31,11 @@ import styled from '../../helpers/styled';
 import { useCombinedRefs } from '../../hooks/useCombinedRefs';
 import { NARROW_CONTAINER_BREAKPOINT_PX, useNarrowContainer } from '../../hooks/useNarrowContainer';
 import { useReqoreTheme } from '../../hooks/useTheme';
-import { IWithReqoreCustomTheme, IWithReqoreSize } from '../../types/global';
+import {
+  IWithReqoreCustomTheme,
+  IWithReqoreSize,
+  IWithReqoreSkeleton,
+} from '../../types/global';
 import ReqoreStatistic, { IReqoreStatisticProps, STATISTIC_FIGURE_CAP_VAR } from '../Statistic';
 
 /** The most figures a group shows: a sixth belongs in the detail. */
@@ -59,7 +63,8 @@ export interface IReqoreStatisticGroupItem extends IReqoreStatisticProps {
 export interface IReqoreStatisticGroupProps
   extends Omit<React.HTMLAttributes<HTMLDivElement>, 'title'>,
     IWithReqoreCustomTheme,
-    IWithReqoreSize {
+    IWithReqoreSize,
+    IWithReqoreSkeleton {
   /**
    * The figures, drawn as quiet statistics: transparent, flat, left-aligned, the label under the
    * figure. Each item's own props win over those. `children` may be given instead, each child one
@@ -67,6 +72,12 @@ export interface IReqoreStatisticGroupProps
    */
   items?: IReqoreStatisticGroupItem[];
   children?: ReactNode;
+  /**
+   * The figures are still coming: every item is drawn as a statistic's `skeleton` (its label kept,
+   * a bar where its figure will be), unless it says otherwise, and the strip is `aria-busy`.
+   * `children` are drawn as given.
+   */
+  skeleton?: boolean;
   /**
    * The hairlines: `true` draws one between the figures and one above and below the group;
    * `'between'` only those between the figures (and between folded rows), for a strip inside a
@@ -494,6 +505,7 @@ export const ReqoreStatisticGroup = memo(
         max = STATISTIC_GROUP_MAX,
         size = 'normal',
         paddingSize,
+        skeleton,
         customTheme,
         inheritCustomTheme,
         className,
@@ -518,7 +530,9 @@ export const ReqoreStatisticGroup = memo(
               active,
               width,
               minWidth,
-              node: <ReqoreStatistic size={size} {...ITEM_DEFAULTS} {...item} />,
+              node: (
+                <ReqoreStatistic size={size} {...ITEM_DEFAULTS} skeleton={skeleton} {...item} />
+              ),
             }))
           : Children.toArray(children)
               .filter((child) => isValidElement(child) || (child !== null && child !== undefined))
@@ -536,7 +550,7 @@ export const ReqoreStatisticGroup = memo(
         }
 
         return all.slice(0, max);
-      }, [items, children, max, size]);
+      }, [items, children, max, size, skeleton]);
 
       // One row that scrolls only when its figures do not fit, at every width; or the opt-in fold.
       const layout = narrowLayout === 'scroll' ? 'scroll' : isNarrow ? 'wrap' : 'row';
@@ -571,6 +585,7 @@ export const ReqoreStatisticGroup = memo(
       return (
         <StyledStatisticGroup
           {...rest}
+          aria-busy={skeleton ? true : rest['aria-busy']}
           style={stripStyle}
           ref={setRef}
           theme={theme}

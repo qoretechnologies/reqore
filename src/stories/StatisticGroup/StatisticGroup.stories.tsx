@@ -783,3 +783,54 @@ export const FootersLineUp: Story = {
     });
   },
 };
+
+/** A strip's figures, the last one already known while the others are still coming. */
+const COMING_FIGURES: IReqoreStatisticGroupItem[] = [
+  { label: 'Orders today', value: '4,204', trend: { direction: 'up', value: '+12%' } },
+  { label: 'Failing', value: 2, trend: { direction: 'down', value: '−1' } },
+  { label: 'Success rate', value: 98.2, suffix: '%', trend: { direction: 'up', value: '+0.4' } },
+  { label: 'Workers', value: 12, skeleton: false },
+];
+
+export const FiguresStillComing: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a strip whose figures are still coming above the same strip arrived. The strip still coming is busy; three of its figures are pulsing bars under their labels and the fourth, known already, is drawn. Labels sit at the same place in both strips, so nothing moves when the figures arrive.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical gapSize='big' style={{ width: 720 }}>
+      <ReqoreStatisticGroup className='strip-coming' skeleton items={COMING_FIGURES} />
+      <ReqoreStatisticGroup className='strip-arrived' items={COMING_FIGURES} />
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    const coming = groupIn(canvasElement, '.strip-coming');
+    const arrived = groupIn(canvasElement, '.strip-arrived');
+    const offsets = (group: HTMLElement) =>
+      Array.from(group.querySelectorAll<HTMLElement>('.reqore-statistic-label')).map(
+        (label) => label.getBoundingClientRect().top - group.getBoundingClientRect().top
+      );
+
+    await waitFor(() => {
+      expect(coming).toHaveAttribute('aria-busy', 'true');
+      expect(offsets(coming)).toHaveLength(4);
+    });
+    offsets(coming).forEach((offset, index) =>
+      expect(Math.abs(offset - offsets(arrived)[index])).toBeLessThanOrEqual(1)
+    );
+    expect(
+      Math.abs(coming.getBoundingClientRect().height - arrived.getBoundingClientRect().height)
+    ).toBeLessThanOrEqual(1);
+    // Three figures still coming, the fourth drawn.
+    const busy = items(coming).map((tile) =>
+      tile.querySelector('.reqore-statistic')!.getAttribute('aria-busy')
+    );
+
+    expect(busy).toEqual(['true', 'true', 'true', null]);
+    expect(items(coming)[3].querySelector('.reqore-statistic-value')!.textContent).toBe('12');
+  },
+};

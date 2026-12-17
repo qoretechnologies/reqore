@@ -1297,3 +1297,57 @@ export const WithAFooter: Story = {
     });
   },
 };
+
+const COMING: IReqoreStatisticProps = {
+  label: 'Orders today',
+  value: '4,204',
+  trend: { direction: 'up', value: '+12%' },
+  description: 'Since midnight',
+  padded: true,
+  flat: false,
+  rounded: true,
+  fluid: true,
+  footer: <ReqoreProgress fluid size='micro' value={64} intent='info' />,
+};
+
+export const Skeleton: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a statistic still coming beside the same statistic arrived. The one still coming keeps its label and its footer and draws pulsing bars where its figure, trend and description will be, each on its own line, so both are the same height and their labels sit level.',
+      },
+    },
+  },
+  render: () => (
+    // Two cells of one row, each sized by its own content: a grid row would hide a difference.
+    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, width: 520 }}>
+      <ReqoreStatistic {...COMING} className='coming-skeleton' skeleton />
+      <ReqoreStatistic {...COMING} className='coming-arrived' />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const box = (name: string, part = '') =>
+      canvasElement
+        .querySelector<HTMLElement>(`.coming-${name}${part ? ` ${part}` : ''}`)!
+        .getBoundingClientRect();
+
+    await waitFor(() => {
+      expect(canvasElement.querySelector('.coming-skeleton')).toHaveAttribute('aria-busy', 'true');
+      expect(canvasElement.querySelector('.coming-arrived')).not.toHaveAttribute('aria-busy');
+    });
+    // Nothing moves when the figure arrives: the same height, the label and footer level.
+    expect(Math.abs(box('skeleton').height - box('arrived').height)).toBeLessThanOrEqual(1);
+    ['.reqore-statistic-label', '.reqore-statistic-footer'].forEach((part) =>
+      expect(Math.abs(box('skeleton', part).top - box('arrived', part).top)).toBeLessThanOrEqual(1)
+    );
+    // Bars for the figure, the trend's arrow and words, and the description.
+    const bars = canvasElement.querySelectorAll<HTMLElement>(
+      '.coming-skeleton .reqore-statistic-skeleton'
+    );
+
+    expect(bars).toHaveLength(4);
+    bars.forEach((bar) => expect(bar.getBoundingClientRect().height).toBeGreaterThan(6));
+    expect(canvasElement.querySelector('.coming-skeleton')!.textContent).not.toMatch(/4,204/);
+  },
+};
