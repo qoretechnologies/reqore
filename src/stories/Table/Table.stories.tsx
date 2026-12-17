@@ -612,6 +612,36 @@ export const Basic: Story = {
   },
 };
 
+const COLUMNS_ONE_WITHOUT_A_HEADER: IReqoreTableColumn[] = [
+  { dataId: 'id', header: { label: 'ID' }, width: 60 },
+  // `header` is optional: this column has none
+  { dataId: 'firstName', grow: 1 },
+  { dataId: 'lastName', header: { label: 'Last name' }, grow: 1 },
+];
+
+export const AColumnWithoutAHeader: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story: `Renders Table with a column that has no header. The table draws its rows and an empty header cell above that column, and the column shows its values.`,
+      },
+    },
+  },
+  args: {
+    columns: COLUMNS_ONE_WITHOUT_A_HEADER,
+    data: slice(tableData.data, 0, 5),
+    height: 300,
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(() =>
+      expect(canvasElement.querySelectorAll('.reqore-table-row').length).toBeGreaterThan(0)
+    );
+    await expect(canvasElement.querySelectorAll('.reqore-table-header-cell')).toHaveLength(3);
+    const firstName = String((tableData.data as { firstName: string }[])[0].firstName);
+    await expect(within(canvasElement).getAllByText(firstName).length).toBeGreaterThan(0);
+  },
+};
+
 const WIDE_ONLY_COLUMNS: IReqoreTableColumn[] = [
   { dataId: 'id', header: { label: 'ID' }, width: 60 },
   { dataId: 'firstName', header: { label: 'First name' }, grow: 1 },

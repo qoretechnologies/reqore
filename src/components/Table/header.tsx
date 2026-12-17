@@ -262,7 +262,8 @@ const ReqoreTableHeader = forwardRef<HTMLDivElement, IReqoreTableSectionProps>(
         grow,
         align,
         dataId,
-        header: { onClick, component: headerComponent, ...rest },
+        // a column may have no header (`header` is optional): it is drawn with an empty one
+        header: { onClick, component: headerComponent, ...rest } = {},
         ...colRest
       } = column;
       const pinInfo = pinOffsets[dataId];
@@ -301,7 +302,7 @@ const ReqoreTableHeader = forwardRef<HTMLDivElement, IReqoreTableSectionProps>(
       const {
         align,
         dataId,
-        header: { columns: subColumns, onClick, component: headerComponent, ...rest },
+        header: { columns: subColumns, onClick, component: headerComponent, ...rest } = {},
         ...colRest
       } = column;
 
