@@ -397,3 +397,37 @@ export const InACardDividersBetween: Story = {
       .forEach((item) => expect(drawsHairline(item)).toBe(true));
   },
 };
+
+export const PaddingApartFromSize: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders the same three normal figures three times: with `paddingSize="tiny"`, with the room their size gives them, and with `paddingSize="huge"`. The room around each figure grows from strip to strip, and the figures stay the same size.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical fluid style={{ width: 720 }}>
+      <ReqoreStatisticGroup className='room-tiny' items={FIGURES.slice(0, 3)} paddingSize='tiny' />
+      <ReqoreStatisticGroup className='room-normal' items={FIGURES.slice(0, 3)} />
+      <ReqoreStatisticGroup className='room-huge' items={FIGURES.slice(0, 3)} paddingSize='huge' />
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    const second = (selector: string) => items(groupIn(canvasElement, selector))[1];
+    const room = (selector: string) => getComputedStyle(second(selector)).paddingTop;
+    const figureSize = (selector: string) =>
+      getComputedStyle(second(selector).querySelector('.reqore-statistic-value')!).fontSize;
+
+    await waitFor(() => expect(second('.room-huge')).toBeTruthy());
+    expect([room('.room-tiny'), room('.room-normal'), room('.room-huge')]).toEqual([
+      '4px',
+      '8px',
+      '14px',
+    ]);
+    expect(getComputedStyle(second('.room-huge')).paddingLeft).toBe('17.5px');
+    expect(figureSize('.room-tiny')).toBe(figureSize('.room-normal'));
+    expect(figureSize('.room-huge')).toBe(figureSize('.room-normal'));
+  },
+};

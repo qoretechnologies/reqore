@@ -65,6 +65,11 @@ export interface IReqoreStatisticGroupProps
   narrowLayout?: 'wrap' | 'scroll';
   /** The group's width, in px, at or below which it is narrow. @default 480 */
   narrowBelow?: number;
+  /**
+   * The room around each figure, from this size rather than `size`: a strip of normal figures
+   * with the room of a big one, or a dense strip of big figures. Defaults to `size`.
+   */
+  paddingSize?: TSizes;
   /** The least a figure is wide before a `'scroll'` group scrolls, in px. @default 96 */
   minItemWidth?: number;
   /**
@@ -272,6 +277,7 @@ export const ReqoreStatisticGroup = memo(
         minItemWidth = 96,
         max = STATISTIC_GROUP_MAX,
         size = 'normal',
+        paddingSize,
         customTheme,
         inheritCustomTheme,
         className,
@@ -324,7 +330,7 @@ export const ReqoreStatisticGroup = memo(
           $cut={cut}
           $dividers={dividers}
           $layout={layout}
-          $pad={PADDING_FROM_SIZE[size as TSizes] ?? PADDING_FROM_SIZE.normal}
+          $pad={PADDING_FROM_SIZE[(paddingSize ?? size) as TSizes] ?? PADDING_FROM_SIZE.normal}
           $minItemWidth={minItemWidth}
         >
           {/* The figures take the group's theme: a custom one reaches them as it reaches the
