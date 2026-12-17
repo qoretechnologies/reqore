@@ -11,6 +11,7 @@ import { ALL_SIZES, IconArg, RadiusSizeArg, SizeArg } from '../utils/args';
 import { expectControlsInside, expectWordsWhole } from '../utils/controlsInside';
 import { StoryRowBox } from '../utils/rowBoxes';
 import { PHONE_STORY } from '../utils/touchScreen';
+import { IReqoreIconName } from '../../types/icons';
 
 import { ThemedSurfaceComparison } from '../utils/themedSurface';
 const meta = {
@@ -1271,4 +1272,147 @@ export const ThemedPanelSurface: Story = {
       </ReqoreControlGroup>
     </ThemedSurfaceComparison>
   ),
+};
+
+const CHOICES: {
+  label: string;
+  description: string;
+  recommended?: boolean;
+  animated?: boolean;
+}[] = [
+  {
+    label: 'Restart the service',
+    description: 'Stops it, waits for the requests it is serving, then starts it again.',
+    recommended: true,
+    // one label drawn once, not animated, so both ways of drawing it are measured
+    animated: false,
+  },
+  {
+    label: 'Restart the service and clear what it has cached, so the next requests read fresh data',
+    description: 'Slower to come back: the first requests rebuild what the cache held.',
+    recommended: true,
+  },
+  {
+    label: 'Leave it running',
+    description: 'Nothing changes, and the error may come back.',
+  },
+];
+
+const Choices = () => (
+  <ReqoreControlGroup vertical fluid>
+    {CHOICES.map((choice, index) => (
+      <ReqoreButton
+        key={choice.label}
+        className='story-choice'
+        wrap
+        fluid
+        textAlign='left'
+        icon={`Number${index + 1}` as IReqoreIconName}
+        description={choice.description}
+        badge={choice.recommended ? { label: 'Recommended', intent: 'success' } : undefined}
+        badgeBesideLabel
+        descriptionUnderLabel
+        animated={choice.animated}
+      >
+        {choice.label}
+      </ReqoreButton>
+    ))}
+  </ReqoreControlGroup>
+);
+
+/** The lines of what an element holds, top to bottom, as the page draws them. */
+const linesOf = (element: Element) => {
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  return Array.from(range.getClientRects()).filter((rect) => rect.width > 0);
+};
+
+/**
+ * Every choice's badge is on its label's last line, beside the last word, unless that line has no
+ * room left for it, and then it starts the next line where the label does; every description
+ * starts where its label does.
+ */
+const expectChoicesByTheirLabel = async (root: HTMLElement) => {
+  const choices = Array.from(root.querySelectorAll<HTMLElement>('.story-choice'));
+  await expect(choices).toHaveLength(CHOICES.length);
+  let besideALabel = 0;
+  for (const choice of choices) {
+    // the label as it is seen: the one copy, or the one at rest when the label animates
+    const label = choice.querySelector(
+      '.reqore-button-text-content:not(.reqore-active):not(.reqore-invisible)'
+    )!;
+    const lines = linesOf(label);
+    const first = lines[0];
+    const last = lines[lines.length - 1];
+    const badge = choice.querySelector('.reqore-button-badge');
+    if (badge) {
+      const box = badge.getBoundingClientRect();
+      const middle = (box.top + box.bottom) / 2;
+      if (middle >= last.top && middle <= last.bottom) {
+        besideALabel += 1;
+        await expect(box.left).toBeGreaterThan(last.right);
+        await expect(Math.abs(middle - (last.top + last.bottom) / 2)).toBeLessThanOrEqual(2);
+      } else {
+        // it went on only because the line had run out, and starts the next one at the label's edge
+        const style = getComputedStyle(choice);
+        const contentRight =
+          choice.getBoundingClientRect().right -
+          parseFloat(style.paddingRight) -
+          parseFloat(style.borderRightWidth);
+        await expect(box.top).toBeGreaterThanOrEqual(last.bottom - 1);
+        await expect(contentRight - last.right).toBeLessThan(box.width);
+        await expect(Math.abs(box.left - first.left)).toBeLessThanOrEqual(1);
+      }
+    }
+    const description = linesOf(choice.querySelector('.reqore-button-description')!)[0];
+    await expect(Math.abs(description.left - first.left)).toBeLessThanOrEqual(1);
+  }
+  await expect(besideALabel).toBeGreaterThan(0);
+  // the long label wraps, so a description under a label of more than one line is checked too
+  await expect(
+    linesOf(choices[1].querySelector('.reqore-button-text-content:not(.reqore-active)')!).length
+  ).toBeGreaterThan(1);
+};
+
+export const ChoicesKeepTheirBadgeAndDescriptionByTheLabel: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders three answer choices in a 560px panel, each a wrapping button with a number icon, a label and a description, the first two with a Recommended badge (`badgeBesideLabel`, `descriptionUnderLabel`; the first label is not animated, the others are). Each badge sits on its label line, after the last word, and goes on to the next line only when that line has no room left; each description starts where its label does, not under the number.',
+      },
+    },
+  },
+  render: () => (
+    <StoryRowBox className='choices-box' width={560} caption='A 560px panel'>
+      <Choices />
+    </StoryRowBox>
+  ),
+  play: async ({ canvasElement }) => {
+    await expectChoicesByTheirLabel(
+      canvasElement.querySelector<HTMLElement>('.choices-box .story-row-box-frame')!
+    );
+  },
+};
+
+export const ChoicesKeepTheirBadgeAndDescriptionByTheLabelOnAPhone: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          'The same three choices on a phone (390px): the long label takes more lines, each badge still follows its label on the line it ends, moving on only when that line has run out, and each description starts where its label does.',
+      },
+    },
+  },
+  render: () => (
+    <div className='choices-page'>
+      <Choices />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await expectChoicesByTheirLabel(canvasElement.querySelector<HTMLElement>('.choices-page')!);
+  },
 };

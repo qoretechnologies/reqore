@@ -265,6 +265,18 @@ export interface IReqoreButtonProps
    * exactly where a string was.
    */
   description?: React.ReactNode;
+  /**
+   * With `wrap`, the badge follows the label on its last line and goes on to the next line only
+   * when that line has no room left for it. Without it a wrapping label puts its badge on a line
+   * of its own under it. (A label that does not wrap has its badge beside it either way.)
+   */
+  badgeBesideLabel?: boolean;
+  /**
+   * The description starts where the label does, under the label rather than under the icon: a
+   * list of choices whose icon (a number, a mark) stands apart from their words. For a
+   * left-aligned label.
+   */
+  descriptionUnderLabel?: boolean;
   maxWidth?: string;
   textAlign?: 'left' | 'center' | 'right';
   iconsAlign?: 'center' | 'sides';
@@ -352,6 +364,44 @@ export const StyledAnimatedTextWrapper = styled.span`
   display: flex;
   flex-flow: column;
   align-items: ${({ textAlign }) => alignToFlexAlign(textAlign)};
+
+  /* A badge beside a wrapping label (badgeBesideLabel): the label and its badge are one paragraph,
+     so the badge follows the label's last word and moves on only when that line has run out. */
+  ${({ $badgeInLine }) =>
+    $badgeInLine
+      ? css`
+          display: block;
+        `
+      : null}
+`;
+
+/** The room between a wrapping label and the badge beside it. A line may end here: then the badge
+    starts the next line at the label's edge, and the room stays at the end of the line before. */
+const StyledBadgeGap = styled.span<{ $width: number }>`
+  display: inline-block;
+  width: ${({ $width }) => $width}px;
+  height: 1px;
+`;
+
+/** The badge beside a wrapping label, in the label's line, centred on it. */
+const StyledBadgeBesideLabel = styled.span`
+  display: inline-flex;
+  vertical-align: middle;
+  max-width: 100%;
+`;
+
+/** A description under the label (descriptionUnderLabel): a copy of the icon's room, then the
+    words, so they start where the label does whatever the icon's size. */
+const StyledDescriptionUnderLabel = styled.div`
+  display: flex;
+  align-items: flex-start;
+  flex-shrink: 0;
+  max-width: 100%;
+
+  > .reqore-button-description {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
 `;
 
 /**
@@ -371,11 +421,13 @@ export const REQORE_BUTTON_STYLE_PROPS = listReqoreStyleProps<
   animate: true,
   animated: true,
   badge: true,
+  badgeBesideLabel: true,
   circle: true,
   compact: true,
   customTheme: true,
   description: true,
   descriptionEffect: true,
+  descriptionUnderLabel: true,
   effect: true,
   fixed: true,
   flat: true,
@@ -967,6 +1019,8 @@ const ReqoreButton = memo(
         badge,
         indicator,
         description,
+        badgeBesideLabel,
+        descriptionUnderLabel,
         maxWidth,
         textAlign: textAlignProp,
         effect,
@@ -1102,6 +1156,13 @@ const ReqoreButton = memo(
       const _compact = compact ?? theme.buttons?.compact ?? !children;
       const hasLeftIcon = icon || leftIconProps?.image;
       const hasRightIcon = rightIcon || rightIconProps?.image;
+      const hasBadge = !!badge || badge === 0;
+      /* The badge flows after a wrapping label's last word (badgeBesideLabel). */
+      const badgeInLine = !!(wrap && badgeBesideLabel && hasBadge);
+      /* The description starts where the label does (descriptionUnderLabel): a left-aligned label,
+         after the icon at the left edge. */
+      const descriptionAtLabel =
+        !!descriptionUnderLabel && textAlign === 'left' && iconsAlign !== 'center';
 
       const hasRightAlignedBadge = useMemo(() => {
         if (Array.isArray(badge)) {
@@ -1182,6 +1243,20 @@ const ReqoreButton = memo(
           pulse: config.pulse ?? false,
         };
       }, [indicator, size, theme.intents]);
+
+      const descriptionText = description ? (
+        <ReqoreTextEffect
+          className='reqore-button-description'
+          effect={{
+            textSize: getOneLessSize(size),
+            weight: 'light',
+            textAlign,
+            ...descriptionEffect,
+          }}
+        >
+          {description}
+        </ReqoreTextEffect>
+      ) : null;
 
       return (
         <ReqoreTooltipComponent
@@ -1287,6 +1362,7 @@ const ReqoreButton = memo(
             {_children && (
               <StyledAnimatedTextWrapper
                 textAlign={textAlign}
+                $badgeInLine={badgeInLine}
                 style={
                   textAlign === 'center' && iconsAlign !== 'center' ? { margin: 'auto' } : undefined
                 }
@@ -1294,6 +1370,7 @@ const ReqoreButton = memo(
                 {!animate && (
                   <StyledContent
                     wrap={wrap}
+                    inline={badgeInLine}
                     effect={labelEffect}
                     className='reqore-button-text-content'
                     {...REQORE_MARQUEE_TEXT}
@@ -1325,6 +1402,7 @@ const ReqoreButton = memo(
                 {animate && (
                   <StyledInvisibleContent
                     wrap={wrap}
+                    inline={badgeInLine}
                     effect={labelEffect}
                     className='reqore-button-text-content reqore-animated reqore-invisible'
                     aria-hidden='true'
@@ -1332,14 +1410,32 @@ const ReqoreButton = memo(
                     {_children}
                   </StyledInvisibleContent>
                 )}
-                {(badge || badge === 0) && wrap ? (
+                {hasBadge && wrap ? (
                   <ReqoreSurfaceContext.Provider value={badgeSurface}>
-                    <ButtonBadge content={badge} size={size} wrap active={active} />
+                    {badgeInLine ? (
+                      <>
+                        <StyledBadgeGap
+                          $width={PADDING_FROM_SIZE[size] / (_compact ? 2 : 1)}
+                          aria-hidden='true'
+                        />
+                        <StyledBadgeBesideLabel className='reqore-button-badge-beside-label'>
+                          <ButtonBadge
+                            content={badge}
+                            size={size}
+                            margin='none'
+                            wrapGroup={false}
+                            active={active}
+                          />
+                        </StyledBadgeBesideLabel>
+                      </>
+                    ) : (
+                      <ButtonBadge content={badge} size={size} wrap active={active} />
+                    )}
                   </ReqoreSurfaceContext.Provider>
                 ) : null}
               </StyledAnimatedTextWrapper>
             )}
-            {(badge || badge === 0) && !wrap ? (
+            {hasBadge && !wrap ? (
               <ReqoreSurfaceContext.Provider value={badgeSurface}>
                 <ButtonBadge
                   content={badge}
@@ -1398,18 +1494,29 @@ const ReqoreButton = memo(
             ) : null}
           </StyledButtonContent>
 
-          {description && (
-            <ReqoreTextEffect
-              className='reqore-button-description'
-              effect={{
-                textSize: getOneLessSize(size),
-                weight: 'light',
-                textAlign,
-                ...descriptionEffect,
-              }}
-            >
-              {description}
-            </ReqoreTextEffect>
+          {description && descriptionAtLabel ? (
+            <StyledDescriptionUnderLabel className='reqore-button-description-row'>
+              {hasLeftIcon ? (
+                <>
+                  {/* The icon's room, drawn as the icon is but unseen and no taller than nothing. */}
+                  <ReqoreIcon
+                    size={size}
+                    compact
+                    {...leftIconProps}
+                    icon={leftIcon}
+                    style={{ visibility: 'hidden', height: 0 }}
+                  />
+                  {_children || hasRightIcon ? (
+                    <ReqoreSpacer width={PADDING_FROM_SIZE[size] / 2} />
+                  ) : null}
+                </>
+              ) : (
+                <ReqoreHorizontalSpacer width={1} />
+              )}
+              {descriptionText}
+            </StyledDescriptionUnderLabel>
+          ) : (
+            description && descriptionText
           )}
 
           {indicatorConfig && (
