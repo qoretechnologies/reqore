@@ -182,3 +182,26 @@ export const measureStatisticFigure = (
     around: tile.getBoundingClientRect().width / scale - statisticFigureRoom(statistic, scale),
   };
 };
+
+/**
+ * How tall a statistic's figure is, in px: from the top of its tallest part to the bottom of its
+ * lowest, as laid out. Its parts, not its row: a strip gives the rows a least height (its value
+ * band), which the parts do not follow, so reading them never reads back the band. `0` for a tile
+ * with no figure.
+ */
+export const statisticFigureHeight = (tile: HTMLElement, scale = 1): number => {
+  const row = tile.querySelector<HTMLElement>('.reqore-statistic-value-row');
+  const boxes = row
+    ? Array.from(row.children)
+        .map((part) => part.getBoundingClientRect())
+        .filter((box) => box.height > 0)
+    : [];
+
+  if (!boxes.length) {
+    return 0;
+  }
+
+  return (
+    (Math.max(...boxes.map((box) => box.bottom)) - Math.min(...boxes.map((box) => box.top))) / scale
+  );
+};

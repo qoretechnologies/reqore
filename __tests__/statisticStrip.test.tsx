@@ -13,6 +13,7 @@ import {
   IStatisticStripMeasure,
   leastStripFigureSize,
   measureStatisticFigure,
+  statisticFigureHeight,
   statisticTileFloor,
 } from '../src/helpers/statisticStrip';
 
@@ -160,6 +161,19 @@ describe('Measuring a figure', () => {
     expect(measureStatisticFigure(tileWith(value), fakeContext())?.perPx).toBe(2.5);
   });
 
+  test("A figure's height runs from its tallest part's top to its lowest part's bottom", () => {
+    const number = part('reqore-statistic-value', '1,402');
+    const unit = part('reqore-statistic-suffix', '%');
+    const tile = tileWith(number, unit);
+
+    number.getBoundingClientRect = () => ({ top: 10, bottom: 38, height: 28 }) as DOMRect;
+    unit.getBoundingClientRect = () => ({ top: 22, bottom: 40, height: 18 }) as DOMRect;
+    expect(statisticFigureHeight(tile)).toBe(30);
+    // Read in the box's own px under a transform.
+    expect(statisticFigureHeight(tile, 2)).toBe(15);
+    expect(statisticFigureHeight(document.createElement('div'))).toBe(0);
+  });
+
   test('Leaves a tile without a statistic alone', () => {
     const tile = document.createElement('div');
 
@@ -235,6 +249,33 @@ describe('ReqoreStatisticGroup widths and size', () => {
       )
     ).toBe('22px');
     getContext.mockRestore();
+    rect.mockRestore();
+  });
+
+  test("Gives every figure's row the tallest figure's height", () => {
+    const rect = vi
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: Element) {
+        // The second figure is the tallest: 34px.
+        const tall = !!this.closest('.reqore-statistic-group-item:nth-child(2)');
+
+        return { width: 150, top: 0, bottom: tall ? 34 : 28, height: tall ? 34 : 28 } as DOMRect;
+      });
+
+    renderInProvider(
+      <ReqoreStatisticGroup
+        items={[
+          { label: 'Orders', value: 12 },
+          { label: 'Status', value: 'Healthy' },
+        ]}
+      />
+    );
+
+    expect(
+      document.querySelector<HTMLElement>('.reqore-statistic-group')!.style.getPropertyValue(
+        '--reqore-statistic-group-value-band'
+      )
+    ).toBe('34px');
     rect.mockRestore();
   });
 });

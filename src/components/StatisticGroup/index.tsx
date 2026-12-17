@@ -23,6 +23,7 @@ import {
   IStatisticStripMeasure,
   leastStripFigureSize,
   measureStatisticFigure,
+  statisticFigureHeight,
   statisticFigureRoom,
   statisticTileFloor,
 } from '../../helpers/statisticStrip';
@@ -313,9 +314,30 @@ const useStripFit = (element: { current?: HTMLElement | null }, figures: unknown
     [measures, least]
   );
   const cap = useMemo(() => fitStripFigureSize(measures, rooms, least), [measures, rooms, least]);
+  const [band, setBand] = useState<number>();
 
-  return { floors, cap };
+  // The value band: every figure's row as tall as the tallest figure, so the labels under them
+  // start on one line. Read after the size is applied, from the figures' parts, which the band
+  // does not move, so it settles.
+  useLayoutEffect(() => {
+    const strip = element.current;
+
+    if (!strip) {
+      return;
+    }
+
+    const scale = getLayoutScale(strip);
+    const tallest = Math.max(0, ...tilesOf(strip).map((tile) => statisticFigureHeight(tile, scale)));
+    const next = tallest > 0 ? tallest : undefined;
+
+    setBand((current) => (sameNumber(current, next) ? current : next));
+  }, [element, figures, measures, cap]);
+
+  return { floors, cap, band };
 };
+
+/** The value band's height, a length, set on the strip for its figures' rows. */
+const VALUE_BAND_VAR = '--reqore-statistic-group-value-band';
 
 /**
  * A tile in a strip that scrolls, as custom properties: a tile with its own width neither grows nor
@@ -372,6 +394,14 @@ export const StyledStatisticGroup = styled.div<IReqoreStatisticGroupStyle>`
             grid-auto-flow: column;
             grid-auto-columns: minmax(0, 1fr);
           `}
+
+  /* The value band: every figure's row at least as tall as the tallest, its figure on the band's
+     baseline, just over its label (last baseline: at the end of a taller row), so the labels line
+     up. Without a band, as before. */
+  & .reqore-statistic-value-row {
+    min-height: var(${VALUE_BAND_VAR}, auto);
+    align-items: last baseline;
+  }
 
   & > .reqore-statistic-group-item {
     /* In a strip that scrolls, a tile's floor; in a grid, its cell. */
@@ -501,11 +531,18 @@ export const ReqoreStatisticGroup = memo(
       // One row that scrolls only when its figures do not fit, at every width; or the opt-in fold.
       const layout = narrowLayout === 'scroll' ? 'scroll' : isNarrow ? 'wrap' : 'row';
       const cut = useCutEdges(targetRef, layout === 'scroll', figures.length);
-      const { floors, cap } = useStripFit(targetRef, figures);
+      const { floors, cap, band } = useStripFit(targetRef, figures);
       const { style } = rest;
       const stripStyle = useMemo(
-        () => (cap ? ({ ...style, [STATISTIC_FIGURE_CAP_VAR]: `${cap}px` } as CSSProperties) : style),
-        [style, cap]
+        () =>
+          cap || band
+            ? ({
+                ...style,
+                [STATISTIC_FIGURE_CAP_VAR]: cap ? `${cap}px` : undefined,
+                [VALUE_BAND_VAR]: band ? `${band}px` : undefined,
+              } as CSSProperties)
+            : style,
+        [style, cap, band]
       );
       const tileStyles = useMemo(
         () =>

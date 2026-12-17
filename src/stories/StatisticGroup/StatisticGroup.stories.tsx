@@ -622,3 +622,59 @@ export const LabelWordsStayWhole: Story = {
     }
   },
 };
+
+/** Figures of which one is a word drawn smaller than the numbers beside it. */
+const BAND_FIGURES: IReqoreStatisticGroupItem[] = [
+  { label: 'Orders today', value: '4,204' },
+  {
+    label: 'Status',
+    value: 'Healthy',
+    valueEffect: { textSize: '16px', color: 'success:lighten:2' },
+  },
+  { label: 'Failing', value: 2 },
+  { label: 'Success rate', value: 98.2, suffix: '%' },
+];
+
+export const LabelsLineUp: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders four figures, one of them a word drawn smaller than the numbers ("Healthy", 16px). Every figure\'s row is as tall as the tallest, so all four labels start on one line, and the smaller word sits at the bottom of its row, just over its label.',
+      },
+    },
+  },
+  render: () => (
+    <div style={{ width: 720 }}>
+      <ReqoreStatisticGroup items={BAND_FIGURES} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const group = groupIn(canvasElement);
+    const tops = (selector: string) =>
+      Array.from(group.querySelectorAll<HTMLElement>(selector)).map(
+        (element) => element.getBoundingClientRect().top
+      );
+    const heights = () =>
+      Array.from(group.querySelectorAll<HTMLElement>('.reqore-statistic-value-row')).map(
+        (row) => row.getBoundingClientRect().height
+      );
+
+    await waitFor(() => {
+      const labels = tops('.reqore-statistic-label');
+
+      expect(labels).toHaveLength(4);
+      expect(Math.max(...labels) - Math.min(...labels)).toBeLessThanOrEqual(0.5);
+      expect(Math.max(...heights()) - Math.min(...heights())).toBeLessThanOrEqual(0.5);
+    });
+    // The small word sits low in its row, by its label, not at its top.
+    const status = items(group)[1];
+    const row = status.querySelector<HTMLElement>('.reqore-statistic-value-row')!;
+    const word = status.querySelector<HTMLElement>('.reqore-statistic-value')!;
+
+    expect(word.getBoundingClientRect().top - row.getBoundingClientRect().top).toBeGreaterThan(4);
+    expect(
+      row.getBoundingClientRect().bottom - word.getBoundingClientRect().bottom
+    ).toBeLessThanOrEqual(6);
+  },
+};
