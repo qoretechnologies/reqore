@@ -4,6 +4,7 @@ import { CSSProperties, Profiler, useEffect, useState } from 'react';
 import { expect, fireEvent, fn, userEvent, waitFor } from 'storybook/test';
 import ReqoreButton, { TReqoreBadge } from '../../components/Button';
 import ReqoreControlGroup from '../../components/ControlGroup';
+import ReqoreEntityRow from '../../components/EntityRow';
 import { ReqoreH4 } from '../../components/Header';
 import ReqoreInput, { IReqoreInputProps } from '../../components/Input';
 import ReqoreSegmentedControl from '../../components/SegmentedControl';
@@ -5091,5 +5092,90 @@ export const TitleAboveOnAPhone: Story = {
     const { cardBox } = titleAndCard(section);
     await expect(cardBox.right).toBeLessThanOrEqual(window.innerWidth);
     await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+  },
+};
+
+const DIVIDED_RUNS = [
+  { name: 'order-sync', words: 'Finished in 2 minutes.' },
+  { name: 'invoice-export', words: 'Finished in 4 minutes.' },
+  { name: 'nightly-backup', words: 'Running for 12 minutes.' },
+];
+
+/** A panel's rows with `dividers`: a hairline above each after the first, `gap` px from each. */
+const expectRowsDivided = async (panel: Element, gap: number) => {
+  const items = Array.from(panel.querySelectorAll<HTMLElement>('.reqore-panel-content-item'));
+  await expect(items).toHaveLength(DIVIDED_RUNS.length);
+  const content = requiredElement('.reqore-panel-content', 'the content', panel);
+  const contentBox = content.getBoundingClientRect();
+  const contentStyle = getComputedStyle(content);
+  for (const [index, item] of items.entries()) {
+    const style = getComputedStyle(item);
+    await expect(parseFloat(style.borderTopWidth) || 0).toBe(index === 0 ? 0 : 1);
+    await expect(parseFloat(style.paddingTop)).toBe(index === 0 ? 0 : gap);
+    await expect(parseFloat(style.paddingBottom)).toBe(index === items.length - 1 ? 0 : gap);
+    // each row, and the line above it, spans the content from one inset to the other
+    const box = item.getBoundingClientRect();
+    await expect(Math.round(box.left - contentBox.left)).toBe(
+      Math.round(parseFloat(contentStyle.paddingLeft))
+    );
+    await expect(Math.round(contentBox.right - box.right)).toBe(
+      Math.round(parseFloat(contentStyle.paddingRight))
+    );
+  }
+};
+
+export const DividersBetweenRows: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders two panels with dividers, each holding three runs. In the padded one (left) a hairline sits halfway between two sentences, 8px from each. In the unpadded one (right) the rows are entity rows that keep their own inset, and the hairlines run the full width of the card and touch them.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup gapSize='huge' verticalAlign='flex-start'>
+      <div style={{ width: 420 }}>
+        <ReqorePanel className='padded-rows' label='Recent runs' dividers flat={false} fluid>
+          {DIVIDED_RUNS.map(({ name, words }) => (
+            <ReqoreP key={name}>
+              {name}: {words}
+            </ReqoreP>
+          ))}
+        </ReqorePanel>
+      </div>
+      <div style={{ width: 420 }}>
+        <ReqorePanel
+          className='unpadded-rows'
+          label='Recent runs'
+          dividers
+          padded={false}
+          flat={false}
+          fluid
+        >
+          {DIVIDED_RUNS.map(({ name, words }) => (
+            <ReqoreEntityRow
+              key={name}
+              label={name}
+              description={words}
+              icon='RefreshLine'
+              transparent
+              flat
+              rounded={false}
+            />
+          ))}
+        </ReqorePanel>
+      </div>
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    await expectRowsDivided(requiredElement('.padded-rows', 'the padded panel', canvasElement), 8);
+    const unpadded = requiredElement('.unpadded-rows', 'the unpadded panel', canvasElement);
+    await expectRowsDivided(unpadded, 0);
+    // unpadded: the lines reach the card's sides
+    const card = unpadded.getBoundingClientRect();
+    const line = unpadded.querySelectorAll('.reqore-panel-content-item')[1].getBoundingClientRect();
+    await expect(Math.round(line.left - card.left)).toBeLessThanOrEqual(1);
+    await expect(Math.round(card.right - line.right)).toBeLessThanOrEqual(1);
   },
 };

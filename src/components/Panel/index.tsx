@@ -3,7 +3,9 @@ import { isArray, omit, size } from 'lodash';
 import { darken, rgba } from 'polished';
 import { Resizable, ResizableProps } from 're-resizable';
 import {
+  Children,
   forwardRef,
+  isValidElement,
   memo,
   ReactElement,
   useCallback,
@@ -304,6 +306,15 @@ export interface IReqorePanelProps
    * @default 'inside'
    */
   titlePosition?: 'inside' | 'above';
+  /**
+   * A hairline between the content's children, in the panel's hairline colour: rows in one card,
+   * as a stacked collection's are, rather than a card per row. Each child is set in its own box
+   * (`.reqore-panel-content-item`), and the line sits halfway between two of them, as far from
+   * each as the content is from the card's edge. In an unpadded panel (`padded={false}`) the lines
+   * run the card's full width and touch the children, which keep their own inset, as a list's rows
+   * do. A child that renders nothing (`null`, `false`) is no row; a fragment is one.
+   */
+  dividers?: boolean;
   /**
    * How many lines the description may wrap to before it is ellipsized. Unset means unlimited,
    * which is today's behaviour.
@@ -1268,6 +1279,7 @@ export const REQORE_PANEL_STYLE_PROPS = listReqoreStyleProps<
   descriptionMaxLines: true,
   descriptionPosition: true,
   titlePosition: true,
+  dividers: true,
   disabled: true,
   enclosingRadius: true,
   errorBoundaryOptions: true,
@@ -1886,6 +1898,24 @@ export const StyledPanelCard = styled.div<IStyledPanel & { $hidden: boolean; $ga
     `}
 `;
 
+/**
+ * One child of a panel's content with `dividers`: a hairline above it after the first, and the
+ * content's padding on each side of the line. Where it stands is a prop, not a sibling selector:
+ * styled-components writes `& + &` with the component's one class, so the rule of every panel
+ * on the page reached the items of every other, and the last panel's gap and colour won.
+ */
+const StyledPanelContentItem = styled.div<{
+  $gap: number;
+  $hairline: string;
+  $first: boolean;
+  $last: boolean;
+}>`
+  min-width: 0;
+  border-top: ${({ $first, $hairline }) => ($first ? undefined : `1px solid ${$hairline}`)};
+  padding-top: ${({ $first, $gap }) => ($first ? 0 : $gap)}px;
+  padding-bottom: ${({ $last, $gap }) => ($last ? 0 : $gap)}px;
+`;
+
 export const StyledPanelContent = styled.div<IStyledPanel>`
   display: ${({ isCollapsed }) => (isCollapsed ? 'none !important' : undefined)};
   /* The sides take the same corner clearance as the title bar and the bottom actions, so the
@@ -2091,6 +2121,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
       labelMaxLines = 2,
       descriptionPosition = 'inline',
       titlePosition = 'inside',
+      dividers,
       descriptionMaxLines: descriptionMaxLinesProp,
       descriptionMaxHeight,
       enclosingRadius,
@@ -2542,6 +2573,26 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
 
     // A title above the card needs a title bar to put there; without one the panel draws as usual
     const titleAbove = titlePosition === 'above' && hasTitleBar;
+    // With `dividers`, each child in a box of the panel's own, a hairline between two of them.
+    const dividerGap = padded ? getPaddingSize(padded, contentSize || panelSize) : 0;
+    const dividedChildren = useMemo(
+      () =>
+        dividers
+          ? Children.toArray(children).map((child, index, all) => (
+              <StyledPanelContentItem
+                key={isValidElement(child) && child.key !== null ? child.key : index}
+                className='reqore-panel-content-item'
+                $gap={dividerGap}
+                $hairline={getPanelHairlineColor(theme)}
+                $first={index === 0}
+                $last={index === all.length - 1}
+              >
+                {child}
+              </StyledPanelContentItem>
+            ))
+          : undefined,
+      [dividers, children, dividerGap, theme]
+    );
 
     // Return true if the card has a title bar, otherwise return false.
     const hasTitleHeader: boolean = useMemo(
@@ -3863,7 +3914,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
                 />
               </StyledPanelFloatingClose>
             ) : null}
-            {children}
+            {dividedChildren ?? children}
           </StyledPanelContent>
         ) : null}
         {hasBottomActions && !_isCollapsed ? (
