@@ -113,6 +113,7 @@ export { ReqoreMarkdownBlock } from './components/MarkdownBlock';
 export type { IReqoreMarkdownBlockProps } from './components/MarkdownBlock';
 export { ReqoreModalsWrapper } from './components/GlobalModalsWrapper';
 export {
+  getSectionHeadingEffect,
   ReqoreH1,
   ReqoreH2,
   ReqoreH3,
