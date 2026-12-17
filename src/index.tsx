@@ -54,7 +54,10 @@ export {
   reqoreUnwrapEnvelope,
 } from './components/DataView';
 export * from './components/DatePicker';
-export { ReqoreDescriptionList } from './components/DescriptionList';
+export {
+  DESCRIPTION_LIST_LABEL_COLUMN_VAR,
+  ReqoreDescriptionList,
+} from './components/DescriptionList';
 export { ReqoreDrawer } from './components/Drawer';
 /* The resize floors, published because a consumer has to be able to REASON
    about its own `minSize` / `minWidth` / `minHeight` against them — and because
