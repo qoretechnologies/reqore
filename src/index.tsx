@@ -216,7 +216,7 @@ export { ReqoreHorizontalSpacer, ReqoreSpacer, ReqoreVerticalSpacer } from './co
 export { ReqoreSpan } from './components/Span';
 export { ReqoreSpinner } from './components/Spinner';
 export { default as ReqoreStackedBar } from './components/StackedBar';
-export { default as ReqoreStatistic } from './components/Statistic';
+export { default as ReqoreStatistic, STATISTIC_FIGURE_CAP_VAR } from './components/Statistic';
 export type {
   IReqoreStatisticProps,
   IReqoreStatisticTrend,

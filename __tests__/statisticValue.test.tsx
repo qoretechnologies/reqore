@@ -74,8 +74,12 @@ test('valueAs="h3" puts ONE heading, of that level, in the outline', () => {
 
   expect(headings().map((heading) => heading.tagName)).toEqual(['H3']);
   expect(headings()[0].textContent).toBe('99.9%');
-  // The size still comes from `size` (normal → the h2 size, 24px), not from the level.
-  expect(getComputedStyle(part('value')).fontSize).toBe('24px');
+  // The size still comes from `size` (normal → the h2 size, 24px), not from the level (h3, 19px).
+  // jsdom keeps the cap a strip may set as written: min(var(cap, 24px), 24px), which is 24px.
+  expect(part('value-row').dataset.figureSize).toBe('24');
+  expect(getComputedStyle(part('value')).fontSize).toMatch(
+    /^(24px|min\(var\(--reqore-statistic-figure-cap,\s*24px\),\s*24px\))$/
+  );
   // A heading row brings its own weight; the row does not override it.
   expect(part('value-row').style.fontWeight).toBe('');
 });

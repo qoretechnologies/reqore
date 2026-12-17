@@ -1,4 +1,5 @@
 import { StoryObj } from '@storybook/react';
+import { Profiler } from 'react';
 import { expect, waitFor } from 'storybook/test';
 import {
   IReqoreStatisticGroupItem,
@@ -6,6 +7,7 @@ import {
 } from '../../components/StatisticGroup';
 import { ReqoreControlGroup, ReqoreP, ReqorePanel } from '../../index';
 import { StoryMeta } from '../utils';
+import { wordsBrokenAcrossLines } from '../utils/controlsInside';
 import { SizeArg } from '../utils/args';
 import { PHONE_STORY, PHONE_VIEWPORT } from '../utils/touchScreen';
 import { withViewport } from '../utils/viewport';
@@ -429,5 +431,194 @@ export const PaddingApartFromSize: Story = {
     expect(getComputedStyle(second('.room-huge')).paddingLeft).toBe('17.5px');
     expect(figureSize('.room-tiny')).toBe(figureSize('.room-normal'));
     expect(figureSize('.room-huge')).toBe(figureSize('.room-normal'));
+  },
+};
+
+/** Figures whose longest does not fit a quarter of 480px at its own size. */
+const FIT_FIGURES: IReqoreStatisticGroupItem[] = [
+  { label: 'Revenue', prefix: '€', value: '1,402,331', description: 'this month' },
+  { label: 'Orders', value: '48,200', description: 'this month' },
+  { label: 'Success rate', value: 98.2, suffix: '%', description: 'last 24 hours' },
+  { label: 'Median response', value: 340, suffix: 'ms', description: 'last hour' },
+];
+
+/** How often the fitted strip has drawn: a strip that fits its figures must stop drawing. */
+let fitCommits = 0;
+const FIT_COMMIT_BOUND = 16;
+
+const countFitCommits = () => {
+  fitCommits += 1;
+
+  if (fitCommits > FIT_COMMIT_BOUND) {
+    throw new Error(`The strip is still drawing itself after ${fitCommits} commits`);
+  }
+};
+
+const figureSizes = (group: HTMLElement, part = 'value') =>
+  items(group).map((tile) => {
+    const element = tile.querySelector<HTMLElement>(`.reqore-statistic-${part}`);
+
+    return element ? parseFloat(getComputedStyle(element).fontSize) : undefined;
+  });
+
+/** Every figure's text is inside its box: none is cut with an ellipsis. */
+const expectFiguresWhole = (group: HTMLElement) => {
+  for (const value of Array.from(group.querySelectorAll<HTMLElement>('.reqore-statistic-value'))) {
+    const range = document.createRange();
+
+    range.selectNodeContents(value);
+    expect(range.getBoundingClientRect().width).toBeLessThanOrEqual(
+      value.getBoundingClientRect().width + 0.5
+    );
+  }
+};
+
+export const FiguresShareOneSizeThatFits: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders four figures in a 480px box, too narrow for the longest, "€ 1,402,331", at its own size. Every figure, its prefix and its suffix with it, is drawn at one smaller size: the largest at which each fits its tile whole, so no figure is cut and none wraps. Given room, the figures grow back to their own size; the strip draws a handful of times and stops.',
+      },
+    },
+  },
+  beforeEach: () => {
+    fitCommits = 0;
+  },
+  render: () => (
+    <div className='fit-box' style={{ width: 480 }}>
+      <Profiler id='fit' onRender={countFitCommits}>
+        <ReqoreStatisticGroup items={FIT_FIGURES} />
+      </Profiler>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const box = canvasElement.querySelector<HTMLElement>('.fit-box')!;
+    const fitted = async () =>
+      waitFor(() => {
+        const group = groupIn(canvasElement);
+        const sizes = figureSizes(group);
+
+        expect(new Set(sizes).size).toBe(1);
+        expect(sizes[0]).toBeLessThan(24);
+        expect(sizes[0]).toBeGreaterThanOrEqual(16);
+        // The units shrink with the number.
+        expect(figureSizes(group, 'prefix')[0]).toBe(sizes[0]);
+        expect(figureSizes(group, 'suffix')[2]).toBe(sizes[0]);
+        expectFiguresWhole(group);
+      });
+
+    await fitted();
+    // With room, every figure is its own size again.
+    box.style.width = '1100px';
+    await waitFor(() => expect(figureSizes(groupIn(canvasElement))).toEqual([24, 24, 24, 24]));
+    box.style.width = '480px';
+    await fitted();
+    // A little later it has not drawn again.
+    await waitFor(
+      async () => {
+        const before = fitCommits;
+
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        expect(fitCommits).toBe(before);
+      },
+      { timeout: 5000 }
+    );
+  },
+};
+
+/** A wide figure with its own width, one with its own floor, and two that share the rest. */
+const WIDTH_FIGURES: IReqoreStatisticGroupItem[] = [
+  { label: 'Throughput', value: '1,284', suffix: 'orders / h', width: 280 },
+  { label: 'Failing', value: 2, minWidth: 160 },
+  { label: 'Running', value: 12 },
+  { label: 'Waiting', value: 5 },
+];
+
+export const EachFigureItsOwnWidth: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a strip whose first figure has its own width (280px) and whose second has its own floor (160px), in a 960px box and in a 420px one. In the wide box the first figure keeps its 280px and the other three share the rest equally; in the narrow one the strip scrolls, the first figure still 280px, the second at its 160px and the others at the group\'s 96px.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical>
+      <div style={{ width: 960 }}>
+        <ReqoreStatisticGroup className='widths-wide' items={WIDTH_FIGURES} />
+      </div>
+      <div style={{ width: 420 }}>
+        <ReqoreStatisticGroup className='widths-narrow' items={WIDTH_FIGURES} />
+      </div>
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    const widths = (selector: string) =>
+      items(groupIn(canvasElement, selector)).map((tile) => tile.getBoundingClientRect().width);
+
+    await waitFor(() => expect(widths('.widths-narrow')).toHaveLength(4));
+    const [wide, floored, running, waiting] = widths('.widths-wide');
+
+    expect(Math.abs(wide - 280)).toBeLessThanOrEqual(0.5);
+    // With room, the floor does not show: the three share equally, each wider than 160px.
+    expect(floored).toBeGreaterThan(160);
+    expect(Math.abs(running - floored)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(running - waiting)).toBeLessThanOrEqual(0.5);
+
+    const narrow = groupIn(canvasElement, '.widths-narrow');
+
+    expect(narrow.scrollWidth).toBeGreaterThan(narrow.clientWidth + 1);
+    const [narrowWide, narrowFloored] = widths('.widths-narrow');
+
+    expect(Math.abs(narrowWide - 280)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(narrowFloored - 160)).toBeLessThanOrEqual(0.5);
+    for (const rest of widths('.widths-narrow').slice(2)) {
+      expect(Math.abs(rest - 96)).toBeLessThanOrEqual(0.5);
+    }
+  },
+};
+
+/** Labels with long words, in tiles allowed to be narrower than the words. */
+const LONG_WORD_FIGURES: IReqoreStatisticGroupItem[] = [
+  { label: 'Dependencies', value: 14 },
+  { label: 'Acknowledged', value: 3 },
+  { label: 'Throughput', value: '1.2k' },
+  { label: 'Retries', value: 0 },
+  { label: 'Queued', value: 41 },
+];
+
+export const LabelWordsStayWhole: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders five figures with long label words ("DEPENDENCIES", "ACKNOWLEDGED") in a 360px box, with a `minItemWidth` of 56px that is narrower than those words. Each tile is at least as wide as its label\'s widest word, so no label breaks inside a word; the strip scrolls instead.',
+      },
+    },
+  },
+  render: () => (
+    <div style={{ width: 360 }}>
+      <ReqoreStatisticGroup items={LONG_WORD_FIGURES} minItemWidth={56} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const group = groupIn(canvasElement);
+
+    await waitFor(() => {
+      expect(items(group)).toHaveLength(5);
+      for (const label of Array.from(group.querySelectorAll<HTMLElement>('.reqore-statistic-label'))) {
+        expect(wordsBrokenAcrossLines(label)).toEqual([]);
+      }
+    });
+    expect(group.scrollWidth).toBeGreaterThan(group.clientWidth + 1);
+    for (const tile of items(group)) {
+      const label = tile.querySelector<HTMLElement>('.reqore-statistic-label')!;
+
+      expect(label.getBoundingClientRect().right).toBeLessThanOrEqual(
+        tile.getBoundingClientRect().right + 0.5
+      );
+    }
   },
 };

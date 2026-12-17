@@ -20,6 +20,7 @@ import {
   TReqorePadded,
 } from '../../helpers/utils';
 import { pressOnEnterOrSpace } from '../../helpers/press';
+import { getHeadingSize } from '../../helpers/typeScale';
 import { IReqoreCountUpOptions, useCountUp } from '../../hooks/useCountUp';
 import { useReqoreTheme } from '../../hooks/useTheme';
 import { DisabledElement, InactiveIconScale, RaisedElement, ScaleIconOnHover } from '../../styles';
@@ -72,6 +73,14 @@ export type TReqoreStatisticValueElement =
 export type IReqoreStatisticCountUp = IReqoreCountUpOptions;
 
 const HEADING_ELEMENTS: TReqoreStatisticValueElement[] = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
+
+/**
+ * The most a statistic's figure is drawn at, as a length (`ReqoreStatisticGroup` sets it to fit
+ * its figures to their tiles). The prefix, the number and the suffix shrink to it together; a part
+ * given a size of its own (`textSize` in its effect) keeps it, and a figure never grows past the
+ * size `size` gives it.
+ */
+export const STATISTIC_FIGURE_CAP_VAR = '--reqore-statistic-figure-cap';
 
 export interface IReqoreStatisticProps
   extends Omit<React.HTMLAttributes<HTMLDivElement>, 'children'>,
@@ -205,6 +214,8 @@ interface IStyledStatisticWrapper {
   $padded: TReqorePadded;
   $paddingSize: TSizes;
   radiusSize?: TSizes;
+  /** The figure's size with room, in px: what a strip's cap shrinks it from. */
+  $figureSize?: number;
 }
 
 const TREND_ICONS: Record<TReqoreStatisticTrendDirection, IReqoreIconName> = {
@@ -312,6 +323,16 @@ const StyledStatisticWrapper = styled(StyledEffect)<IStyledStatisticWrapper>`
   & .reqore-statistic-suffix {
     flex: 0 0 auto;
   }
+  /* The parts drawn at the figure's size, capped by a strip that fits its figures to their tiles
+     (STATISTIC_FIGURE_CAP_VAR); without a cap this is the size they always had. */
+  ${({ $figureSize }) =>
+    $figureSize
+      ? css`
+          & .reqore-statistic-figure-text {
+            font-size: min(var(${STATISTIC_FIGURE_CAP_VAR}, ${$figureSize}px), ${$figureSize}px);
+          }
+        `
+      : undefined}
   & .reqore-statistic-trend > span {
     white-space: normal;
     overflow-wrap: anywhere;
@@ -517,6 +538,17 @@ const ReqoreStatistic = memo(
         [theme, descriptionEffect]
       );
       const valueSize = useMemo(() => getOneHigherSize(size), [size]);
+      // The size the parts are drawn at with room, as their headings resolve it.
+      const figureSize = useMemo(
+        () => getHeadingSize(valueTheme, HEADER_SIZE_TO_NUMBER[valueSize]),
+        [valueTheme, valueSize]
+      );
+      // A part with a size of its own keeps it; the others follow the figure's (and its cap).
+      const partClass = useCallback(
+        (part: string, partEffect?: IReqoreEffect) =>
+          partEffect?.textSize ? part : `${part} reqore-statistic-figure-text`,
+        []
+      );
       const flexAlign = useMemo(() => alignToFlexAlign(align), [align]);
 
       const interactive = useMemo(
@@ -621,6 +653,7 @@ const ReqoreStatistic = memo(
           $raised={raised}
           $padded={padded}
           $paddingSize={paddingSize ?? size}
+          $figureSize={figureSize}
           effect={transformedEffect}
           className={`${className || ''} reqore-statistic`}
         >
@@ -645,13 +678,14 @@ const ReqoreStatistic = memo(
               as={valueAs}
               $element={valueAs}
               className='reqore-statistic-value-row'
+              data-figure-size={figureSize}
             >
               {prefix && (
                 <StatisticValuePart
                   as={valueAs}
                   size={valueSize}
                   theme={valueTheme}
-                  className='reqore-statistic-prefix'
+                  className={partClass('reqore-statistic-prefix', prefixTextEffect)}
                   effect={prefixTextEffect}
                 >
                   {prefix}
@@ -661,7 +695,7 @@ const ReqoreStatistic = memo(
                 as={valueAs}
                 size={valueSize}
                 theme={valueTheme}
-                className='reqore-statistic-value'
+                className={partClass('reqore-statistic-value', valueEffect)}
                 effect={valueEffect}
               >
                 {counting ? (
@@ -682,7 +716,7 @@ const ReqoreStatistic = memo(
                   as={valueAs}
                   size={valueSize}
                   theme={valueTheme}
-                  className='reqore-statistic-suffix'
+                  className={partClass('reqore-statistic-suffix', suffixTextEffect)}
                   effect={suffixTextEffect}
                 >
                   {suffix}

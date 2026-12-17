@@ -1,10 +1,12 @@
 import {
   Children,
+  CSSProperties,
   forwardRef,
   isValidElement,
   memo,
   ReactNode,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
 } from 'react';
@@ -13,13 +15,23 @@ import { PADDING_FROM_SIZE, TSizes } from '../../constants/sizes';
 import { IReqoreTheme } from '../../constants/theme';
 import ReqoreThemeProvider from '../../containers/ThemeProvider';
 import { getPanelHairlineColor } from '../../helpers/colors';
+import { getLayoutScale } from '../../helpers/layout';
+import { getTextMeasuringContext } from '../../helpers/measureText';
 import { sidewaysFadeMask } from '../../helpers/sidewaysFade';
+import {
+  fitStripFigureSize,
+  IStatisticStripMeasure,
+  leastStripFigureSize,
+  measureStatisticFigure,
+  statisticFigureRoom,
+  statisticTileFloor,
+} from '../../helpers/statisticStrip';
 import styled from '../../helpers/styled';
 import { useCombinedRefs } from '../../hooks/useCombinedRefs';
 import { NARROW_CONTAINER_BREAKPOINT_PX, useNarrowContainer } from '../../hooks/useNarrowContainer';
 import { useReqoreTheme } from '../../hooks/useTheme';
 import { IWithReqoreCustomTheme, IWithReqoreSize } from '../../types/global';
-import ReqoreStatistic, { IReqoreStatisticProps } from '../Statistic';
+import ReqoreStatistic, { IReqoreStatisticProps, STATISTIC_FIGURE_CAP_VAR } from '../Statistic';
 
 /** The most figures a group shows: a sixth belongs in the detail. */
 export const STATISTIC_GROUP_MAX = 5;
@@ -30,6 +42,17 @@ export interface IReqoreStatisticGroupItem extends IReqoreStatisticProps {
    * on"). Give the statistic its own `onClick` and `aria-pressed` to make it one.
    */
   active?: boolean;
+  /**
+   * This figure's width in a strip that scrolls, in px: it neither grows with the strip nor
+   * shrinks. Never narrower than its label's widest word and its figure at the strip's least size.
+   */
+  width?: number;
+  /**
+   * The least this figure is wide in a strip that scrolls, in px: it shares the row equally with
+   * the others while the row has room, and keeps this much before the strip scrolls. Its label's
+   * widest word and its figure at the strip's least size are a floor either way.
+   */
+  minWidth?: number;
 }
 
 export interface IReqoreStatisticGroupProps
@@ -70,7 +93,14 @@ export interface IReqoreStatisticGroupProps
    * with the room of a big one, or a dense strip of big figures. Defaults to `size`.
    */
   paddingSize?: TSizes;
-  /** The least a figure is wide before a `'scroll'` group scrolls, in px. @default 96 */
+  /**
+   * The least a figure is wide before a `'scroll'` group scrolls, in px: the figures share the row
+   * from here. A figure is never narrower than its label's widest word, nor than its figure at the
+   * strip's least size, which the group measures, nor than its item's own `minWidth`; an item's own
+   * `width` stands in for this.
+   *
+   * @default 96
+   */
   minItemWidth?: number;
   /**
    * The most figures drawn. A group shows at most five; one given more draws the
@@ -156,6 +186,145 @@ const useCutEdges = (
   return edges;
 };
 
+const tilesOf = (strip: HTMLElement) =>
+  Array.from(strip.children).filter(
+    (child): child is HTMLElement =>
+      child instanceof HTMLElement && child.classList.contains('reqore-statistic-group-item')
+  );
+
+const sameNumber = (a?: number, b?: number) =>
+  a === b || (a !== undefined && b !== undefined && Math.abs(a - b) < 0.01);
+
+const sameMeasure = (a?: IStatisticStripMeasure, b?: IStatisticStripMeasure) =>
+  a === b ||
+  (!!a &&
+    !!b &&
+    sameNumber(a.natural, b.natural) &&
+    sameNumber(a.perPx, b.perPx) &&
+    sameNumber(a.fixed, b.fixed) &&
+    sameNumber(a.labelWord, b.labelWord) &&
+    sameNumber(a.around, b.around));
+
+const sameList = <T,>(a: T[], b: T[], same: (x: T, y: T) => boolean) =>
+  a.length === b.length && a.every((item, index) => same(item, b[index]));
+
+/**
+ * What a strip's figures need and the room they have: each tile's floor (its label's words whole,
+ * its figure whole at the least size) and the one size the strip draws its figures at
+ * (`STATISTIC_FIGURE_CAP_VAR`), the largest at which every figure fits its tile.
+ *
+ * It settles: the floors come from the fonts alone, measured when the figures change or a font
+ * loads, and a tile's width from the strip's width and the floors, never from the size its figure
+ * is drawn at. The room is read when a statistic resizes, a frame later, and set only when it
+ * changes.
+ */
+const useStripFit = (element: { current?: HTMLElement | null }, figures: unknown) => {
+  const [measures, setMeasures] = useState<(IStatisticStripMeasure | undefined)[]>([]);
+  const [rooms, setRooms] = useState<(number | undefined)[]>([]);
+
+  useLayoutEffect(() => {
+    const strip = element.current;
+    const context = getTextMeasuringContext();
+
+    if (!strip || !context) {
+      return undefined;
+    }
+
+    let live = true;
+    const measure = () => {
+      if (!live) {
+        return;
+      }
+
+      const scale = getLayoutScale(strip);
+      const tiles = tilesOf(strip);
+      const next = tiles.map((tile) => measureStatisticFigure(tile, context, scale));
+      const room = tiles.map((tile) => {
+        const statistic = tile.querySelector<HTMLElement>('.reqore-statistic');
+
+        return statistic ? statisticFigureRoom(statistic, scale) : undefined;
+      });
+
+      setMeasures((current) => (sameList(current, next, sameMeasure) ? current : next));
+      setRooms((current) => (sameList(current, room, sameNumber) ? current : room));
+    };
+    const fonts = typeof document !== 'undefined' ? document.fonts : undefined;
+
+    measure();
+    fonts?.ready?.then(measure);
+    fonts?.addEventListener?.('loadingdone', measure);
+
+    return () => {
+      live = false;
+      fonts?.removeEventListener?.('loadingdone', measure);
+    };
+  }, [element, figures]);
+
+  useEffect(() => {
+    const strip = element.current;
+
+    if (!strip || typeof ResizeObserver === 'undefined') {
+      return undefined;
+    }
+
+    const statistics = tilesOf(strip).map((tile) =>
+      tile.querySelector<HTMLElement>('.reqore-statistic')
+    );
+    const widths = new Map<Element, number>();
+    let frame = 0;
+    // A frame after the resize: setting the room inside the observer's callback would change the
+    // layout it observes in the same frame.
+    const publish = () => {
+      frame = 0;
+      const next = statistics.map((statistic) => (statistic ? widths.get(statistic) : undefined));
+
+      setRooms((current) => (sameList(current, next, sameNumber) ? current : next));
+    };
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        // The content box, as laid out: what the figure has.
+        widths.set(entry.target, entry.contentRect.width);
+      }
+
+      if (!frame) {
+        frame = requestAnimationFrame(publish);
+      }
+    });
+
+    statistics.forEach((statistic) => statistic && observer.observe(statistic));
+
+    return () => {
+      observer.disconnect();
+      if (frame) {
+        cancelAnimationFrame(frame);
+      }
+    };
+  }, [element, figures]);
+
+  const least = useMemo(
+    () =>
+      leastStripFigureSize(
+        measures.filter((measure): measure is IStatisticStripMeasure => !!measure)
+      ),
+    [measures]
+  );
+  const floors = useMemo(
+    () => measures.map((measure) => (measure ? statisticTileFloor(measure, least) : 0)),
+    [measures, least]
+  );
+  const cap = useMemo(() => fitStripFigureSize(measures, rooms, least), [measures, rooms, least]);
+
+  return { floors, cap };
+};
+
+/**
+ * A tile in a strip that scrolls, as custom properties: a tile with its own width neither grows nor
+ * starts from the group's `minItemWidth`, and every tile is at least its floor.
+ */
+const ITEM_GROW_VAR = '--reqore-statistic-group-item-grow';
+const ITEM_BASIS_VAR = '--reqore-statistic-group-item-basis';
+const ITEM_FLOOR_VAR = '--reqore-statistic-group-item-floor';
+
 const hairline = ({ theme, $dividers }: IReqoreStatisticGroupStyle) =>
   $dividers ? getPanelHairlineColor(theme) : 'transparent';
 
@@ -183,8 +352,14 @@ export const StyledStatisticGroup = styled.div<IReqoreStatisticGroupStyle>`
             display: none;
           }
 
+          /* The tiles share the row from minItemWidth (or a tile's own width), each at least its
+             floor (min-width below): equal while the row has room, and a tile whose label or
+             figure asks for more takes it from the others first. A tile's width is the row's and
+             the floors', never its content's (inline-size containment), so fitting its figure to it
+             settles. */
           & > .reqore-statistic-group-item {
-            flex: 1 0 ${$minItemWidth}px;
+            flex: var(${ITEM_GROW_VAR}, 1) 0 var(${ITEM_BASIS_VAR}, ${$minItemWidth}px);
+            contain: inline-size;
           }
         `
       : $layout === 'wrap'
@@ -199,7 +374,8 @@ export const StyledStatisticGroup = styled.div<IReqoreStatisticGroupStyle>`
           `}
 
   & > .reqore-statistic-group-item {
-    min-width: 0;
+    /* In a strip that scrolls, a tile's floor; in a grid, its cell. */
+    min-width: ${({ $layout }) => ($layout === 'scroll' ? `var(${ITEM_FLOOR_VAR}, 0px)` : 0)};
     padding: ${({ $pad }) => `${$pad}px ${$pad * 1.25}px ${$pad * 1.25}px`};
     box-shadow: inset 1px 0 0 ${hairline};
   }
@@ -290,10 +466,18 @@ export const ReqoreStatisticGroup = memo(
       const { setRef, targetRef } = useCombinedRefs<HTMLDivElement>(ref, containerRef);
 
       const figures = useMemo(() => {
-        const all: { key: string | number; node: ReactNode; active?: boolean }[] = items
-          ? items.map(({ active, ...item }, index) => ({
+        const all: {
+          key: string | number;
+          node: ReactNode;
+          active?: boolean;
+          width?: number;
+          minWidth?: number;
+        }[] = items
+          ? items.map(({ active, width, minWidth, ...item }, index) => ({
               key: item.id ?? item.label ?? index,
               active,
+              width,
+              minWidth,
               node: <ReqoreStatistic size={size} {...ITEM_DEFAULTS} {...item} />,
             }))
           : Children.toArray(children)
@@ -317,10 +501,30 @@ export const ReqoreStatisticGroup = memo(
       // One row that scrolls only when its figures do not fit, at every width; or the opt-in fold.
       const layout = narrowLayout === 'scroll' ? 'scroll' : isNarrow ? 'wrap' : 'row';
       const cut = useCutEdges(targetRef, layout === 'scroll', figures.length);
+      const { floors, cap } = useStripFit(targetRef, figures);
+      const { style } = rest;
+      const stripStyle = useMemo(
+        () => (cap ? ({ ...style, [STATISTIC_FIGURE_CAP_VAR]: `${cap}px` } as CSSProperties) : style),
+        [style, cap]
+      );
+      const tileStyles = useMemo(
+        () =>
+          figures.map(({ width, minWidth }, index) => {
+            const floor = floors[index] ?? 0;
+
+            return {
+              [ITEM_GROW_VAR]: width === undefined ? undefined : 0,
+              [ITEM_BASIS_VAR]: width === undefined ? undefined : `${width}px`,
+              [ITEM_FLOOR_VAR]: `${Math.max(minWidth ?? 0, floor)}px`,
+            } as CSSProperties;
+          }),
+        [figures, floors]
+      );
 
       return (
         <StyledStatisticGroup
           {...rest}
+          style={stripStyle}
           ref={setRef}
           theme={theme}
           className={`${className || ''} reqore-statistic-group`.trim()}
@@ -336,9 +540,10 @@ export const ReqoreStatisticGroup = memo(
           {/* The figures take the group's theme: a custom one reaches them as it reaches the
               hairlines. */}
           <ReqoreThemeProvider theme={theme} customTheme={customTheme}>
-            {figures.map(({ key, node, active }) => (
+            {figures.map(({ key, node, active }, index) => (
               <StyledStatisticGroupItem
                 key={key}
+                style={tileStyles[index]}
                 theme={theme}
                 $active={active}
                 className='reqore-statistic-group-item'
