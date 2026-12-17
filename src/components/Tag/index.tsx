@@ -278,6 +278,15 @@ export interface IReqoreCustomTagProps
    */
   appearance?: TReqoreTagAppearance;
   /**
+   * With `appearance='text'`: the tag is its words and its icons, and nothing around them. No inset
+   * at its sides, and the line height of the text around it instead of a tag's height, so it starts
+   * on the edge the words beside it start on (a value in a column, a state beside a name). A leading
+   * icon keeps the tag's own gap to the label; `leftIconProps` sizes it (a small dot:
+   * `{ size: '8px' }`) and can widen the gap (`margin: 'right'`, `marginSize`). A solid or a soft tag
+   * keeps its inset, which its fill needs, so it ignores this.
+   */
+  flush?: boolean;
+  /**
    * Tooltip shown on the remove ("X") affordance rendered when `onRemoveClick`
    * is set. Defaults to `'Remove'`.
    */
@@ -304,6 +313,8 @@ export interface IReqoreTagStyle extends IReqoreTagProps {
   /** Set for a `soft` or `text` tag only: a solid tag keeps its original rules. */
   $appearance?: TReqoreTagAppearance;
   $appearanceColors?: IReqoreTagAppearanceColors;
+  /** A flush text tag (`flush` with `appearance='text'`): words, with no tag's box around them. */
+  $flush?: boolean;
   /** A minimal tag on a known surface (`ReqoreSurfaceContext`): its wash and its words, worked out there. */
   $minimalColours?: IReqoreMinimalTagColours;
   /** A minimal tag coloured `transparent`: it draws no wash. */
@@ -328,6 +339,7 @@ export const REQORE_TAG_STYLE_PROPS = listReqoreStyleProps<
   effect: true,
   fixed: true,
   flat: true,
+  flush: true,
   fluid: true,
   icon: true,
   iconColor: true,
@@ -795,6 +807,17 @@ export const StyledTag = styled(StyledEffect).withConfig({
     }
   }
 
+  /* A flush text tag is words: no tag's height or least width, and the line height of the words
+     around it. Its sides have no inset (its parts below). */
+  ${({ $flush }) =>
+    $flush &&
+    css`
+      height: auto;
+      min-height: 0;
+      min-width: 0;
+      line-height: inherit;
+    `}
+
   /* Inside the edge, where a clipping box around the tag (a cell, a scrolling group) cannot cut it. */
   &:focus-visible {
     outline: 2px solid ${({ theme }) => getFocusRingColor(theme)};
@@ -809,6 +832,7 @@ const StyledTagKeyWrapper = styled.span<{
   $wrap?: boolean;
   $hasWidth?: boolean;
   $capped?: boolean;
+  $flush?: boolean;
 }>`
   display: flex;
   align-items: center;
@@ -823,9 +847,10 @@ const StyledTagKeyWrapper = styled.span<{
     hasKey ? (fixed === 'key' || $capped ? '0 0 auto' : 1) : undefined};
   flex-shrink: 0;
   min-height: 100%;
-  padding-left: ${({ size, hasIcon }) => hasIcon && `${TAG_HORIZONTAL_PADDING_FROM_SIZE[size]}px`};
-  padding-right: ${({ size, padOnRight }) =>
-    padOnRight && `${TAG_HORIZONTAL_PADDING_FROM_SIZE[size]}px`};
+  padding-left: ${({ size, hasIcon, $flush }) =>
+    hasIcon && !$flush && `${TAG_HORIZONTAL_PADDING_FROM_SIZE[size]}px`};
+  padding-right: ${({ size, padOnRight, $flush }) =>
+    padOnRight && !$flush && `${TAG_HORIZONTAL_PADDING_FROM_SIZE[size]}px`};
 `;
 
 const StyledTagContentWrapper = styled.span<{
@@ -880,14 +905,19 @@ const StyledTagContent = styled(StyledTextEffect)<{
   $hasWidth?: boolean;
   $capped?: boolean;
   $truncates?: boolean;
+  /** Flush: no inset, only the tag's gap after an icon or a key before it (`$gapBefore`). */
+  $flush?: boolean;
+  $gapBefore?: boolean;
 }>`
   ${({ $capped, $truncates }) =>
     ($capped || $truncates) &&
     css`
       min-width: 0;
     `}
-  padding: ${({ $paddingSize = 'normal' }) => TAG_VERTICAL_PADDING_FROM_SIZE[$paddingSize]}px
-    ${({ size }) => TAG_HORIZONTAL_PADDING_FROM_SIZE[size]}px;
+  padding: ${({ $paddingSize = 'normal', size, $flush, $gapBefore }) =>
+    $flush
+      ? `0 0 0 ${$gapBefore ? TAG_HORIZONTAL_PADDING_FROM_SIZE[size] : 0}px`
+      : `${TAG_VERTICAL_PADDING_FROM_SIZE[$paddingSize]}px ${TAG_HORIZONTAL_PADDING_FROM_SIZE[size]}px`};
   min-height: 100%;
   display: flex;
   align-items: center;
@@ -1095,6 +1125,7 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
       readOnly,
       removeTooltip = 'Remove',
       appearance = 'solid',
+      flush,
       ...rest
     }: IReqoreTagProps,
     ref
@@ -1128,6 +1159,8 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
       : icon || leftIconProps?.icon;
 
     const hasLeftIcon = !!leftIcon || !!leftIconProps?.image;
+    // flush is a text tag's: a solid or a soft one keeps the inset its fill needs
+    const isFlush = !!flush && appearance === 'text';
     const hasRightIcon = !!rightIcon || !!rightIconProps?.image;
 
     /* A cap only truncates when there is nothing else already deciding the label's
@@ -1211,6 +1244,7 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
         color={tagColor}
         $appearance={appearanceColors ? appearance : undefined}
         $appearanceColors={appearanceColors}
+        $flush={isFlush}
         $minimalColours={minimalColours}
         $transparent={transparentColour}
         className={`${className || ''} reqore-tag`}
@@ -1246,6 +1280,7 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
             hasIcon={hasLeftIcon}
             padOnRight={!label && !labelKey && !hasRightIcon}
             fixed={rest.fixed}
+            $flush={isFlush}
           >
             {leftIcon || leftIconProps?.image ? (
               <ReqoreIcon
@@ -1266,6 +1301,8 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
                 $hasWidth={!!width}
                 size={size}
                 $paddingSize={paddingSize}
+                $flush={isFlush}
+                $gapBefore={hasLeftIcon}
                 labelAlign={labelKeyAlign}
                 compact={compact}
                 effect={
@@ -1300,6 +1337,8 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
                 $hasWidth={!!width}
                 $capped={capped}
                 $truncates={truncates}
+                $flush={isFlush}
+                $gapBefore={hasLeftIcon || !!labelKey}
                 labelAlign={labelAlign || (labelKey ? 'left' : 'center')}
                 compact={compact}
                 effect={
@@ -1329,7 +1368,16 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
               <ReqoreIcon
                 icon={rightIcon}
                 size={`${TAG_ICON_FROM_SIZE[size]}px`}
-                margin={label || (!icon && !labelKey) ? 'right' : 'both'}
+                // flush, the icon after the words takes the tag's gap before it and nothing after it
+                margin={
+                  isFlush
+                    ? label || label === 0 || labelKey || hasLeftIcon
+                      ? 'left'
+                      : undefined
+                    : label || (!icon && !labelKey)
+                      ? 'right'
+                      : 'both'
+                }
                 color={rightIconColor || iconColor}
                 compact={compact}
                 effect={{

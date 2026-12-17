@@ -7,6 +7,7 @@ import {
   ReqoreButton,
   ReqoreControlGroup,
   ReqoreDataView,
+  ReqoreDescriptionList,
   ReqoreKeyValueTable,
   ReqoreP,
   ReqorePanel,
@@ -19,6 +20,8 @@ import {
   expectMinimalTagsReadOnTheirSurface,
   expectWordsReadOnTheirFill,
 } from '../utils/tagContrast';
+import { TAG_HORIZONTAL_PADDING_FROM_SIZE } from '../../constants/sizes';
+import { PHONE_STORY } from '../utils/touchScreen';
 import { withViewport } from '../utils/viewport';
 import { StoryMeta } from '../utils';
 import { ALL_SIZES, RadiusSizeArg, SizeArg, argManager } from '../utils/args';
@@ -1432,4 +1435,154 @@ export const MinimalTagsReadOnEverySurfaceLight: Story = {
   },
   render: () => <MinimalTagSurfaces theme='light' />,
   play: async ({ canvasElement }) => expectMinimalTagsOnEverySurface(canvasElement),
+};
+
+/** A state drawn as a dot and a word: a small dot, the tag's own gap, then its label. */
+const FLUSH_DOT = { icon: 'CircleFill', size: '8px' } as const;
+
+const flushRows = (flush: boolean) => [
+  { key: 'name', label: 'Name', content: 'nightly-export' },
+  {
+    key: 'state',
+    label: 'State',
+    content: (
+      <ReqoreTag
+        className='state-tag'
+        appearance='text'
+        flush={flush}
+        intent='success'
+        label='Healthy'
+        leftIconProps={FLUSH_DOT}
+      />
+    ),
+  },
+  {
+    key: 'owner',
+    label: 'Owner',
+    content: <ReqoreTag className='owner-tag' appearance='text' flush={flush} label='Operations' />,
+  },
+];
+
+/** The box the words of a node draw, not the box around them. */
+const wordsBox = (element: Element, words: string) => {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    if (walker.currentNode.textContent?.includes(words)) {
+      const range = document.createRange();
+      range.selectNodeContents(walker.currentNode);
+      return range.getBoundingClientRect();
+    }
+  }
+  throw new Error(`no words "${words}" in ${element.className}`);
+};
+
+/**
+ * In a flush list, the dot and every word start on the values' edge (the name's first letter), and a
+ * tag is as tall as a line of words. The dot is 8px, the tag's own gap from its label.
+ */
+const expectFlushOnTheValuesEdge = async (list: Element) => {
+  const edge = Math.round(wordsBox(list.querySelector('[data-key="name"] dd')!, 'nightly').left);
+  const state = list.querySelector<HTMLElement>('.state-tag')!;
+  // the dot's own 8px box, which holds nothing else (the circle is drawn a little inside it)
+  const dot = state.querySelector('.reqore-tag-key-content')!.getBoundingClientRect();
+  await expect(Math.round(state.getBoundingClientRect().left)).toBe(edge);
+  await expect(Math.round(dot.left)).toBe(edge);
+  await expect(Math.round(dot.width)).toBe(8);
+  const healthy = wordsBox(state, 'Healthy');
+  await expect(Math.round(healthy.left - dot.right)).toBe(TAG_HORIZONTAL_PADDING_FROM_SIZE.normal);
+  const owner = list.querySelector<HTMLElement>('.owner-tag')!;
+  await expect(Math.round(wordsBox(owner, 'Operations').left)).toBe(edge);
+  // a line of words: no taller than the words' own line, nothing above or below them
+  for (const tag of [state, owner]) {
+    const words = tag.querySelector('.reqore-tag-content > *')!.getBoundingClientRect();
+    await expect(Math.round(tag.getBoundingClientRect().height)).toBe(Math.round(words.height));
+  }
+};
+
+export const FlushTextOnAColumnEdge: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders a state (a small dot and a word) and a word as `appearance='text'` tags in a list's value column, first with `flush`, then without. Flush, the dot and the words start on the values' edge like the plain value above them, the dot 8px and the tag's own 6px gap from its word, and each tag is as tall as its line of words. Without `flush`, each tag keeps its inset and its height.",
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical gapSize='big'>
+      <ReqoreDescriptionList
+        className='flush-list'
+        label='Flush'
+        flat
+        uppercaseLabels={false}
+        labelWidth='120px'
+        style={{ width: 420 }}
+        items={flushRows(true)}
+      />
+      <ReqoreDescriptionList
+        className='inset-list'
+        label='Without flush'
+        flat
+        uppercaseLabels={false}
+        labelWidth='120px'
+        style={{ width: 420 }}
+        items={flushRows(false)}
+      />
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    const flushList = canvasElement.querySelector('.flush-list')!;
+    await expectFlushOnTheValuesEdge(flushList);
+    // without flush, the tag's inset puts the dot past the edge, and the tag is taller than its words
+    const inset = canvasElement.querySelector('.inset-list')!;
+    const edge = Math.round(wordsBox(inset.querySelector('[data-key="name"] dd')!, 'nightly').left);
+    const insetState = inset.querySelector<HTMLElement>('.state-tag')!;
+    await expect(
+      Math.round(
+        insetState.querySelector('.reqore-tag-key-content .reqore-icon')!.getBoundingClientRect().left
+      )
+    ).toBeGreaterThan(edge);
+    await expect(insetState.getBoundingClientRect().height).toBeGreaterThan(
+      flushList.querySelector<HTMLElement>('.state-tag')!.getBoundingClientRect().height
+    );
+  },
+};
+
+export const FlushTextOnAPhone: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          "Renders the same flush state and word in a list that puts each label above its value across a phone's width (390px). The dot and the words start on the edge the labels and the plain value start on.",
+      },
+    },
+  },
+  render: () => (
+    <ReqoreDescriptionList
+      className='flush-list'
+      label='Export'
+      flat
+      uppercaseLabels={false}
+      stackBelow={480}
+      items={flushRows(true)}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const list = canvasElement.querySelector('.flush-list')!;
+    await waitFor(() =>
+      expect(list.querySelector('.reqore-description-list-body')).toHaveAttribute(
+        'data-stacked',
+        'true'
+      )
+    );
+    await expectFlushOnTheValuesEdge(list);
+    // stacked, the values' edge is the labels' edge too
+    const label = wordsBox(list.querySelector('[data-key="state"] dt')!, 'State');
+    await expect(
+      Math.round(list.querySelector('.state-tag')!.getBoundingClientRect().left)
+    ).toBe(Math.round(label.left));
+  },
 };
