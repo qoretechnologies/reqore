@@ -534,6 +534,15 @@ const getScrollableAncestor = (node: HTMLElement | null): HTMLElement | null => 
  */
 export const STICKY_HEADER_TALL_SCREENS = 1.5;
 
+/**
+ * How far a stuck sticky title paints its own surface above itself, over the edge of what is
+ * pinned above it (`stickyHeaderOffset`: a page's toolbar, an outer panel's title). At a
+ * fractional zoom each pinned layer is rounded to device pixels on its own, so two pins that meet
+ * exactly in layout could leave a row of device pixels open between them, and what scrolls under
+ * both showed through.
+ */
+export const PANEL_PINNED_OVERLAP_PX = 2;
+
 /** The height a scroll area shows: its client height less its own padding, or the window's
  *  for the viewport. */
 const getScrollportVisibleHeight = (el: HTMLElement | null): number => {
@@ -1798,6 +1807,16 @@ export const StyledPanelTopBar = styled(StyledPanelTitle)`
   border-bottom-right-radius: ${(props: IStyledPanel) => collapsedTitleRadius(props)};
   background: ${({ theme, opacity = 1 }: IStyledPanel) =>
     rgba(getPanelHeaderColor(theme), opacity)};
+  /* Stuck under something pinned above it (\`stickyHeaderOffset\`: an outer panel's title, a
+     host's toolbar), it paints its surface over the edge of that pin (\`PANEL_PINNED_OVERLAP_PX\`),
+     so no row of device pixels opens between the two at a fractional zoom. The pin above is drawn
+     over the band, which shows only in that seam. Pinned at the top of its scroll area there is no
+     seam to close (the scroll area clips the edge above it), and at rest the edge above it is the
+     panel's own: nothing is painted above it then. */
+  box-shadow: ${({ $pins, isStuck, stickyHeaderOffset = 0, theme, opacity = 1 }: IStyledPanel) =>
+    $pins && isStuck && stickyHeaderOffset > 0 && opacity > 0
+      ? `0 -${PANEL_PINNED_OVERLAP_PX}px 0 ${rgba(getPanelHeaderColor(theme), opacity)}`
+      : undefined};
   // When the header is sticky AND the panel is minimal / transparent (opacity === 0), the
   // header has no surface of its own — scrolling content slides straight under it and the
   // label / actions become illegible. Apply a backdrop blur so the underlying content stays

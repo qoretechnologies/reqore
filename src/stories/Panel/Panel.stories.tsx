@@ -1,6 +1,6 @@
 import { StoryFn, StoryObj } from '@storybook/react';
 import { noop } from 'lodash';
-import { CSSProperties, Profiler, useEffect, useState } from 'react';
+import { CSSProperties, Profiler, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { expect, fireEvent, fn, userEvent, waitFor } from 'storybook/test';
 import ReqoreButton, { TReqoreBadge } from '../../components/Button';
 import ReqoreControlGroup from '../../components/ControlGroup';
@@ -11,6 +11,7 @@ import ReqoreSegmentedControl from '../../components/SegmentedControl';
 import {
   IReqorePanelAction,
   IReqorePanelProps,
+  PANEL_PINNED_OVERLAP_PX,
   PANEL_TITLE_GAP_VAR,
   ReqorePanel,
 } from '../../components/Panel';
@@ -5177,5 +5178,97 @@ export const DividersBetweenRows: Story = {
     const line = unpadded.querySelectorAll('.reqore-panel-content-item')[1].getBoundingClientRect();
     await expect(Math.round(line.left - card.left)).toBeLessThanOrEqual(1);
     await expect(Math.round(card.right - line.right)).toBeLessThanOrEqual(1);
+  },
+};
+
+/** An outer panel whose title pins, and an inner one whose title pins under it. */
+const StackedStickyTitles = () => {
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  // The inner title pins where the outer one ends: its height, measured, as a host measures it.
+  const [offset, setOffset] = useState(0);
+  useLayoutEffect(() => {
+    const measure = () => {
+      // the first title in the scroller is the outer panel's: it comes before its content
+      const outerTitle = scrollerRef.current?.querySelector('.reqore-panel-title');
+      if (outerTitle) {
+        setOffset(outerTitle.getBoundingClientRect().height);
+      }
+    };
+    measure();
+    document.fonts?.ready.then(measure);
+  }, []);
+  return (
+    <div
+      ref={scrollerRef}
+      data-testid='stacked-scroller'
+      style={{ height: 360, width: 520, overflow: 'auto' }}
+    >
+      <ReqorePanel
+        className='outer-panel'
+        label='Recent runs'
+        stickyHeader
+        contentStyle={{ overflow: 'visible' }}
+        flat={false}
+        fluid
+      >
+        <ReqoreP>{message.slice(0, 300)}</ReqoreP>
+        <ReqoreVerticalSpacer height={10} />
+        <ReqorePanel
+          className='inner-panel'
+          label='order-sync'
+          stickyHeader
+          stickyHeaderOffset={offset}
+          flat={false}
+          fluid
+        >
+          <ReqoreP>{message}</ReqoreP>
+        </ReqorePanel>
+        <ReqoreVerticalSpacer height={10} />
+        <ReqoreP>{message.slice(0, 1200)}</ReqoreP>
+      </ReqorePanel>
+    </div>
+  );
+};
+
+export const StackedStickyTitlesLeaveNoSeam: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders a panel whose title pins, holding a panel whose title pins under it, scrolled until both are stuck. The inner title sits flush under the outer one, and paints 2px of its surface above itself, under the outer title, so at a fractional zoom no row opens between them for the text scrolling under both to show through. At rest it paints nothing above itself.",
+      },
+    },
+    chromatic: { viewports: [600] },
+  },
+  render: () => <StackedStickyTitles />,
+  play: async ({ canvasElement }) => {
+    const scroller = requiredElement('[data-testid="stacked-scroller"]', 'the scroller', canvasElement);
+    const inner = requiredElement('.inner-panel', 'the inner panel', canvasElement);
+    // both titles pin once their panels are measured as tall enough
+    const [outerTitle, innerTitle] = await waitFor(() => [
+      stickyHeaderOf(requiredElement('.outer-panel', 'the outer panel', canvasElement)),
+      stickyHeaderOf(inner),
+    ]);
+    // computed as `<colour> 0px -2px 0px 0px`
+    const overlap = new RegExp(`0px -${PANEL_PINNED_OVERLAP_PX}px 0px 0px$`);
+    // at rest: nothing painted above the inner title
+    await expect(getComputedStyle(innerTitle).boxShadow).toBe('none');
+    // scrolled until the inner panel's top is well under the outer title
+    scroller.scrollTop +=
+      inner.getBoundingClientRect().top - outerTitle.getBoundingClientRect().bottom + 160;
+    await waitFor(() => {
+      const outerBox = outerTitle.getBoundingClientRect();
+      const innerBox = innerTitle.getBoundingClientRect();
+      // both stuck: the outer at the scroller's top, the inner flush under it
+      expect(Math.abs(outerBox.top - scroller.getBoundingClientRect().top)).toBeLessThan(0.5);
+      expect(Math.abs(innerBox.top - outerBox.bottom)).toBeLessThan(0.5);
+      expect(getComputedStyle(innerTitle).boxShadow).toMatch(overlap);
+      // the band is under the outer title: the outer title is what is drawn just above the seam
+      const x = innerBox.left + 60;
+      const above = document.elementFromPoint(x, outerBox.bottom - 1);
+      expect(above && outerTitle.contains(above)).toBe(true);
+      const below = document.elementFromPoint(x, innerBox.top + 1);
+      expect(below && innerTitle.contains(below)).toBe(true);
+    });
   },
 };
