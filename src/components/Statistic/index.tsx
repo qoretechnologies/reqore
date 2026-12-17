@@ -1,11 +1,12 @@
 import { rgba } from 'polished';
-import { forwardRef, memo, useMemo, useRef } from 'react';
+import { forwardRef, memo, useCallback, useMemo, useRef } from 'react';
 import { css } from 'styled-components';
 import styled from '../../helpers/styled';
 import { HEADER_SIZE_TO_NUMBER, resolveRadius, TSizes } from '../../constants/sizes';
 import { IReqoreTheme, TReqoreIntent } from '../../constants/theme';
 import {
   changeLightness,
+  getFocusRingColor,
   getPanelBackgroundColor,
   getPanelHairlineColor,
   getReadableColor,
@@ -18,6 +19,7 @@ import {
   resolvePadding,
   TReqorePadded,
 } from '../../helpers/utils';
+import { pressOnEnterOrSpace } from '../../helpers/press';
 import { IReqoreCountUpOptions, useCountUp } from '../../hooks/useCountUp';
 import { useReqoreTheme } from '../../hooks/useTheme';
 import { DisabledElement, InactiveIconScale, RaisedElement, ScaleIconOnHover } from '../../styles';
@@ -101,6 +103,13 @@ export interface IReqoreStatisticProps
   prefix?: string;
   /** Text appended to the value (e.g., "%") */
   suffix?: string;
+  /**
+   * Effect applied to the prefix, over its defaults (`{ opacity: 0.6 }`): a unit drawn a step
+   * smaller than the figure (`textSize`), in another face, or at full strength.
+   */
+  prefixEffect?: IReqoreEffect;
+  /** Effect applied to the suffix, over its defaults (`{ opacity: 0.6 }`). See `prefixEffect`. */
+  suffixEffect?: IReqoreEffect;
   /** Trend indicator configuration */
   trend?: IReqoreStatisticTrend;
   /** Effect applied to the value text */
@@ -277,15 +286,31 @@ const StyledStatisticWrapper = styled(StyledEffect)<IStyledStatisticWrapper>`
     text-align: ${({ $align }) =>
       $align === 'center' ? 'center' : $align === 'flex-end' ? 'right' : 'left'};
   }
-  /* overflow-wrap anywhere covers identifiers, URLs and long codes
-     with no natural break point. */
+  /* The figure is one line, its prefix and its suffix with it: a figure broken across two lines
+     ("1,402,3 / 31") reads as two numbers, and a unit alone on a line belongs to nothing. A tile too
+     narrow for its figure cuts the number with an ellipsis, as a last resort; a group fits its
+     figures to their tiles first. The prefix and the suffix are never cut. */
   & .reqore-statistic-value,
   & .reqore-statistic-prefix,
   & .reqore-statistic-suffix {
-    white-space: normal;
-    overflow-wrap: anywhere;
-    word-break: break-word;
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: normal;
     max-width: 100%;
+  }
+  /* Clipped, not hidden: a box that scrolls takes its baseline from its bottom edge, and the number
+     stood above its prefix and its suffix. The two pixels of margin keep the ink a digit draws past
+     its advance (a pixel and a fraction), which a clip at the edge cut off; the ellipsis of a cut
+     number moves out with it, two pixels short of the unit. */
+  & .reqore-statistic-value {
+    min-width: 0;
+    overflow: clip;
+    overflow-clip-margin: 2px;
+    text-overflow: ellipsis;
+  }
+  & .reqore-statistic-prefix,
+  & .reqore-statistic-suffix {
+    flex: 0 0 auto;
   }
   & .reqore-statistic-trend > span {
     white-space: normal;
@@ -329,7 +354,7 @@ const StyledStatisticWrapper = styled(StyledEffect)<IStyledStatisticWrapper>`
   ${({ $raised, $hasBackground, flat }) =>
     $raised && $hasBackground && flat !== false && RaisedElement}
 
-  ${({ $interactive, disabled }) =>
+  ${({ $interactive, disabled, theme }) =>
     $interactive && !disabled
       ? css`
           ${InactiveIconScale};
@@ -339,6 +364,14 @@ const StyledStatisticWrapper = styled(StyledEffect)<IStyledStatisticWrapper>`
 
           &:active {
             transform: scale(0.98);
+          }
+
+          /* Where keyboard focus is, in the ring every control draws, inside the edge: a tile sits
+             flush in a clipping box often (a strip that scrolls sideways). */
+          &:focus-visible {
+            outline: 2px solid ${getFocusRingColor(theme)};
+            outline-offset: -2px;
+            transition: none;
           }
         `
       : undefined}
@@ -432,6 +465,8 @@ const ReqoreStatistic = memo(
         iconProps,
         prefix,
         suffix,
+        prefixEffect,
+        suffixEffect,
         trend,
         valueEffect,
         valueAs,
@@ -488,6 +523,28 @@ const ReqoreStatistic = memo(
         () => !!(rest.onClick || rest.onDoubleClick || rest.onContextMenu),
         [rest.onClick, rest.onDoubleClick, rest.onContextMenu]
       );
+      // A statistic that does something when clicked is a button for the keyboard too: in the tab
+      // order, named a button, and pressed by Enter or Space (`pressOnEnterOrSpace`). A disabled
+      // one is out of the tab order and ignores the keys.
+      const pressable = !!rest.onClick && !disabled;
+      const { onKeyDown } = rest;
+      const handleKeyDown = useCallback(
+        (event: React.KeyboardEvent<HTMLDivElement>) => {
+          onKeyDown?.(event);
+          if (pressable) {
+            pressOnEnterOrSpace(event);
+          }
+        },
+        [onKeyDown, pressable]
+      );
+      const prefixTextEffect = useMemo(
+        (): IReqoreEffect => ({ ...PREFIX_SUFFIX_EFFECT, ...prefixEffect }),
+        [prefixEffect]
+      );
+      const suffixTextEffect = useMemo(
+        (): IReqoreEffect => ({ ...PREFIX_SUFFIX_EFFECT, ...suffixEffect }),
+        [suffixEffect]
+      );
 
       const hasBackground = useMemo(
         () =>
@@ -532,6 +589,10 @@ const ReqoreStatistic = memo(
       return (
         <ReqoreTooltipComponent
           {...rest}
+          role={rest.role ?? (rest.onClick ? 'button' : undefined)}
+          tabIndex={rest.tabIndex ?? (pressable ? 0 : undefined)}
+          aria-disabled={rest.onClick && disabled ? true : rest['aria-disabled']}
+          onKeyDown={rest.onClick || onKeyDown ? handleKeyDown : undefined}
           // Render as a real block-level `<div>`. The base styled
           // element (`StyledEffect`) is a `<span>`, which is wrong
           // here — Statistic's children are block-level (the value
@@ -591,7 +652,7 @@ const ReqoreStatistic = memo(
                   size={valueSize}
                   theme={valueTheme}
                   className='reqore-statistic-prefix'
-                  effect={PREFIX_SUFFIX_EFFECT}
+                  effect={prefixTextEffect}
                 >
                   {prefix}
                 </StatisticValuePart>
@@ -622,7 +683,7 @@ const ReqoreStatistic = memo(
                   size={valueSize}
                   theme={valueTheme}
                   className='reqore-statistic-suffix'
-                  effect={PREFIX_SUFFIX_EFFECT}
+                  effect={suffixTextEffect}
                 >
                   {suffix}
                 </StatisticValuePart>

@@ -1,6 +1,6 @@
 import { StoryObj } from '@storybook/react';
 import { useState } from 'react';
-import { expect, waitFor } from 'storybook/test';
+import { expect, userEvent, waitFor } from 'storybook/test';
 import ReqoreStatistic, { IReqoreStatisticProps } from '../../components/Statistic';
 import { TSizes } from '../../constants/sizes';
 import { ReqoreControlGroup } from '../../index';
@@ -1063,5 +1063,167 @@ export const WithDescription: Story = {
     description: '+5.9% vs the day before',
     align: 'left',
     valueEffect: { tabularNums: true },
+  },
+};
+
+/** One line: each part of the figure draws one line box, and the row is no taller than its tallest part. */
+const expectFigureOnOneLine = (tile: HTMLElement) => {
+  const row = tile.querySelector<HTMLElement>('.reqore-statistic-value-row')!;
+  const parts = Array.from(
+    row.querySelectorAll<HTMLElement>(
+      '.reqore-statistic-prefix, .reqore-statistic-value, .reqore-statistic-suffix'
+    )
+  );
+  const tallest = Math.max(...parts.map((part) => part.getBoundingClientRect().height));
+  parts.forEach((part) => expect(part.getClientRects()).toHaveLength(1));
+  expect(row.getBoundingClientRect().height).toBeLessThanOrEqual(tallest + 1);
+};
+
+export const AFigureStaysOnOneLine: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders the same figure, "€ 1,402,331 per day", in a 320px tile and in a 220px one. The figure is one line in both, its prefix and its suffix with it: in the narrow tile the number is cut with an ellipsis and the unit stays whole, rather than the figure breaking across two lines.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical gapSize='big'>
+      {[320, 220].map((width) => (
+        <div key={width} className={`figure-box-${width}`} style={{ width }}>
+          <ReqoreStatistic
+            value='1,402,331'
+            prefix='€'
+            suffix='per day'
+            label='Revenue'
+            align='left'
+            fluid
+            rounded
+          />
+        </div>
+      ))}
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    const [wide, narrow] = await waitFor(() =>
+      [320, 220].map((width) => {
+        const tile = canvasElement.querySelector<HTMLElement>(`.figure-box-${width} .reqore-statistic`);
+        expect(tile).toBeTruthy();
+        return tile!;
+      })
+    );
+    const valueOf = (tile: HTMLElement) => tile.querySelector<HTMLElement>('.reqore-statistic-value')!;
+    const suffixOf = (tile: HTMLElement) => tile.querySelector<HTMLElement>('.reqore-statistic-suffix')!;
+    await waitFor(() => {
+      expectFigureOnOneLine(wide);
+      expectFigureOnOneLine(narrow);
+      // the wide tile holds the whole number, the narrow one cuts it
+      expect(valueOf(wide).scrollWidth).toBeLessThanOrEqual(valueOf(wide).clientWidth);
+      expect(valueOf(narrow).scrollWidth).toBeGreaterThan(valueOf(narrow).clientWidth);
+    });
+    // the unit is whole, inside its tile
+    const suffix = suffixOf(narrow);
+    expect(suffix.scrollWidth).toBeLessThanOrEqual(suffix.clientWidth);
+    expect(suffix.getBoundingClientRect().right).toBeLessThanOrEqual(
+      narrow.getBoundingClientRect().right + 0.5
+    );
+  },
+};
+
+export const PrefixAndSuffixEffects: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders three figures whose units are styled apart from the number: "98.2 %" with its unit drawn smaller (`suffixEffect`), "$ 48,200" with its currency at full strength in the info colour (`prefixEffect`), and "340 ms" with both defaults, its unit quieter than the number.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup gapSize='big'>
+      <ReqoreStatistic
+        className='unit-smaller'
+        value={98.2}
+        suffix='%'
+        label='Success rate'
+        suffixEffect={{ textSize: '14px' }}
+      />
+      <ReqoreStatistic
+        className='currency-coloured'
+        value='48,200'
+        prefix='$'
+        label='Revenue'
+        prefixEffect={{ opacity: 1, color: 'info' }}
+      />
+      <ReqoreStatistic value={340} suffix='ms' label='Median response' />
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    const style = (selector: string) =>
+      getComputedStyle(canvasElement.querySelector<HTMLElement>(selector)!);
+    await waitFor(() => {
+      expect(style('.unit-smaller .reqore-statistic-suffix').fontSize).toBe('14px');
+      expect(parseFloat(style('.unit-smaller .reqore-statistic-value').fontSize)).toBeGreaterThan(14);
+      expect(style('.currency-coloured .reqore-statistic-prefix').opacity).toBe('1');
+      // the default: a unit quieter than its number
+      expect(style('.unit-smaller .reqore-statistic-suffix').opacity).toBe('0.6');
+    });
+  },
+};
+
+const FILTERS = ['Running', 'Failing', 'Waiting'];
+
+export const PressedFromTheKeyboard: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders three figures that filter a list, each a button: in the tab order and pressed by Enter or Space. Tab reaches Running and Enter shows it; Tab again reaches Failing and Space shows it. The story ends with Failing focused, drawn with the focus ring, and shown.',
+      },
+    },
+  },
+  render: () => {
+    const [shown, setShown] = useState<string>('everything');
+
+    return (
+      <ReqoreControlGroup vertical gapSize='big'>
+        <ReqoreControlGroup gapSize='big'>
+          {FILTERS.map((filter, index) => (
+            <ReqoreStatistic
+              key={filter}
+              className={`filter-${filter}`}
+              value={[12, 2, 5][index]}
+              label={filter}
+              rounded
+              intent={shown === filter ? 'info' : undefined}
+              aria-pressed={shown === filter}
+              onClick={() => setShown(filter)}
+            />
+          ))}
+        </ReqoreControlGroup>
+        <span className='shown-filter'>Showing: {shown}</span>
+      </ReqoreControlGroup>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const tile = (filter: string) =>
+      canvasElement.querySelector<HTMLElement>(`.filter-${filter}`)!;
+    const shown = () => canvasElement.querySelector('.shown-filter')!.textContent;
+    await waitFor(() => expect(tile('Running')).toBeTruthy());
+    await expect(tile('Running')).toHaveAttribute('role', 'button');
+
+    await userEvent.tab();
+    await expect(tile('Running')).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(shown()).toBe('Showing: Running'));
+
+    await userEvent.tab();
+    await expect(tile('Failing')).toHaveFocus();
+    await userEvent.keyboard(' ');
+    await waitFor(() => expect(shown()).toBe('Showing: Failing'));
+    await expect(tile('Failing')).toHaveAttribute('aria-pressed', 'true');
+    // where focus is, in the focus ring
+    await waitFor(() => expect(getComputedStyle(tile('Failing')).outlineStyle).toBe('solid'));
   },
 };
