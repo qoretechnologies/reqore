@@ -292,6 +292,19 @@ export interface IReqorePanelProps
    */
   descriptionPosition?: 'inline' | 'below';
   /**
+   * Where the title bar goes. `'inside'` (the default) is the panel's own top bar, on its surface.
+   * `'above'` puts it on the page above the panel's card: the title, badge, description, actions and
+   * collapse button with no fill and no inset at their sides, so the words start on the card's edge,
+   * and the panel's surface (its background, border, radius, raised shadow, accent and intent's
+   * border) goes round its content and bottom actions only. A section heading over its card is one
+   * panel, not a stripped heading panel and a second one. Collapsed, the card goes and the heading
+   * stays. The gap between them is `PANEL_TITLE_GAP_VAR` on an ancestor, or the size's padding.
+   * Without a title bar the panel draws as it would inside.
+   *
+   * @default 'inside'
+   */
+  titlePosition?: 'inside' | 'above';
+  /**
    * How many lines the description may wrap to before it is ellipsized. Unset means unlimited,
    * which is today's behaviour.
    *
@@ -465,7 +478,16 @@ export interface IStyledPanel extends Omit<IReqorePanelProps, 'accentSize'> {
    *  least this, so what they hold starts clear of the curve and on one left edge
    *  (`clearCorner`). */
   $cornerInset?: number;
+  /** The title sits above the card (`titlePosition='above'`): the panel draws no surface of its
+   *  own, its card does, and its title bar is words on the page. */
+  $titleAbove?: boolean;
 }
+
+/**
+ * The CSS variable a panel whose title sits above its card (`titlePosition='above'`) reads the gap
+ * between them from. Set it once on an element around such panels; unset, it is the size's padding.
+ */
+export const PANEL_TITLE_GAP_VAR = '--reqore-panel-title-gap';
 
 /** Nearest scrollable ancestor of `node` (the element a `position: sticky`
  *  header actually pins to), or `null` for the viewport. Used to scope the
@@ -1245,6 +1267,7 @@ export const REQORE_PANEL_STYLE_PROPS = listReqoreStyleProps<
   descriptionMaxHeight: true,
   descriptionMaxLines: true,
   descriptionPosition: true,
+  titlePosition: true,
   disabled: true,
   enclosingRadius: true,
   errorBoundaryOptions: true,
@@ -1307,26 +1330,8 @@ export const REQORE_PANEL_STYLE_PROPS = listReqoreStyleProps<
   wrapperPadding: true,
 });
 
-export const StyledPanel: TPanelStyle = styled(StyledEffect).withConfig({
-  // Its own props, `interactive` (set by the panel for its hover styles) and the layout flags a
-  // containing ControlGroup hands it — except `size`, which a panel never forwards but a
-  // `Resizable` reads as its own.
-  shouldForwardProp: omitStyleProps(
-    ...REQORE_PANEL_STYLE_PROPS,
-    ...REQORE_CONTROL_GROUP_CHILD_PROPS.filter((prop) => prop !== 'size'),
-    'interactive'
-  ),
-})<IStyledPanel>`
-  background-color: ${({ theme, opacity = 1 }: IStyledPanel) =>
-    rgba(getPanelBackgroundColor(theme), opacity)};
-  border-radius: ${({ rounded, radiusSize, theme }) =>
-    rounded ? resolvePanelRadius(theme, radiusSize) : 0}px;
-  border: ${({ theme, flat, intent, accentPosition }) =>
-    hasPanelBorder({ flat, intent, accentPosition })
-      ? `1px solid ${getPanelBorderColor(theme, { intent, accentPosition })}`
-      : undefined};
-  color: ${({ theme }) => getReadableColor(theme, undefined, undefined, true)};
-  ${({
+/** The accent strip along a panel's left or top edge, on whatever draws the panel's surface. */
+const panelAccentStrip = ({
     accentPosition,
     $accentSize = ACCENT_SIZE_TO_PX.normal,
     theme,
@@ -1335,7 +1340,7 @@ export const StyledPanel: TPanelStyle = styled(StyledEffect).withConfig({
     rounded,
     radiusSize,
     stickyHeader,
-  }) => {
+  }: IStyledPanel) => {
     if (!accentPosition) {
       return undefined;
     }
@@ -1402,8 +1407,31 @@ export const StyledPanel: TPanelStyle = styled(StyledEffect).withConfig({
         };
       }
     `;
-  }}
-  overflow: ${({ stickyHeader }) => (stickyHeader ? 'visible' : 'hidden')};
+  };
+
+export const StyledPanel: TPanelStyle = styled(StyledEffect).withConfig({
+  // Its own props, `interactive` (set by the panel for its hover styles) and the layout flags a
+  // containing ControlGroup hands it — except `size`, which a panel never forwards but a
+  // `Resizable` reads as its own.
+  shouldForwardProp: omitStyleProps(
+    ...REQORE_PANEL_STYLE_PROPS,
+    ...REQORE_CONTROL_GROUP_CHILD_PROPS.filter((prop) => prop !== 'size'),
+    'interactive'
+  ),
+})<IStyledPanel>`
+  /* A title above the card leaves the surface to the card (StyledPanelCard). */
+  background-color: ${({ theme, opacity = 1, $titleAbove }: IStyledPanel) =>
+    $titleAbove ? 'transparent' : rgba(getPanelBackgroundColor(theme), opacity)};
+  border-radius: ${({ rounded, radiusSize, theme, $titleAbove }) =>
+    rounded && !$titleAbove ? resolvePanelRadius(theme, radiusSize) : 0}px;
+  border: ${({ theme, flat, intent, accentPosition, $titleAbove }) =>
+    !$titleAbove && hasPanelBorder({ flat, intent, accentPosition })
+      ? `1px solid ${getPanelBorderColor(theme, { intent, accentPosition })}`
+      : undefined};
+  color: ${({ theme }) => getReadableColor(theme, undefined, undefined, true)};
+  ${(props: IStyledPanel) => (props.$titleAbove ? undefined : panelAccentStrip(props))}
+  overflow: ${({ stickyHeader, $titleAbove }) =>
+    stickyHeader || $titleAbove ? 'visible' : 'hidden'};
   display: flex;
   flex-flow: column;
   position: relative;
@@ -1429,7 +1457,7 @@ export const StyledPanel: TPanelStyle = styled(StyledEffect).withConfig({
     border-top-right-radius: 0;
   }
 
-  ${({ interactive, theme, opacity = 1, flat, intent, accentPosition }) =>
+  ${({ interactive, theme, opacity = 1, flat, intent, accentPosition, $titleAbove }) =>
     interactive
       ? css`
           cursor: pointer;
@@ -1441,7 +1469,7 @@ export const StyledPanel: TPanelStyle = styled(StyledEffect).withConfig({
               }
 
               background-color: ${
-                opacity === 0 && flat
+                (opacity === 0 && flat) || $titleAbove
                   ? undefined
                   : rgba(
                       darken(
@@ -1453,13 +1481,14 @@ export const StyledPanel: TPanelStyle = styled(StyledEffect).withConfig({
               };
 
               border-color: ${
-                hasPanelBorder({ flat, intent, accentPosition })
+                !$titleAbove && hasPanelBorder({ flat, intent, accentPosition })
                   ? getPanelHoverBorderColor(theme, { intent, accentPosition })
                   : undefined
               };
 
               ${
                 opacity !== 0 &&
+                !$titleAbove &&
                 css`
                   ${StyledCollectionItemContent}:after {
                     background: linear-gradient(
@@ -1482,8 +1511,8 @@ export const StyledPanel: TPanelStyle = styled(StyledEffect).withConfig({
         `
       : undefined}
 
-  ${({ raised, flat, intent, accentPosition }) =>
-    raised && !hasPanelBorder({ flat, intent, accentPosition }) && RaisedElement}
+  ${({ raised, flat, intent, accentPosition, $titleAbove }) =>
+    raised && !$titleAbove && !hasPanelBorder({ flat, intent, accentPosition }) && RaisedElement}
 
   ${({ fill, isCollapsed }) =>
     !isCollapsed && fill
@@ -1769,6 +1798,14 @@ export const StyledPanelTopBar = styled(StyledPanelTitle)`
       backdrop-filter: blur(30px);
       -webkit-backdrop-filter: blur(30px);
     `}
+
+  /* A title above the card is words on the page: nothing above or below it (the card keeps its gap). */
+  ${({ $titleAbove }: IStyledPanel) =>
+    $titleAbove &&
+    css`
+      padding-top: 0;
+      padding-bottom: 0;
+    `}
 `;
 
 export const StyledPanelBottomActions = styled(StyledPanelTitle)`
@@ -1817,6 +1854,36 @@ export const StyledPanelFloatingClose = styled.div<{ size?: TSizes }>`
   & + * {
     max-width: calc(100% - var(--reqore-panel-close-room, 0px));
   }
+`;
+
+/**
+ * The card of a panel whose title sits above it (`titlePosition='above'`): the panel's surface (its
+ * background, border, radius, raised shadow and accent strip) round its content and bottom actions,
+ * under the title. Collapsed, it goes and the title stays.
+ */
+export const StyledPanelCard = styled.div<IStyledPanel & { $hidden: boolean; $gap: number }>`
+  display: ${({ $hidden }) => ($hidden ? 'none' : 'flex')};
+  flex-flow: column;
+  position: relative;
+  min-width: 0;
+  margin-top: var(${PANEL_TITLE_GAP_VAR}, ${({ $gap }) => $gap}px);
+  background-color: ${({ theme, opacity = 1 }) => rgba(getPanelBackgroundColor(theme), opacity)};
+  border-radius: ${({ rounded, radiusSize, theme }) =>
+    rounded ? resolvePanelRadius(theme, radiusSize) : 0}px;
+  border: ${({ theme, flat, intent, accentPosition }) =>
+    hasPanelBorder({ flat, intent, accentPosition })
+      ? `1px solid ${getPanelBorderColor(theme, { intent, accentPosition })}`
+      : undefined};
+  overflow: hidden;
+  ${(props) => panelAccentStrip({ ...props, stickyHeader: false })}
+  ${({ raised, flat, intent, accentPosition }) =>
+    raised && !hasPanelBorder({ flat, intent, accentPosition }) && RaisedElement}
+  ${({ fill }) =>
+    fill &&
+    css`
+      flex: 1;
+      min-height: 0;
+    `}
 `;
 
 export const StyledPanelContent = styled.div<IStyledPanel>`
@@ -2023,6 +2090,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
       fitLabel = true,
       labelMaxLines = 2,
       descriptionPosition = 'inline',
+      titlePosition = 'inside',
       descriptionMaxLines: descriptionMaxLinesProp,
       descriptionMaxHeight,
       enclosingRadius,
@@ -2471,6 +2539,9 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
           !!icon),
       [closeOnly, label, breadcrumbs, collapsible, onClose, nonFloatingActions, badge, icon]
     );
+
+    // A title above the card needs a title bar to put there; without one the panel draws as usual
+    const titleAbove = titlePosition === 'above' && hasTitleBar;
 
     // Return true if the card has a title bar, otherwise return false.
     const hasTitleHeader: boolean = useMemo(
@@ -3748,6 +3819,174 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
       return <ReqorePanelSkeleton size={panelSize} isCollapsed={_isCollapsed} />;
     }
 
+    // What goes under the title bar: in the panel, or in its card when the title sits above it
+    const panelBody = (
+      <>
+        {!_isCollapsed || (_isCollapsed && !unMountContentOnCollapse) ? (
+          <StyledPanelContent
+            as={'div'}
+            className='reqore-panel-content'
+            hasLabel={!!hasTitleBar}
+            hasBottomActions={hasBottomActions}
+            isCollapsed={_isCollapsed}
+            style={
+              closeOnly
+                ? ({
+                    ...contentStyle,
+                    '--reqore-panel-close-room': `${closeRoom}px`,
+                  } as React.CSSProperties)
+                : contentStyle
+            }
+            padded={padded}
+            minimal={minimal || opacity === 0}
+            size={contentSize || panelSize}
+            ref={getContentRef}
+            noHorizontalPadding={noHorizontalPadding}
+            $cornerInset={cornerInset}
+            stickyHeader={rest.stickyHeader}
+          >
+            {closeOnly ? (
+              <StyledPanelFloatingClose
+                ref={floatingCloseRef}
+                size={contentSize || panelSize}
+                className='reqore-panel-close'
+              >
+                <ReqoreButton
+                  fixed
+                  customTheme={theme}
+                  size={panelSize}
+                  icon='CloseLine'
+                  onClick={handleFloatingClose}
+                  tooltip={closeTooltip}
+                  aria-label={closeTooltip}
+                  {...closeButtonProps}
+                />
+              </StyledPanelFloatingClose>
+            ) : null}
+            {children}
+          </StyledPanelContent>
+        ) : null}
+        {hasBottomActions && !_isCollapsed ? (
+          <StyledPanelBottomActions
+            flat={flat}
+            className='reqore-panel-bottom-actions'
+            theme={theme}
+            padded={padded}
+            intent={intent}
+            minimal={minimal || opacity === 0}
+            opacity={minimal ? 0 : (opacity ?? 1)}
+            size={contentSize || panelSize}
+            noHorizontalPadding={noHorizontalPadding}
+            $cornerInset={cornerInset}
+            $wrapKept={wrapKeptBottomActions && !keepBottomLine}
+            ref={bottomBarRef}
+            data-stacked={stackBottomActions || undefined}
+          >
+            {stackBottomActions ? (
+              <ReqoreControlGroup
+                {...PANEL_ACTIONS_MARK}
+                className='reqore-panel-bottom-actions-stacked'
+                vertical
+                fluid
+                size={panelSize}
+              >
+                {stackedBottomActions.map((action, index) =>
+                  // its words whatever `responsive` says, in the middle of a button as wide as the bar
+                  renderActions(
+                    {
+                      textAlign: 'center',
+                      iconsAlign: 'center',
+                      ...action,
+                      responsive: false,
+                      fluid: true,
+                      fixed: false,
+                    },
+                    index,
+                    false,
+                    'center',
+                    true
+                  )
+                )}
+              </ReqoreControlGroup>
+            ) : null}
+            {/* In the page's order, whichever may fold (`splitAtFirstFolding`). */}
+            {!stackBottomActions && hasNonResponsiveActions(leadingLeftBottomActions) ? (
+              <ReqoreControlGroup
+                {...PANEL_ACTIONS_MARK}
+                size={panelSize}
+                wrap={!keepBottomLine}
+                style={keptBottomGroupStyle.left}
+              >
+                {leadingLeftBottomActions.map(renderNonResponsiveActions('flex-start'))}
+              </ReqoreControlGroup>
+            ) : null}
+            {!stackBottomActions && hasResponsiveActions(leftBottomActions) && (
+              <ReqoreControlGroup
+                {...PANEL_ACTIONS_MARK}
+                fluid={responsiveActions}
+                responsive={responsiveActions}
+                customTheme={theme}
+                size={panelSize}
+                style={{ marginRight: 'auto' }}
+              >
+                {leftBottomActions.map(renderResponsiveActions('flex-start'))}
+              </ReqoreControlGroup>
+            )}
+            {!stackBottomActions && hasNonResponsiveActions(trailingLeftBottomActions) ? (
+              <ReqoreControlGroup
+                {...PANEL_ACTIONS_MARK}
+                size={panelSize}
+                wrap={!keepBottomLine}
+                style={keptBottomGroupStyle.left}
+              >
+                {trailingLeftBottomActions.map(renderNonResponsiveActions('flex-start'))}
+              </ReqoreControlGroup>
+            ) : null}
+            {!stackBottomActions && hasNonResponsiveActions(leadingRightBottomActions) ? (
+              <ReqoreControlGroup
+                {...PANEL_ACTIONS_MARK}
+                horizontalAlign='flex-end'
+                size={panelSize}
+                wrap={!keepBottomLine}
+                style={keptBottomGroupStyle.right}
+              >
+                {leadingRightBottomActions.map(renderNonResponsiveActions())}
+              </ReqoreControlGroup>
+            ) : null}
+            {!stackBottomActions && hasResponsiveActions(rightBottomActions) && (
+              <ReqoreControlGroup
+                {...PANEL_ACTIONS_MARK}
+                fluid={responsiveActions}
+                horizontalAlign='flex-end'
+                responsive={responsiveActions}
+                customTheme={theme}
+                style={
+                  hasNonResponsiveActions(leadingRightBottomActions)
+                    ? undefined
+                    : RIGHT_BOTTOM_GROUP_STYLE
+                }
+                size={panelSize}
+              >
+                {rightBottomActions.map(renderResponsiveActions())}
+              </ReqoreControlGroup>
+            )}
+            {!stackBottomActions && hasNonResponsiveActions(trailingRightBottomActions) ? (
+              <ReqoreControlGroup
+                {...PANEL_ACTIONS_MARK}
+                horizontalAlign='flex-end'
+                size={panelSize}
+                wrap={!keepBottomLine}
+                style={keptBottomGroupStyle.right}
+              >
+                {trailingRightBottomActions.map(renderNonResponsiveActions())}
+              </ReqoreControlGroup>
+            ) : null}
+          </StyledPanelBottomActions>
+        ) : null}
+        {!_isCollapsed && mediaPosition === 'bottom' ? mediaNode : null}
+      </>
+    );
+
     return (
       <ReqoreErrorBoundary {...errorBoundaryOptions}>
         <ReqoreTooltipComponent
@@ -3770,6 +4009,8 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
           opacity={opacity}
           fluid={fluid}
           disabled={disabled}
+          $titleAbove={titleAbove}
+          data-title-position={titleAbove ? 'above' : undefined}
           Component={StyledPanel}
           ref={(node: any) => {
             handleRef(node);
@@ -3779,7 +4020,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
           onMouseEnter={handleMouseEnter}
           onMouseLeave={handleMouseLeave}
         >
-          {!_isCollapsed && mediaPosition === 'top' ? mediaNode : null}
+          {!_isCollapsed && mediaPosition === 'top' && !titleAbove ? mediaNode : null}
           {/* Stuck-detection sentinel — 0-height marker at the very top of the
               panel, above the sticky header. See the observer effect above. It goes under
               top media, so it sits where the header starts. */}
@@ -3806,16 +4047,17 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
             )}
           {hasTitleBar && (
             <StyledPanelTopBar
-              flat={flat}
+              flat={flat || titleAbove}
               isCollapsed={_isCollapsed}
               collapsible={collapsible}
               className='reqore-panel-title'
               onClick={handleTitleBarClick}
               theme={theme}
-              minimal={minimal || opacity === 0}
+              minimal={minimal || opacity === 0 || titleAbove}
               size={contentSize || panelSize}
-              opacity={minimal ? 0 : (opacity ?? 1)}
-              noHorizontalPadding={noHorizontalPadding}
+              opacity={minimal || titleAbove ? 0 : (opacity ?? 1)}
+              noHorizontalPadding={noHorizontalPadding || titleAbove}
+              $titleAbove={titleAbove}
               responsive={responsiveTitle}
               $descriptionBelow={descriptionBelow}
               $wrapActions={wrapActions}
@@ -3838,7 +4080,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
               stickyHeaderOffset={rest.stickyHeaderOffset}
               stickyHeaderInset={stickyInset}
               isStuck={isHeaderStuck}
-              $mediaAbove={hasMedia && mediaPosition === 'top' && !_isCollapsed}
+              $mediaAbove={hasMedia && mediaPosition === 'top' && !_isCollapsed && !titleAbove}
               $cornerInset={cornerInset}
             >
               {hasTitleHeader && (
@@ -4231,168 +4473,28 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
               ) : null}
             </StyledPanelTopBar>
           )}
-          {!_isCollapsed || (_isCollapsed && !unMountContentOnCollapse) ? (
-            <StyledPanelContent
-              as={'div'}
-              className='reqore-panel-content'
-              hasLabel={!!hasTitleBar}
-              hasBottomActions={hasBottomActions}
-              isCollapsed={_isCollapsed}
-              style={
-                closeOnly
-                  ? ({
-                      ...contentStyle,
-                      '--reqore-panel-close-room': `${closeRoom}px`,
-                    } as React.CSSProperties)
-                  : contentStyle
-              }
-              padded={padded}
-              minimal={minimal || opacity === 0}
-              size={contentSize || panelSize}
-              ref={getContentRef}
-              noHorizontalPadding={noHorizontalPadding}
-              $cornerInset={cornerInset}
-              stickyHeader={rest.stickyHeader}
-            >
-              {closeOnly ? (
-                <StyledPanelFloatingClose
-                  ref={floatingCloseRef}
-                  size={contentSize || panelSize}
-                  className='reqore-panel-close'
-                >
-                  <ReqoreButton
-                    fixed
-                    customTheme={theme}
-                    size={panelSize}
-                    icon='CloseLine'
-                    onClick={handleFloatingClose}
-                    tooltip={closeTooltip}
-                    aria-label={closeTooltip}
-                    {...closeButtonProps}
-                  />
-                </StyledPanelFloatingClose>
-              ) : null}
-              {children}
-            </StyledPanelContent>
-          ) : null}
-          {hasBottomActions && !_isCollapsed ? (
-            <StyledPanelBottomActions
-              flat={flat}
-              className='reqore-panel-bottom-actions'
+          {titleAbove ? (
+            <StyledPanelCard
+              className='reqore-panel-card'
               theme={theme}
-              padded={padded}
+              $hidden={_isCollapsed}
+              $gap={PADDING_FROM_SIZE[panelSize]}
+              rounded={rounded}
+              radiusSize={rest.radiusSize}
+              flat={flat}
               intent={intent}
-              minimal={minimal || opacity === 0}
-              opacity={minimal ? 0 : (opacity ?? 1)}
-              size={contentSize || panelSize}
-              noHorizontalPadding={noHorizontalPadding}
-              $cornerInset={cornerInset}
-              $wrapKept={wrapKeptBottomActions && !keepBottomLine}
-              ref={bottomBarRef}
-              data-stacked={stackBottomActions || undefined}
+              accentPosition={accentPosition}
+              $accentSize={accentSizePx}
+              opacity={opacity}
+              raised={rest.raised}
+              fill={rest.fill}
             >
-              {stackBottomActions ? (
-                <ReqoreControlGroup
-                  {...PANEL_ACTIONS_MARK}
-                  className='reqore-panel-bottom-actions-stacked'
-                  vertical
-                  fluid
-                  size={panelSize}
-                >
-                  {stackedBottomActions.map((action, index) =>
-                    // its words whatever `responsive` says, in the middle of a button as wide as the bar
-                    renderActions(
-                      {
-                        textAlign: 'center',
-                        iconsAlign: 'center',
-                        ...action,
-                        responsive: false,
-                        fluid: true,
-                        fixed: false,
-                      },
-                      index,
-                      false,
-                      'center',
-                      true
-                    )
-                  )}
-                </ReqoreControlGroup>
-              ) : null}
-              {/* In the page's order, whichever may fold (`splitAtFirstFolding`). */}
-              {!stackBottomActions && hasNonResponsiveActions(leadingLeftBottomActions) ? (
-                <ReqoreControlGroup
-                  {...PANEL_ACTIONS_MARK}
-                  size={panelSize}
-                  wrap={!keepBottomLine}
-                  style={keptBottomGroupStyle.left}
-                >
-                  {leadingLeftBottomActions.map(renderNonResponsiveActions('flex-start'))}
-                </ReqoreControlGroup>
-              ) : null}
-              {!stackBottomActions && hasResponsiveActions(leftBottomActions) && (
-                <ReqoreControlGroup
-                  {...PANEL_ACTIONS_MARK}
-                  fluid={responsiveActions}
-                  responsive={responsiveActions}
-                  customTheme={theme}
-                  size={panelSize}
-                  style={{ marginRight: 'auto' }}
-                >
-                  {leftBottomActions.map(renderResponsiveActions('flex-start'))}
-                </ReqoreControlGroup>
-              )}
-              {!stackBottomActions && hasNonResponsiveActions(trailingLeftBottomActions) ? (
-                <ReqoreControlGroup
-                  {...PANEL_ACTIONS_MARK}
-                  size={panelSize}
-                  wrap={!keepBottomLine}
-                  style={keptBottomGroupStyle.left}
-                >
-                  {trailingLeftBottomActions.map(renderNonResponsiveActions('flex-start'))}
-                </ReqoreControlGroup>
-              ) : null}
-              {!stackBottomActions && hasNonResponsiveActions(leadingRightBottomActions) ? (
-                <ReqoreControlGroup
-                  {...PANEL_ACTIONS_MARK}
-                  horizontalAlign='flex-end'
-                  size={panelSize}
-                  wrap={!keepBottomLine}
-                  style={keptBottomGroupStyle.right}
-                >
-                  {leadingRightBottomActions.map(renderNonResponsiveActions())}
-                </ReqoreControlGroup>
-              ) : null}
-              {!stackBottomActions && hasResponsiveActions(rightBottomActions) && (
-                <ReqoreControlGroup
-                  {...PANEL_ACTIONS_MARK}
-                  fluid={responsiveActions}
-                  horizontalAlign='flex-end'
-                  responsive={responsiveActions}
-                  customTheme={theme}
-                  style={
-                    hasNonResponsiveActions(leadingRightBottomActions)
-                      ? undefined
-                      : RIGHT_BOTTOM_GROUP_STYLE
-                  }
-                  size={panelSize}
-                >
-                  {rightBottomActions.map(renderResponsiveActions())}
-                </ReqoreControlGroup>
-              )}
-              {!stackBottomActions && hasNonResponsiveActions(trailingRightBottomActions) ? (
-                <ReqoreControlGroup
-                  {...PANEL_ACTIONS_MARK}
-                  horizontalAlign='flex-end'
-                  size={panelSize}
-                  wrap={!keepBottomLine}
-                  style={keptBottomGroupStyle.right}
-                >
-                  {trailingRightBottomActions.map(renderNonResponsiveActions())}
-                </ReqoreControlGroup>
-              ) : null}
-            </StyledPanelBottomActions>
-          ) : null}
-          {!_isCollapsed && mediaPosition === 'bottom' ? mediaNode : null}
+              {!_isCollapsed && mediaPosition === 'top' ? mediaNode : null}
+              {panelBody}
+            </StyledPanelCard>
+          ) : (
+            panelBody
+          )}
         </ReqoreTooltipComponent>
       </ReqoreErrorBoundary>
     );

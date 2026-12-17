@@ -184,7 +184,7 @@ export type {
   IReqoreNotificationProps,
 } from './components/Notifications/notification';
 export { ReqorePagination } from './components/Paging';
-export { ReqorePanel, ReqorePanelSkeleton } from './components/Panel';
+export { PANEL_TITLE_GAP_VAR, ReqorePanel, ReqorePanelSkeleton } from './components/Panel';
 export { ReqoreP, ReqoreP as ReqoreParagraph } from './components/Paragraph';
 export { ReqorePopover } from './components/Popover';
 export { default as ReqoreProgress } from './components/Progress';

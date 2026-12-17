@@ -1,13 +1,18 @@
 import { StoryFn, StoryObj } from '@storybook/react';
 import { noop } from 'lodash';
-import { Profiler, useEffect, useState } from 'react';
+import { CSSProperties, Profiler, useEffect, useState } from 'react';
 import { expect, fireEvent, fn, userEvent, waitFor } from 'storybook/test';
 import ReqoreButton, { TReqoreBadge } from '../../components/Button';
 import ReqoreControlGroup from '../../components/ControlGroup';
 import { ReqoreH4 } from '../../components/Header';
 import ReqoreInput, { IReqoreInputProps } from '../../components/Input';
 import ReqoreSegmentedControl from '../../components/SegmentedControl';
-import { IReqorePanelAction, IReqorePanelProps, ReqorePanel } from '../../components/Panel';
+import {
+  IReqorePanelAction,
+  IReqorePanelProps,
+  PANEL_TITLE_GAP_VAR,
+  ReqorePanel,
+} from '../../components/Panel';
 import { ReqoreP } from '../../components/Paragraph';
 import { ReqoreHorizontalSpacer, ReqoreVerticalSpacer } from '../../components/Spacer';
 import ReqoreTag from '../../components/Tag';
@@ -4919,5 +4924,172 @@ export const CloseButtonOnlyOnAPhone: Story = {
         story: `Renders the panel with no title at phone width: the close button still shares the first row with the segmented control, which folds the segments that do not fit beside it into a menu, and nothing runs past the panel's edge.`,
       },
     },
+  },
+};
+
+/** Rows for a section's card: what a section heading names. */
+const TITLE_ABOVE_ROWS = (
+  <ReqoreControlGroup vertical fluid>
+    <ReqoreP>order-sync finished in 2 minutes.</ReqoreP>
+    <ReqoreP>invoice-export finished in 4 minutes.</ReqoreP>
+    <ReqoreP>nightly-backup is running.</ReqoreP>
+  </ReqoreControlGroup>
+);
+
+/** Where a section's title and its card sit, rounded: for comparing edges. */
+const titleAndCard = (section: Element) => {
+  const panel = requiredElement('.reqore-panel', 'the panel', section);
+  const title = requiredElement(':scope > .reqore-panel-title', 'the title above the card', panel);
+  const card = requiredElement(':scope > .reqore-panel-card', 'the card', panel);
+  const words = requiredElement('.reqore-panel-title-header', "the title's words", title);
+  const box = (element: Element) => {
+    const { left, right, top, bottom } = element.getBoundingClientRect();
+    return {
+      left: Math.round(left),
+      right: Math.round(right),
+      top: Math.round(top),
+      bottom: Math.round(bottom),
+    };
+  };
+  return { panel, title, card, titleBox: box(title), cardBox: box(card), wordsBox: box(words) };
+};
+
+/** A title on the page above its card: its words on the card's edge, the gap under it, no fill of its own. */
+const expectTitleAboveItsCard = async (section: Element, gap: number) => {
+  const { panel, title, card, titleBox, cardBox, wordsBox } = titleAndCard(section);
+  await expect(panel).toHaveAttribute('data-title-position', 'above');
+  await expect(wordsBox.left).toBe(cardBox.left);
+  await expect(titleBox.right).toBe(cardBox.right);
+  await expect(cardBox.top - titleBox.bottom).toBe(gap);
+  // the surface is the card's: the panel and its title draw none
+  // nothing drawn: no fill at all, or a fill with no alpha
+  const clear = (element: Element) =>
+    /^(transparent|rgba\(.+,\s*0\))$/.test(window.getComputedStyle(element).backgroundColor);
+  await expect(clear(panel)).toBe(true);
+  await expect(clear(title)).toBe(true);
+  await expect(clear(card)).toBe(false);
+};
+
+export const TitleAboveItsCard: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders three sections whose title sits above their card (`titlePosition='above'`): a title with a count and an action over a card of rows, one with a border, a description and bottom actions, and one in a box that sets the gap under every title to 12px (`PANEL_TITLE_GAP_VAR`). Each title is words on the page, starting on its card's edge, and the card under it carries the panel's surface.",
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical gapSize='huge'>
+      <div className='runs-section' style={{ width: 560 }}>
+        <ReqorePanel
+          titlePosition='above'
+          label='Recent runs'
+          badge={3}
+          actions={[{ label: 'All runs', rightIcon: 'ArrowRightLine', minimal: true, flat: true }]}
+        >
+          {TITLE_ABOVE_ROWS}
+        </ReqorePanel>
+      </div>
+      <div className='settings-section' style={{ width: 560 }}>
+        <ReqorePanel
+          titlePosition='above'
+          label='Schedule'
+          description='When the export runs, and what it does when a run fails.'
+          descriptionPosition='below'
+          flat={false}
+          bottomActions={[{ label: 'Save', intent: 'info', position: 'right' }]}
+        >
+          <ReqoreP>Every night at 02:00, three tries a minute apart.</ReqoreP>
+        </ReqorePanel>
+      </div>
+      <div
+        className='shared-gap'
+        style={{ width: 560, [PANEL_TITLE_GAP_VAR]: '12px' } as CSSProperties}
+      >
+        <ReqorePanel titlePosition='above' label='Owner'>
+          <ReqoreP>Operations</ReqoreP>
+        </ReqorePanel>
+      </div>
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    await expectTitleAboveItsCard(canvasElement.querySelector('.runs-section')!, 8);
+    await expectTitleAboveItsCard(canvasElement.querySelector('.settings-section')!, 8);
+    await expectTitleAboveItsCard(canvasElement.querySelector('.shared-gap')!, 12);
+    // the bordered card has its border, its content and its bottom actions; the title has neither
+    const { card } = titleAndCard(canvasElement.querySelector('.settings-section')!);
+    await expect(window.getComputedStyle(card).borderTopWidth).toBe('1px');
+    await expect(card.querySelector('.reqore-panel-bottom-actions')).not.toBeNull();
+  },
+};
+
+export const TitleAboveFolds: Story = {
+  parameters: {
+    // Interaction-only: the play is the guard; `Title Above Its Card` pictures the open section.
+    qlip: { skip: true },
+    docs: {
+      description: {
+        story:
+          'Renders a collapsible section whose title sits above its card. Folding it takes the card away and leaves the title where it was; opening it brings the card back under it.',
+      },
+    },
+  },
+  render: () => (
+    <div className='folding-section' style={{ width: 560 }}>
+      <ReqorePanel
+        titlePosition='above'
+        label='Recent runs'
+        collapsible
+        collapseButtonProps={{ className: 'fold' }}
+      >
+        {TITLE_ABOVE_ROWS}
+      </ReqorePanel>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const section = canvasElement.querySelector('.folding-section')!;
+    const before = titleAndCard(section);
+    await userEvent.click(section.querySelector('.fold')!);
+    await waitFor(() => expect(window.getComputedStyle(before.card).display).toBe('none'));
+    const folded = before.title.getBoundingClientRect();
+    await expect(Math.round(folded.top)).toBe(before.titleBox.top);
+    await expect(Math.round(folded.left)).toBe(before.titleBox.left);
+    await userEvent.click(section.querySelector('.fold')!);
+    await waitFor(() => expect(window.getComputedStyle(before.card).display).toBe('flex'));
+    await expectTitleAboveItsCard(section, 8);
+  },
+};
+
+export const TitleAboveOnAPhone: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          "Renders a section whose title, count and action sit above its card across a phone's width (390px). The title starts on the card's edge, the card takes the whole width, and nothing runs past the screen.",
+      },
+    },
+  },
+  render: () => (
+    <div className='phone-section'>
+      <ReqorePanel
+        titlePosition='above'
+        label='Recent runs'
+        badge={3}
+        actions={[{ label: 'All runs', rightIcon: 'ArrowRightLine', minimal: true, flat: true }]}
+      >
+        {TITLE_ABOVE_ROWS}
+      </ReqorePanel>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const section = canvasElement.querySelector('.phone-section')!;
+    await expectTitleAboveItsCard(section, 8);
+    const { cardBox } = titleAndCard(section);
+    await expect(cardBox.right).toBeLessThanOrEqual(window.innerWidth);
+    await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
   },
 };
