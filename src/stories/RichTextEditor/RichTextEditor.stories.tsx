@@ -629,14 +629,33 @@ export const Disabled: Story = {
   parameters: {
     docs: {
       description: {
-        story:
-          'Renders RichTextEditor in its disabled state.',
+        story: `Renders RichTextEditor in its disabled state. Focused from the keyboard and typed into, it changes nothing: the text stays as it was and no change is reported.`,
       },
     },
   },
   args: {
     ...WithCustomTags.args,
     disabled: true,
+    onChange: fn(),
+  },
+  play: async ({ canvasElement, args }) => {
+    const editor = await waitFor(() => {
+      const el = canvasElement.ownerDocument.querySelector<HTMLElement>(
+        '[data-slate-editor="true"]'
+      );
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    const before = editor.innerText;
+
+    // The mouse never reaches a disabled field, but its editable element could be focused from
+    // the keyboard.
+    editor.focus();
+    await userEvent.keyboard('abc');
+
+    await expect(editor).toHaveAttribute('contenteditable', 'false');
+    await expect(editor.innerText).toBe(before);
+    await expect(args.onChange).not.toHaveBeenCalled();
   },
 };
 

@@ -574,7 +574,8 @@ const SLATE_EDITABLE_PROPS = new Set<string>([
  * survives for a different reason: it is a real SVG paint attribute, and this
  * element is not an SVG.
  */
-// `disabled` styles the field (Slate is disabled through `readOnly`); a `div` has no such attribute.
+// `disabled` styles the field and reaches Slate as `readOnly` (`RefSafeSlateEditable`); a `div`
+// has no such attribute.
 const NON_EDITABLE_PROPS = new Set<string>(['cols', 'disabled', 'fill', 'rows', 'value']);
 
 /**
@@ -595,7 +596,7 @@ const NON_EDITABLE_PROPS = new Set<string>(['cols', 'disabled', 'fill', 'rows', 
  * plus the Slate props it has no way to know about.
  */
 const RefSafeSlateEditable = memo(
-  forwardRef<HTMLDivElement, EditableProps>((props, ref) => {
+  forwardRef<HTMLDivElement, EditableProps & { disabled?: boolean }>((props, ref) => {
     // Accept the polymorphic input's DOM-ref contract without passing it to
     // Slate's function component. Slate owns this element through ReactEditor.
     void ref;
@@ -609,6 +610,14 @@ const RefSafeSlateEditable = memo(
 
       return acc;
     }, {});
+
+    // A disabled editor takes no typing. Slate has no `disabled`: its `readOnly` is what stops
+    // input, so a disabled field is read-only to Slate while the field keeps its disabled look.
+    // The mouse never reached it, but its editable element could still be focused from the
+    // keyboard and typed into.
+    if (props.disabled) {
+      editableProps.readOnly = true;
+    }
 
     return <Editable {...editableProps} />;
   })
