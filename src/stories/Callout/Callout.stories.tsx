@@ -10,6 +10,7 @@ import { StoryMeta } from '../utils';
 import { ALL_SIZES, FlatArg, IntentArg, RadiusSizeArg, SizeArg, argManager } from '../utils/args';
 
 import { ThemedSurfaceComparison } from '../utils/themedSurface';
+import { PHONE_STORY } from '../utils/touchScreen';
 const { createArg } = argManager<IReqoreCalloutProps>();
 
 const meta = {
@@ -867,5 +868,120 @@ export const FluidFillsTheWidthNeverTheHeight: Story = {
       Math.round(rowTextarea.getBoundingClientRect().width),
       'a fluid textarea fills the rest of a row'
     ).toBe(Math.round(row.clientWidth - button.getBoundingClientRect().width - 12));
+  },
+};
+
+/** Where a callout's words start and end, and where its row of actions is. */
+const actionsAndWords = (callout: Element) => {
+  const row = callout.querySelector<HTMLElement>('.reqore-callout-action-row');
+  if (!row) {
+    throw new Error('the row of actions is missing');
+  }
+  const words = Array.from(
+    callout.querySelectorAll<HTMLElement>(
+      '.reqore-callout-label, .reqore-callout-description, .reqore-callout-content'
+    )
+  ).map((element) => element.getBoundingClientRect());
+  return {
+    row: row.getBoundingClientRect(),
+    buttons: Array.from(row.querySelectorAll<HTMLElement>('.reqore-callout-action')).map(
+      (button) => button.getBoundingClientRect()
+    ),
+    wordsLeft: Math.round(Math.min(...words.map((box) => box.left))),
+    wordsBottom: Math.round(Math.max(...words.map((box) => box.bottom))),
+    callout: callout.getBoundingClientRect(),
+  };
+};
+
+/** The actions start on the words' edge, under them, inside the callout. */
+const expectActionsUnderTheWords = async (callout: Element) => {
+  const { row, buttons, wordsLeft, wordsBottom, callout: box } = actionsAndWords(callout);
+  await expect(Math.round(row.left)).toBe(wordsLeft);
+  await expect(Math.round(buttons[0].left)).toBe(wordsLeft);
+  await expect(Math.round(row.top)).toBeGreaterThan(wordsBottom);
+  for (const button of buttons) {
+    await expect(Math.round(button.right)).toBeLessThanOrEqual(Math.round(box.right));
+  }
+};
+
+export const WithActions: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders three callouts with `actions`: a label, a description and two buttons; a sentence of children and one button; and a label and two buttons in a danger callout. Each row of buttons sits under the words, starting on their edge rather than under the icon, at the callout\'s size.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical gapSize='big' style={{ width: 560 }}>
+      <ReqoreCallout
+        className='next-step'
+        icon='ArrowRightCircleLine'
+        label='What to do'
+        description='Check the connection, then run the export again.'
+        actions={[
+          { label: 'Run again', icon: 'RefreshLine', intent: 'info' },
+          { label: 'Open the connection' },
+        ]}
+      />
+      <ReqoreCallout
+        className='children-only'
+        icon='InformationLine'
+        actions={[{ label: 'See the runs', rightIcon: 'ArrowRightLine' }]}
+      >
+        The export failed twice tonight.
+      </ReqoreCallout>
+      <ReqoreCallout
+        className='label-only'
+        intent='danger'
+        icon='ErrorWarningLine'
+        label='The export stopped'
+        actions={[{ label: 'Run again', intent: 'danger' }, { label: 'Dismiss' }]}
+      />
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const name of ['next-step', 'children-only', 'label-only']) {
+      await expectActionsUnderTheWords(canvasElement.querySelector(`.${name}`)!);
+    }
+  },
+};
+
+export const ActionsWrapOnAPhone: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          "Renders a callout with a label, a description and three actions across a phone's width (390px). The buttons that do not fit go to the next line, still starting on the words' edge, and none runs past the callout.",
+      },
+    },
+  },
+  render: () => (
+    <ReqoreCallout
+      className='phone-callout'
+      icon='ArrowRightCircleLine'
+      label='What to do'
+      description='Check the connection, then run the export again.'
+      actions={[
+        { label: 'Run again', icon: 'RefreshLine', intent: 'info' },
+        { label: 'Open the connection' },
+        { label: 'See the runs' },
+      ]}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const callout = canvasElement.querySelector('.phone-callout')!;
+    await expectActionsUnderTheWords(callout);
+    // more than one line of buttons: the last starts below the first
+    const { buttons, wordsLeft } = actionsAndWords(callout);
+    await expect(Math.round(buttons[buttons.length - 1].top)).toBeGreaterThan(
+      Math.round(buttons[0].top)
+    );
+    await expect(Math.round(buttons[buttons.length - 1].left)).toBe(wordsLeft);
+    await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
   },
 };
