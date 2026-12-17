@@ -5,7 +5,7 @@ import {
   IReqoreStatisticGroupItem,
   ReqoreStatisticGroup,
 } from '../../components/StatisticGroup';
-import { ReqoreControlGroup, ReqoreP, ReqorePanel } from '../../index';
+import { ReqoreControlGroup, ReqoreP, ReqorePanel, ReqoreProgress } from '../../index';
 import { StoryMeta } from '../utils';
 import { wordsBrokenAcrossLines } from '../utils/controlsInside';
 import { SizeArg } from '../utils/args';
@@ -676,5 +676,110 @@ export const LabelsLineUp: Story = {
     expect(
       row.getBoundingClientRect().bottom - word.getBoundingClientRect().bottom
     ).toBeLessThanOrEqual(6);
+  },
+};
+
+/** A line of points across the footer's width, as a host draws a sparkline. */
+const Sparkline = ({ points, label }: { points: number[]; label: string }) => {
+  const top = Math.max(...points);
+  const line = points
+    .map((point, index) => `${(index / (points.length - 1)) * 100},${24 - (point / top) * 22}`)
+    .join(' ');
+
+  return (
+    <svg
+      role='img'
+      aria-label={label}
+      viewBox='0 0 100 24'
+      preserveAspectRatio='none'
+      style={{ display: 'block', width: '100%', height: 24 }}
+    >
+      <polyline
+        points={line}
+        fill='none'
+        stroke='currentColor'
+        strokeOpacity={0.6}
+        strokeWidth={1.5}
+        vectorEffect='non-scaling-stroke'
+      />
+    </svg>
+  );
+};
+
+/** Figures of which one holds more than the others, each with a footer under it. */
+const FOOTER_FIGURES: IReqoreStatisticGroupItem[] = [
+  {
+    label: 'Orders today',
+    value: '4,204',
+    footer: <Sparkline label='Orders, hour by hour' points={[3, 5, 4, 8, 7, 11, 9, 14]} />,
+  },
+  {
+    label: 'Disk used',
+    value: 72,
+    suffix: '%',
+    description: 'Of 2 TB, on the archive volume since its last clean-up',
+    footer: <ReqoreProgress fluid size='micro' value={72} intent='warning' />,
+  },
+  {
+    label: 'Failing',
+    value: 2,
+    footer: <Sparkline label='Failures, hour by hour' points={[6, 4, 5, 2, 3, 2, 1, 2]} />,
+  },
+  {
+    label: 'Success rate',
+    value: 98.2,
+    suffix: '%',
+    footer: <ReqoreProgress fluid size='micro' value={98.2} intent='success' />,
+  },
+];
+
+export const FootersLineUp: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders four figures with a footer each, two sparklines and two bars; one figure holds a two-line description the others do not. Every figure is as tall as its tile, so the four footers sit on one line at the bottom of the strip, each as wide as its figure.',
+      },
+    },
+  },
+  render: () => (
+    <div style={{ width: 720 }}>
+      <ReqoreStatisticGroup items={FOOTER_FIGURES} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const group = groupIn(canvasElement);
+    const footers = () =>
+      Array.from(group.querySelectorAll<HTMLElement>('.reqore-statistic-footer'));
+
+    await waitFor(() => {
+      expect(footers()).toHaveLength(4);
+      // The figure with a description is taller than its content would make the others.
+      const description = group.querySelector<HTMLElement>('.reqore-statistic-description')!;
+
+      expect(description.getBoundingClientRect().height).toBeGreaterThan(20);
+      const bottoms = footers().map((footer) => footer.getBoundingClientRect().bottom);
+
+      expect(Math.max(...bottoms) - Math.min(...bottoms)).toBeLessThanOrEqual(0.5);
+    });
+    items(group).forEach((tile) => {
+      const statistic = tile.querySelector<HTMLElement>('.reqore-statistic')!;
+      const footer = tile.querySelector<HTMLElement>('.reqore-statistic-footer')!;
+      const content = getComputedStyle(tile);
+      const inner = tile.getBoundingClientRect().bottom - parseFloat(content.paddingBottom);
+
+      // Each figure fills its tile down to the tile's padding, its footer at the bottom of it.
+      expect(Math.abs(statistic.getBoundingClientRect().bottom - inner)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(footer.getBoundingClientRect().bottom - inner)).toBeLessThanOrEqual(0.5);
+      // As wide as its figure.
+      expect(
+        Math.abs(footer.getBoundingClientRect().width - statistic.getBoundingClientRect().width)
+      ).toBeLessThanOrEqual(0.5);
+    });
+    // The sparkline and the bar are drawn, not collapsed.
+    footers().forEach((footer) => {
+      expect(footer.firstElementChild!.getBoundingClientRect().width).toBeGreaterThan(100);
+      expect(footer.firstElementChild!.getBoundingClientRect().height).toBeGreaterThan(0);
+    });
   },
 };

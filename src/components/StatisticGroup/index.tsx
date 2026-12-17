@@ -403,7 +403,17 @@ export const StyledStatisticGroup = styled.div<IReqoreStatisticGroupStyle>`
     align-items: last baseline;
   }
 
+  /* Every tile of a row is as tall as the tallest (the row stretches it), and so is its statistic:
+     what it holds starts at its top, under the value band, and its footer sits at its bottom, so
+     the footers line up. */
+  & > .reqore-statistic-group-item > .reqore-statistic {
+    flex: 1 1 auto;
+    justify-content: flex-start;
+  }
+
   & > .reqore-statistic-group-item {
+    display: flex;
+    flex-direction: column;
     /* In a strip that scrolls, a tile's floor; in a grid, its cell. */
     min-width: ${({ $layout }) => ($layout === 'scroll' ? `var(${ITEM_FLOOR_VAR}, 0px)` : 0)};
     padding: ${({ $pad }) => `${$pad}px ${$pad * 1.25}px ${$pad * 1.25}px`};

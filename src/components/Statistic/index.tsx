@@ -2,7 +2,12 @@ import { rgba } from 'polished';
 import { forwardRef, memo, useCallback, useMemo, useRef } from 'react';
 import { css } from 'styled-components';
 import styled from '../../helpers/styled';
-import { HEADER_SIZE_TO_NUMBER, resolveRadius, TSizes } from '../../constants/sizes';
+import {
+  HEADER_SIZE_TO_NUMBER,
+  PADDING_FROM_SIZE,
+  resolveRadius,
+  TSizes,
+} from '../../constants/sizes';
 import { IReqoreTheme, TReqoreIntent } from '../../constants/theme';
 import {
   changeLightness,
@@ -160,6 +165,13 @@ export interface IReqoreStatisticProps
   description?: React.ReactNode;
   /** Effect applied to the description, over its defaults (`{ opacity: 0.6 }`). */
   descriptionEffect?: IReqoreEffect;
+  /**
+   * What sits at the statistic's bottom edge, under everything else: a sparkline, a gauge, a bar.
+   * As wide as the statistic, and at its bottom however tall the statistic is, so the footers of
+   * a row of statistics of one height (`ReqoreStatisticGroup`) line up. Rendered in
+   * `.reqore-statistic-footer`.
+   */
+  footer?: React.ReactNode;
   /** Effect applied to the card background (supports gradients) */
   effect?: IReqoreEffect;
   /** Text alignment */
@@ -333,6 +345,13 @@ const StyledStatisticWrapper = styled(StyledEffect)<IStyledStatisticWrapper>`
           }
         `
       : undefined}
+  /* The footer at the bottom, as wide as the statistic: the room above it is the margin's. */
+  & .reqore-statistic-footer {
+    align-self: stretch;
+    margin-top: auto;
+    padding-top: ${({ size }) => PADDING_FROM_SIZE[size] ?? PADDING_FROM_SIZE.normal}px;
+    min-width: 0;
+  }
   & .reqore-statistic-trend > span {
     white-space: normal;
     overflow-wrap: anywhere;
@@ -495,6 +514,7 @@ const ReqoreStatistic = memo(
         labelEffect,
         description,
         descriptionEffect,
+        footer,
         effect,
         align = 'center',
         size = 'normal',
@@ -748,6 +768,9 @@ const ReqoreStatistic = memo(
               </ReqoreSpan>
             )}
           </ReqoreControlGroup>
+          {footer !== undefined && footer !== null && footer !== false && (
+            <div className='reqore-statistic-footer'>{footer}</div>
+          )}
         </ReqoreTooltipComponent>
       );
     }

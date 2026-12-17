@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { expect, userEvent, waitFor } from 'storybook/test';
 import ReqoreStatistic, { IReqoreStatisticProps } from '../../components/Statistic';
 import { TSizes } from '../../constants/sizes';
-import { ReqoreControlGroup } from '../../index';
+import { ReqoreControlGroup, ReqoreProgress } from '../../index';
 import { StoryMeta } from '../utils';
 import { ALL_SIZES } from '../utils/args';
 import { expectControlsInside, wordsBrokenAcrossLines } from '../utils/controlsInside';
@@ -1225,5 +1225,75 @@ export const PressedFromTheKeyboard: Story = {
     await expect(tile('Failing')).toHaveAttribute('aria-pressed', 'true');
     // where focus is, in the focus ring
     await waitFor(() => expect(getComputedStyle(tile('Failing')).outlineStyle).toBe('solid'));
+  },
+};
+
+export const WithAFooter: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders two bordered statistics of one height, side by side: one with a bar at its foot, one with a bar under a description. Each bar sits at the bottom of its statistic, inside its padding and as wide as it, so the two bars are on one line.',
+      },
+    },
+  },
+  render: () => (
+    // Two cells of one row: a grid stretches both to the taller one.
+    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, width: 520 }}>
+      <ReqoreStatistic
+        className='with-footer-short'
+        label='Disk used'
+        value={72}
+        suffix='%'
+        padded
+        flat={false}
+        rounded
+        fluid
+        footer={<ReqoreProgress fluid size='micro' value={72} intent='warning' />}
+      />
+      <ReqoreStatistic
+        className='with-footer-tall'
+        label='Success rate'
+        value={98.2}
+        suffix='%'
+        description='Of the runs that finished since midnight'
+        padded
+        flat={false}
+        rounded
+        fluid
+        footer={<ReqoreProgress fluid size='micro' value={98.2} intent='success' />}
+      />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const statistic = (name: string) =>
+      canvasElement.querySelector<HTMLElement>(`.with-footer-${name}`)!;
+    const footer = (name: string) =>
+      statistic(name).querySelector<HTMLElement>('.reqore-statistic-footer')!;
+
+    await waitFor(() => {
+      expect(footer('short')).toBeTruthy();
+      expect(footer('tall')).toBeTruthy();
+      // Side by side, one height: the shorter one's bar is pushed down to the other's.
+      expect(
+        Math.abs(
+          footer('short').getBoundingClientRect().bottom -
+            footer('tall').getBoundingClientRect().bottom
+        )
+      ).toBeLessThanOrEqual(0.5);
+    });
+    ['short', 'tall'].forEach((name) => {
+      const box = statistic(name).getBoundingClientRect();
+      const style = getComputedStyle(statistic(name));
+      const inset = (side: 'Top' | 'Right' | 'Bottom' | 'Left') =>
+        parseFloat(style[`padding${side}`]) + parseFloat(style[`border${side}Width`]);
+      const foot = footer(name).getBoundingClientRect();
+
+      // Inside the border and the padding, at the bottom, across the whole width.
+      expect(Math.abs(foot.bottom - (box.bottom - inset('Bottom')))).toBeLessThan(1);
+      expect(Math.abs(foot.left - (box.left + inset('Left')))).toBeLessThan(1);
+      expect(Math.abs(foot.right - (box.right - inset('Right')))).toBeLessThan(1);
+      expect(footer(name).firstElementChild!.getBoundingClientRect().height).toBeGreaterThan(0);
+    });
   },
 };
