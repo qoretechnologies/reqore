@@ -1,7 +1,8 @@
 import { lighten, rgba } from 'polished';
 import { forwardRef, memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { css } from 'styled-components';
-import { IReqoreTableColumn } from '.';
+import { pick } from 'lodash';
+import { IReqoreTableColumn, REQORE_TABLE_ROW_EFFECT_KEYS } from '.';
 import { reqoreMedia } from '../../constants/breakpoints';
 import { TSizes } from '../../constants/sizes';
 import { getTextSize } from '../../helpers/typeScale';
@@ -19,7 +20,7 @@ import { TABLE_CELL_HORIZONTAL_PADDING_PX } from './helpers';
 import { IWithReqoreTooltip } from '../../types/global';
 import ReqoreButton, { IReqoreButtonProps } from '../Button';
 import { TABLE_PIN_ATTRIBUTE, pinnedEdgeShadowSelector } from './helpers';
-import { TReqoreColor, TReqoreHexColor } from '../Effect';
+import { getEffectWordsCss, TReqoreColor, TReqoreHexColor } from '../Effect';
 import { ReqoreTooltipComponent } from '../TooltipComponent';
 import { IReqoreTableCellStyle } from './row';
 
@@ -371,6 +372,44 @@ export const StyledTableCell = styled.div.withConfig({
         margin: 0;
         padding: 0;
       }
+    `;
+  }}
+
+  ${({ $rowEffect, $actions, pin, disabled, theme }: IReqoreTableCellStyle) => {
+    /* The row's `_effect`, on the cell's words: what its content does not set itself it takes from
+       the cell, and a strike or a dimming reaches all of it. A cell of actions keeps its buttons as
+       they are, as an enabled button is never drawn dim. A pinned cell stays opaque, as on a
+       disabled row, its content dimmed by its own paint laid over it; a disabled row is dimmed
+       already. */
+    if (!$rowEffect || $actions || !theme) {
+      return undefined;
+    }
+
+    const { opacity, ...words } = pick($rowEffect, REQORE_TABLE_ROW_EFFECT_KEYS);
+    const dims = !disabled && opacity !== undefined && opacity < 1;
+
+    return css`
+      ${getEffectWordsCss(words, theme)}
+
+      ${dims && !pin
+        ? css`
+            opacity: ${opacity};
+          `
+        : undefined}
+
+      ${dims && pin
+        ? css`
+            &::before {
+              content: '';
+              position: absolute;
+              inset: 0;
+              background: inherit;
+              opacity: ${1 - opacity};
+              pointer-events: none;
+              z-index: 1;
+            }
+          `
+        : undefined}
     `;
   }}
 `;

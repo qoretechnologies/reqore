@@ -409,6 +409,154 @@ export const withGlow = (theme: IReqoreTheme, effect: IReqoreEffect | undefined,
  * Components built on `StyledEffect` inherit this filter (styled-components combines it with
  * their own `shouldForwardProp`).
  */
+/**
+ * What an effect does to the words of the box it is drawn on, and to how that box is drawn: their
+ * spacing, case, weight, style, line, colour and type, the box's size and alignment of text, and its
+ * filters and opacity. `StyledEffect` draws it, and so does a box that is no effect element (a table
+ * row's cells, from the row's `_effect`), from this one place.
+ */
+export const getEffectWordsCss = (effect: IReqoreEffect, theme: IReqoreTheme) => {
+  const weight = !effect.weight
+    ? undefined
+    : typeof effect.weight === 'number'
+      ? effect.weight
+      : WEIGHT_TO_NUMBER[effect.weight];
+
+  return css`
+    ${effect.spaced
+      ? css`
+          letter-spacing: ${effect.spaced}px;
+        `
+      : undefined}
+
+    ${effect.uppercase
+      ? css`
+          text-transform: uppercase;
+        `
+      : undefined}
+
+    ${weight
+      ? css`
+          font-weight: ${weight} !important;
+        `
+      : undefined}
+
+    ${effect.italic
+      ? css`
+          font-style: italic;
+        `
+      : undefined}
+
+    ${effect.underline
+      ? css`
+          text-decoration: ${typeof effect.underline === 'string' ? effect.underline : 'underline'};
+        `
+      : undefined}
+
+    ${effect.lineThrough
+      ? css`
+          text-decoration: ${typeof effect.lineThrough === 'string'
+            ? effect.lineThrough
+            : '2px solid line-through'};
+        `
+      : undefined}
+
+    ${effect.noWrap
+      ? css`
+          white-space: nowrap;
+          text-overflow: ellipsis;
+          overflow: hidden;
+        `
+      : undefined}
+
+    ${effect.tabularNums
+      ? css`
+          font-variant-numeric: tabular-nums;
+        `
+      : undefined}
+
+    ${effect.color
+      ? css`
+          color: ${getColorFromMaybeString(theme, effect.color)} !important;
+        `
+      : undefined}
+
+    ${effect.fontFamily
+      ? css`
+          font-family: ${getFontFamily(effect.fontFamily)} !important;
+        `
+      : undefined}
+
+    ${effect.borderStyle
+      ? css`
+          border-style: ${effect.borderStyle} !important;
+        `
+      : undefined}
+
+    ${effect.textSize
+      ? css`
+          font-size: ${isStringSize(effect.textSize)
+            ? `${getTextSize(theme, effect.textSize as TSizes)}px`
+            : effect.textSize} !important;
+        `
+      : undefined}
+
+    ${effect.textAlign
+      ? css`
+          width: 100%;
+          text-align: ${effect.textAlign};
+        `
+      : undefined}
+
+    ${effect.grayscale
+      ? css`
+          filter: grayscale(100%);
+        `
+      : undefined}
+    ${effect.blur
+      ? css`
+          filter: blur(${effect.blur}px);
+        `
+      : undefined}
+    ${effect.backgroundBlur
+      ? css`
+          backdrop-filter: blur(${effect.backgroundBlur}px);
+          -webkit-backdrop-filter: blur(${effect.backgroundBlur}px);
+        `
+      : undefined}
+    ${effect.sepia
+      ? css`
+          filter: sepia(100%);
+        `
+      : undefined}
+    ${effect.invert
+      ? css`
+          filter: invert(100%);
+        `
+      : undefined}
+    ${effect.opacity || effect.opacity === 0
+      ? css`
+          opacity: ${effect.opacity};
+        `
+      : undefined}
+    ${effect.brightness
+      ? css`
+          filter: brightness(${effect.brightness}%);
+        `
+      : undefined}
+    ${effect.contrast
+      ? css`
+          filter: contrast(${effect.contrast}%);
+        `
+      : undefined}
+    ${effect.saturate
+      ? css`
+          filter: saturate(${effect.saturate}%);
+        `
+      : undefined}
+  `;
+};
+
 const REQORE_EFFECT_STYLE_PROPS = ['color', 'effect', 'intent', 'isText', 'theme'];
 
 export const StyledEffect = styled.span.withConfig({
@@ -624,165 +772,8 @@ export const StyledEffect = styled.span.withConfig({
     }
   }}
 
-  ${({ effect }: IReqoreTextEffectProps) =>
-    effect && effect.spaced
-      ? css`
-          letter-spacing: ${effect.spaced}px;
-        `
-      : undefined}
-
-  ${({ effect }: IReqoreTextEffectProps) =>
-    effect && effect.uppercase
-      ? css`
-          text-transform: uppercase;
-        `
-      : undefined}
-
-  ${({ effect }: IReqoreTextEffectProps) => {
-    if (!effect || !effect.weight) {
-      return undefined;
-    }
-
-    const weight =
-      typeof effect.weight === 'number' ? effect.weight : WEIGHT_TO_NUMBER[effect.weight];
-
-    return css`
-      font-weight: ${weight} !important;
-    `;
-  }}
-
-${({ effect }: IReqoreTextEffectProps) =>
-    effect && effect.italic
-      ? css`
-          font-style: italic;
-        `
-      : undefined}
-
-${({ effect }: IReqoreTextEffectProps) =>
-    effect?.underline
-      ? css`
-          text-decoration: ${typeof effect.underline === 'string' ? effect.underline : 'underline'};
-        `
-      : undefined}
-
-${({ effect }: IReqoreTextEffectProps) =>
-    effect?.lineThrough
-      ? css`
-          text-decoration: ${typeof effect.lineThrough === 'string'
-            ? effect.lineThrough
-            : '2px solid line-through'};
-        `
-      : undefined}
-
-  ${({ effect }: IReqoreTextEffectProps) =>
-    effect && effect.noWrap
-      ? css`
-          white-space: nowrap;
-          text-overflow: ellipsis;
-          overflow: hidden;
-        `
-      : undefined}
-
-  ${({ effect }: IReqoreTextEffectProps) =>
-    effect?.tabularNums
-      ? css`
-          font-variant-numeric: tabular-nums;
-        `
-      : undefined}
-
   ${({ effect, theme }: IReqoreTextEffectProps) =>
-    effect && effect.color
-      ? css`
-          color: ${getColorFromMaybeString(theme, effect.color)} !important;
-        `
-      : undefined}
-
-  ${({ effect }: IReqoreTextEffectProps) =>
-    effect && effect.fontFamily
-      ? css`
-          font-family: ${getFontFamily(effect.fontFamily)} !important;
-        `
-      : undefined}
-
-  ${({ effect }: IReqoreTextEffectProps) =>
-    effect && effect.borderStyle
-      ? css`
-          border-style: ${effect.borderStyle} !important;
-        `
-      : undefined}
-
-  ${({ effect, theme }: IReqoreTextEffectProps) =>
-    effect && effect.textSize
-      ? css`
-          font-size: ${isStringSize(effect.textSize)
-            ? `${getTextSize(theme, effect.textSize as TSizes)}px`
-            : effect.textSize} !important;
-        `
-      : undefined}
-
-  ${({ effect }: IReqoreTextEffectProps) =>
-    effect && effect.textAlign
-      ? css`
-          width: 100%;
-          text-align: ${effect.textAlign};
-        `
-      : undefined}
-
-  ${({ effect }) =>
-    effect &&
-    effect.grayscale &&
-    css`
-      filter: grayscale(100%);
-    `};
-  ${({ effect }) =>
-    effect &&
-    effect.blur &&
-    css`
-      filter: blur(${effect.blur}px);
-    `};
-  ${({ effect }) =>
-    effect &&
-    effect.backgroundBlur &&
-    css`
-      backdrop-filter: blur(${effect.backgroundBlur}px);
-      -webkit-backdrop-filter: blur(${effect.backgroundBlur}px);
-    `};
-  ${({ effect }) =>
-    effect &&
-    effect.sepia &&
-    css`
-      filter: sepia(100%);
-    `};
-  ${({ effect }) =>
-    effect &&
-    effect.invert &&
-    css`
-      filter: invert(100%);
-    `};
-  ${({ effect }) =>
-    effect && (effect.opacity || effect.opacity === 0)
-      ? css`
-          opacity: ${effect.opacity};
-        `
-      : undefined};
-  ${({ effect }) =>
-    effect &&
-    effect.brightness &&
-    css`
-      filter: brightness(${effect.brightness}%);
-    `};
-  ${({ effect }) =>
-    effect &&
-    effect.contrast &&
-    css`
-      filter: contrast(${effect.contrast}%);
-    `};
-  ${({ effect }) =>
-    effect &&
-    effect.saturate &&
-    css`
-      filter: saturate(${effect.saturate}%);
-    `};
+    effect ? getEffectWordsCss(effect, theme) : undefined}
 `;
 
 // `attrs` only needs to add `isText` — styled-components already forwards all

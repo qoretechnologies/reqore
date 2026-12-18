@@ -232,7 +232,11 @@ export type {
   IReqoreStatisticGroupProps,
 } from './components/StatisticGroup';
 export { default as ReqoreTable } from './components/Table';
-export type { TReqoreTableCellAction } from './components/Table';
+export type {
+  IReqoreTableExpandedRowContext,
+  TReqoreTableCellAction,
+  TReqoreTableRowEffect,
+} from './components/Table';
 export { ReqoreTableBodyCell } from './components/Table/cell';
 export { ReqoreTableHeaderCell } from './components/Table/headerCell';
 export { default as ReqoreTableRow } from './components/Table/row';

@@ -5,9 +5,12 @@ import { css } from 'styled-components';
 import {
   IReqoreTableColumn,
   IReqoreTableData,
+  IReqoreTableExpandedRowContext,
+  IReqoreTableProps,
   IReqoreTableRowClick,
   IReqoreTableRowData,
   TReqoreTableCellAction,
+  TReqoreTableRowEffect,
 } from '.';
 import { ReqoreButton, ReqoreControlGroup, ReqoreIcon } from '../..';
 import { SIZE_TO_PX, TSizes } from '../../constants/sizes';
@@ -99,7 +102,7 @@ export interface IReqoreTableRowOptions {
   tableWidth: number;
   getRowProps?: IReqoreTableRowPropsMapper;
   /** See `IReqoreTableProps.renderExpandedRow`. */
-  renderExpandedRow?: (row: IReqoreTableRowData) => React.ReactNode;
+  renderExpandedRow?: IReqoreTableProps['renderExpandedRow'];
   /** Expansion ids currently open. */
   expanded?: (string | number)[];
   /** Reports an open panel's measured height so a virtualised list can size it. */
@@ -296,6 +299,8 @@ export interface IReqoreTableCellStyle {
    * look themselves, so the cell does not dim them again.
    */
   $actions?: boolean;
+  /** The row's `_effect`, drawn on the cell's words (see `IReqoreTableRowData._effect`). */
+  $rowEffect?: TReqoreTableRowEffect;
 }
 
 interface IReqoreTableCellContentProps extends IReqoreTableRowData {
@@ -567,7 +572,25 @@ const ReqoreTableRow = memo(
        whether to draw the control, this decides whether the row responds and
        whether a panel renders at all, including one a controlled `expanded`
        still names. */
-    const expandedContent = data[index]?._disabled ? undefined : renderExpandedRow?.(data[index]);
+    /* The row the panel opened from, for what the panel draws: the first element of the box the
+       two share, read when it is asked for. A ref on the row itself would reach a custom
+       `rowComponent`, which need not take one. */
+    const rowGroupRef = useRef<HTMLDivElement>(null);
+    const expandedRowContext = useMemo<IReqoreTableExpandedRowContext>(
+      () => ({
+        rowRef: {
+          get current() {
+            const row = rowGroupRef.current?.firstElementChild;
+
+            return row instanceof HTMLElement ? row : null;
+          },
+        },
+      }),
+      []
+    );
+    const expandedContent = data[index]?._disabled
+      ? undefined
+      : renderExpandedRow?.(data[index], expandedRowContext);
     const canExpand = !!expandedContent;
     const expandId = getRowExpandId(data[index], index);
     const isExpanded = canExpand && !!expanded?.some((id) => id.toString() === expandId);
@@ -657,6 +680,7 @@ const ReqoreTableRow = memo(
                 padded: cell?.padded ?? (cell?.actions ? 'none' : undefined),
                 disabled: data[index]._disabled,
                 $actions: !!cell?.actions,
+                $rowEffect: data[index]._effect,
                 /* A selected row is marked as a whole, in the selection colour (the wrapper's
                    \`data-reqore-table-row-selected\` rules), not by tinting each cell in an intent:
                    a cell's words took the colour readable on \`selectedRowIntent\`, so a theme whose
@@ -836,6 +860,7 @@ const ReqoreTableRow = memo(
          body, and clipping a wider row to it left the body nothing to scroll to:
          every column past the visible edge was unreachable. */
       <StyledTableRowGroup
+        ref={rowGroupRef}
         style={{ ...mergedStyle, minWidth: totalColumnsWidth }}
         className='reqore-table-row-group'
       >
