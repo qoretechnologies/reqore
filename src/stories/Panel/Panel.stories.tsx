@@ -1,13 +1,20 @@
 import { StoryFn, StoryObj } from '@storybook/react';
 import { noop } from 'lodash';
-import { Profiler, useEffect, useState } from 'react';
+import { CSSProperties, Profiler, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { expect, fireEvent, fn, userEvent, waitFor } from 'storybook/test';
 import ReqoreButton, { TReqoreBadge } from '../../components/Button';
 import ReqoreControlGroup from '../../components/ControlGroup';
+import ReqoreEntityRow from '../../components/EntityRow';
 import { ReqoreH4 } from '../../components/Header';
 import ReqoreInput, { IReqoreInputProps } from '../../components/Input';
 import ReqoreSegmentedControl from '../../components/SegmentedControl';
-import { IReqorePanelAction, IReqorePanelProps, ReqorePanel } from '../../components/Panel';
+import {
+  IReqorePanelAction,
+  IReqorePanelProps,
+  PANEL_PINNED_OVERLAP_PX,
+  PANEL_TITLE_GAP_VAR,
+  ReqorePanel,
+} from '../../components/Panel';
 import { ReqoreP } from '../../components/Paragraph';
 import { ReqoreHorizontalSpacer, ReqoreVerticalSpacer } from '../../components/Spacer';
 import ReqoreTag from '../../components/Tag';
@@ -23,8 +30,10 @@ import {
   argManager,
 } from '../utils/args';
 import { expectDrawnRed, expectNotDrawnRed, openMenuItems } from '../utils/drawnRed';
+import { withTheCaptureSheetLifted } from '../utils/captureSheet';
 import { requiredElement } from '../utils/required';
-import { PHONE_STORY } from '../utils/touchScreen';
+import { PHONE_STORY, PHONE_VIEWPORT } from '../utils/touchScreen';
+import { withViewport } from '../utils/viewport';
 import { findDrawnOverStickyHeader, stickyHeaderOf } from '../utils/stickyStacking';
 import {
   expectBadgesBesideTitle,
@@ -4810,6 +4819,55 @@ export const LabelActions: Story = {
   },
 };
 
+export const AWordedLabelActionMovesTheActionsUnderTheTitle: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a 360px panel titled "Order sync failures" with a worded label action ("Explain") after the title and two actions (Refresh and Export, drawn as icons on a panel this narrow). The title, its action and the actions do not fit on one line, so the actions go under the title: the title and "Explain" are drawn whole.',
+      },
+    },
+  },
+  render: (args) => (
+    <div style={{ width: 360 }}>
+      <ReqorePanel {...args} />
+    </div>
+  ),
+  args: {
+    label: 'Order sync failures',
+    labelActions: [{ icon: 'QuestionLine', label: 'Explain', minimal: true, flat: true } as IReqorePanelAction],
+    actions: [
+      { icon: 'RefreshLine', label: 'Refresh' },
+      { icon: 'Download2Line', label: 'Export' },
+    ],
+    children: <ReqoreP>What failed in the last sync.</ReqoreP>,
+  },
+  play: async ({ canvasElement }) => {
+    const explain = await waitFor(() => {
+      const found = canvasElement.querySelector<HTMLElement>('.reqore-panel-label-action');
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    const header = canvasElement.querySelector<HTMLElement>('.reqore-panel-title')!;
+    const title = canvasElement.querySelector<HTMLElement>('.reqore-panel-title-label-box')!;
+    const heading = title.firstElementChild as HTMLElement;
+    await waitFor(() => {
+      // the label action is whole, inside the bar
+      expect(explain.getBoundingClientRect().right).toBeLessThanOrEqual(
+        header.getBoundingClientRect().right + 0.5
+      );
+      // the title is not cut, across or down (a clamped title is cut at its last line)
+      expect(heading.scrollWidth, 'the title is not cut across').toBeLessThanOrEqual(heading.clientWidth + 1);
+      expect(heading.scrollHeight, 'the title is not cut down').toBeLessThanOrEqual(heading.clientHeight + 1);
+      // the actions are under the title's line
+      const actionsBox = canvasElement.querySelector<HTMLElement>('.reqore-panel-title-actions')!;
+      expect(actionsBox.getBoundingClientRect().top, 'the actions are under the title').toBeGreaterThanOrEqual(
+        title.getBoundingClientRect().bottom - 1
+      );
+    });
+  },
+};
+
 const CloseOnlyTemplate: StoryFn<IReqorePanelProps> = (args) => (
   <ReqorePanel {...args} onClose={args.onClose ?? noop} closeTooltip='Hide the query form'>
     <ReqoreSegmentedControl
@@ -4870,5 +4928,718 @@ export const CloseButtonOnlyOnAPhone: Story = {
         story: `Renders the panel with no title at phone width: the close button still shares the first row with the segmented control, which folds the segments that do not fit beside it into a menu, and nothing runs past the panel's edge.`,
       },
     },
+  },
+};
+
+/** Rows for a section's card: what a section heading names. */
+const TITLE_ABOVE_ROWS = (
+  <ReqoreControlGroup vertical fluid>
+    <ReqoreP>order-sync finished in 2 minutes.</ReqoreP>
+    <ReqoreP>invoice-export finished in 4 minutes.</ReqoreP>
+    <ReqoreP>nightly-backup is running.</ReqoreP>
+  </ReqoreControlGroup>
+);
+
+/** Where a section's title and its card sit, rounded: for comparing edges. */
+const titleAndCard = (section: Element) => {
+  const panel = requiredElement('.reqore-panel', 'the panel', section);
+  const title = requiredElement(':scope > .reqore-panel-title', 'the title above the card', panel);
+  const card = requiredElement(':scope > .reqore-panel-card', 'the card', panel);
+  const words = requiredElement('.reqore-panel-title-header', "the title's words", title);
+  const box = (element: Element) => {
+    const { left, right, top, bottom } = element.getBoundingClientRect();
+    return {
+      left: Math.round(left),
+      right: Math.round(right),
+      top: Math.round(top),
+      bottom: Math.round(bottom),
+    };
+  };
+  return { panel, title, card, titleBox: box(title), cardBox: box(card), wordsBox: box(words) };
+};
+
+/** A title on the page above its card: its words on the card's edge, the gap under it, no fill of its own. */
+const expectTitleAboveItsCard = async (section: Element, gap: number) => {
+  const { panel, title, card, titleBox, cardBox, wordsBox } = titleAndCard(section);
+  await expect(panel).toHaveAttribute('data-title-position', 'above');
+  await expect(wordsBox.left).toBe(cardBox.left);
+  await expect(titleBox.right).toBe(cardBox.right);
+  await expect(cardBox.top - titleBox.bottom).toBe(gap);
+  // the surface is the card's: the panel and its title draw none
+  // nothing drawn: no fill at all, or a fill with no alpha
+  const clear = (element: Element) =>
+    /^(transparent|rgba\(.+,\s*0\))$/.test(window.getComputedStyle(element).backgroundColor);
+  await expect(clear(panel)).toBe(true);
+  await expect(clear(title)).toBe(true);
+  await expect(clear(card)).toBe(false);
+};
+
+export const TitleAboveItsCard: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders three sections whose title sits above their card (`titlePosition='above'`): a title with a count and an action over a card of rows, one with a border, a description and bottom actions, and one in a box that sets the gap under every title to 12px (`PANEL_TITLE_GAP_VAR`). Each title is words on the page, starting on its card's edge, and the card under it carries the panel's surface.",
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical gapSize='huge'>
+      <div className='runs-section' style={{ width: 560 }}>
+        <ReqorePanel
+          titlePosition='above'
+          label='Recent runs'
+          badge={3}
+          actions={[{ label: 'All runs', rightIcon: 'ArrowRightLine', minimal: true, flat: true }]}
+        >
+          {TITLE_ABOVE_ROWS}
+        </ReqorePanel>
+      </div>
+      <div className='settings-section' style={{ width: 560 }}>
+        <ReqorePanel
+          titlePosition='above'
+          label='Schedule'
+          description='When the export runs, and what it does when a run fails.'
+          descriptionPosition='below'
+          flat={false}
+          bottomActions={[{ label: 'Save', intent: 'info', position: 'right' }]}
+        >
+          <ReqoreP>Every night at 02:00, three tries a minute apart.</ReqoreP>
+        </ReqorePanel>
+      </div>
+      <div
+        className='shared-gap'
+        style={{ width: 560, [PANEL_TITLE_GAP_VAR]: '12px' } as CSSProperties}
+      >
+        <ReqorePanel titlePosition='above' label='Owner'>
+          <ReqoreP>Operations</ReqoreP>
+        </ReqorePanel>
+      </div>
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    await expectTitleAboveItsCard(canvasElement.querySelector('.runs-section')!, 8);
+    await expectTitleAboveItsCard(canvasElement.querySelector('.settings-section')!, 8);
+    await expectTitleAboveItsCard(canvasElement.querySelector('.shared-gap')!, 12);
+    // the bordered card has its border, its content and its bottom actions; the title has neither
+    const { card } = titleAndCard(canvasElement.querySelector('.settings-section')!);
+    await expect(window.getComputedStyle(card).borderTopWidth).toBe('1px');
+    await expect(card.querySelector('.reqore-panel-bottom-actions')).not.toBeNull();
+  },
+};
+
+export const TitleAboveFolds: Story = {
+  parameters: {
+    // Interaction-only: the play is the guard; `Title Above Its Card` pictures the open section.
+    qlip: { skip: true },
+    docs: {
+      description: {
+        story:
+          'Renders a collapsible section whose title sits above its card. Folding it takes the card away and leaves the title where it was; opening it brings the card back under it.',
+      },
+    },
+  },
+  render: () => (
+    <div className='folding-section' style={{ width: 560 }}>
+      <ReqorePanel
+        titlePosition='above'
+        label='Recent runs'
+        collapsible
+        collapseButtonProps={{ className: 'fold' }}
+      >
+        {TITLE_ABOVE_ROWS}
+      </ReqorePanel>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const section = canvasElement.querySelector('.folding-section')!;
+    const before = titleAndCard(section);
+    await userEvent.click(section.querySelector('.fold')!);
+    await waitFor(() => expect(window.getComputedStyle(before.card).display).toBe('none'));
+    const folded = before.title.getBoundingClientRect();
+    await expect(Math.round(folded.top)).toBe(before.titleBox.top);
+    await expect(Math.round(folded.left)).toBe(before.titleBox.left);
+    await userEvent.click(section.querySelector('.fold')!);
+    await waitFor(() => expect(window.getComputedStyle(before.card).display).toBe('flex'));
+    await expectTitleAboveItsCard(section, 8);
+  },
+};
+
+export const TitleAboveOnAPhone: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          "Renders a section whose title, count and action sit above its card across a phone's width (390px). The title starts on the card's edge, the card takes the whole width, and nothing runs past the screen.",
+      },
+    },
+  },
+  render: () => (
+    <div className='phone-section'>
+      <ReqorePanel
+        titlePosition='above'
+        label='Recent runs'
+        badge={3}
+        actions={[{ label: 'All runs', rightIcon: 'ArrowRightLine', minimal: true, flat: true }]}
+      >
+        {TITLE_ABOVE_ROWS}
+      </ReqorePanel>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const section = canvasElement.querySelector('.phone-section')!;
+    await expectTitleAboveItsCard(section, 8);
+    const { cardBox } = titleAndCard(section);
+    await expect(cardBox.right).toBeLessThanOrEqual(window.innerWidth);
+    await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+  },
+};
+
+const DIVIDED_RUNS = [
+  { name: 'order-sync', words: 'Finished in 2 minutes.' },
+  { name: 'invoice-export', words: 'Finished in 4 minutes.' },
+  { name: 'nightly-backup', words: 'Running for 12 minutes.' },
+];
+
+/** A panel's rows with `dividers`: a hairline above each after the first, `gap` px from each. */
+const expectRowsDivided = async (panel: Element, gap: number) => {
+  const items = Array.from(panel.querySelectorAll<HTMLElement>('.reqore-panel-content-item'));
+  await expect(items).toHaveLength(DIVIDED_RUNS.length);
+  const content = requiredElement('.reqore-panel-content', 'the content', panel);
+  const contentBox = content.getBoundingClientRect();
+  const contentStyle = getComputedStyle(content);
+  for (const [index, item] of items.entries()) {
+    const style = getComputedStyle(item);
+    await expect(parseFloat(style.borderTopWidth) || 0).toBe(index === 0 ? 0 : 1);
+    await expect(parseFloat(style.paddingTop)).toBe(index === 0 ? 0 : gap);
+    await expect(parseFloat(style.paddingBottom)).toBe(index === items.length - 1 ? 0 : gap);
+    // each row, and the line above it, spans the content from one inset to the other
+    const box = item.getBoundingClientRect();
+    await expect(Math.round(box.left - contentBox.left)).toBe(
+      Math.round(parseFloat(contentStyle.paddingLeft))
+    );
+    await expect(Math.round(contentBox.right - box.right)).toBe(
+      Math.round(parseFloat(contentStyle.paddingRight))
+    );
+  }
+};
+
+export const DividersBetweenRows: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders two panels with dividers, each holding three runs. In the padded one (left) a hairline sits halfway between two sentences, 8px from each. In the unpadded one (right) the rows are entity rows that keep their own inset, and the hairlines run the full width of the card and touch them.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup gapSize='huge' verticalAlign='flex-start'>
+      <div style={{ width: 420 }}>
+        <ReqorePanel className='padded-rows' label='Recent runs' dividers flat={false} fluid>
+          {DIVIDED_RUNS.map(({ name, words }) => (
+            <ReqoreP key={name}>
+              {name}: {words}
+            </ReqoreP>
+          ))}
+        </ReqorePanel>
+      </div>
+      <div style={{ width: 420 }}>
+        <ReqorePanel
+          className='unpadded-rows'
+          label='Recent runs'
+          dividers
+          padded={false}
+          flat={false}
+          fluid
+        >
+          {DIVIDED_RUNS.map(({ name, words }) => (
+            <ReqoreEntityRow
+              key={name}
+              label={name}
+              description={words}
+              icon='RefreshLine'
+              transparent
+              flat
+              rounded={false}
+            />
+          ))}
+        </ReqorePanel>
+      </div>
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    await expectRowsDivided(requiredElement('.padded-rows', 'the padded panel', canvasElement), 8);
+    const unpadded = requiredElement('.unpadded-rows', 'the unpadded panel', canvasElement);
+    await expectRowsDivided(unpadded, 0);
+    // unpadded: the lines reach the card's sides
+    const card = unpadded.getBoundingClientRect();
+    const line = unpadded.querySelectorAll('.reqore-panel-content-item')[1].getBoundingClientRect();
+    await expect(Math.round(line.left - card.left)).toBeLessThanOrEqual(1);
+    await expect(Math.round(card.right - line.right)).toBeLessThanOrEqual(1);
+  },
+};
+
+/** An outer panel whose title pins, and an inner one whose title pins under it. */
+const StackedStickyTitles = () => {
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  // The inner title pins where the outer one ends: its height, measured, as a host measures it.
+  const [offset, setOffset] = useState(0);
+  useLayoutEffect(() => {
+    const measure = () => {
+      // the first title in the scroller is the outer panel's: it comes before its content
+      const outerTitle = scrollerRef.current?.querySelector('.reqore-panel-title');
+      if (outerTitle) {
+        setOffset(outerTitle.getBoundingClientRect().height);
+      }
+    };
+    measure();
+    document.fonts?.ready.then(measure);
+  }, []);
+  return (
+    <div
+      ref={scrollerRef}
+      data-testid='stacked-scroller'
+      style={{ height: 360, width: 520, overflow: 'auto' }}
+    >
+      <ReqorePanel
+        className='outer-panel'
+        label='Recent runs'
+        stickyHeader
+        contentStyle={{ overflow: 'visible' }}
+        flat={false}
+        fluid
+      >
+        <ReqoreP>{message.slice(0, 300)}</ReqoreP>
+        <ReqoreVerticalSpacer height={10} />
+        <ReqorePanel
+          className='inner-panel'
+          label='order-sync'
+          stickyHeader
+          stickyHeaderOffset={offset}
+          flat={false}
+          fluid
+        >
+          <ReqoreP>{message}</ReqoreP>
+        </ReqorePanel>
+        <ReqoreVerticalSpacer height={10} />
+        <ReqoreP>{message.slice(0, 1200)}</ReqoreP>
+      </ReqorePanel>
+    </div>
+  );
+};
+
+export const StackedStickyTitlesLeaveNoSeam: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders a panel whose title pins, holding a panel whose title pins under it, scrolled until both are stuck. The inner title sits flush under the outer one, and paints 2px of its surface above itself, under the outer title, so at a fractional zoom no row opens between them for the text scrolling under both to show through. At rest it paints nothing above itself.",
+      },
+    },
+    chromatic: { viewports: [600] },
+  },
+  render: () => <StackedStickyTitles />,
+  play: async ({ canvasElement }) => {
+    const scroller = requiredElement('[data-testid="stacked-scroller"]', 'the scroller', canvasElement);
+    const inner = requiredElement('.inner-panel', 'the inner panel', canvasElement);
+    // both titles pin once their panels are measured as tall enough
+    const [outerTitle, innerTitle] = await waitFor(() => [
+      stickyHeaderOf(requiredElement('.outer-panel', 'the outer panel', canvasElement)),
+      stickyHeaderOf(inner),
+    ]);
+    // computed as `<colour> 0px -2px 0px 0px`
+    const overlap = new RegExp(`0px -${PANEL_PINNED_OVERLAP_PX}px 0px 0px$`);
+    // at rest: nothing painted above the inner title
+    await expect(getComputedStyle(innerTitle).boxShadow).toBe('none');
+    // scrolled until the inner panel's top is well under the outer title
+    scroller.scrollTop +=
+      inner.getBoundingClientRect().top - outerTitle.getBoundingClientRect().bottom + 160;
+    await waitFor(() => {
+      const outerBox = outerTitle.getBoundingClientRect();
+      const innerBox = innerTitle.getBoundingClientRect();
+      // both stuck: the outer at the scroller's top, the inner flush under it
+      expect(Math.abs(outerBox.top - scroller.getBoundingClientRect().top)).toBeLessThan(0.5);
+      expect(Math.abs(innerBox.top - outerBox.bottom)).toBeLessThan(0.5);
+      expect(getComputedStyle(innerTitle).boxShadow).toMatch(overlap);
+      // the band is under the outer title: the outer title is what is drawn just above the seam
+      const x = innerBox.left + 60;
+      const above = document.elementFromPoint(x, outerBox.bottom - 1);
+      expect(above && outerTitle.contains(above)).toBe(true);
+      const below = document.elementFromPoint(x, innerBox.top + 1);
+      expect(below && innerTitle.contains(below)).toBe(true);
+    });
+  },
+};
+
+/** A section that says what it holds while collapsed, and opens at a press on what it says. */
+const SummarisedSection = () => {
+  const [collapsed, setCollapsed] = useState(true);
+
+  return (
+    <ReqorePanel
+      className='summarised-rules'
+      label='Alert rules'
+      collapsible
+      isCollapsed={collapsed}
+      onCollapseChange={(value) => setCollapsed(!!value)}
+      collapsedContent={
+        <ReqoreP
+          className='rules-summary'
+          effect={{ opacity: 0.7 }}
+          onClick={() => setCollapsed(false)}
+        >
+          3 rules, 1 paused
+        </ReqoreP>
+      }
+    >
+      <ReqoreP>Notify on-call when a queue backs up for 5 minutes.</ReqoreP>
+      <ReqoreP>Email the team when an export fails twice.</ReqoreP>
+      <ReqoreP>Paused: page someone when a payment is retried.</ReqoreP>
+    </ReqorePanel>
+  );
+};
+
+export const ACollapsedPanelSaysWhatItHolds: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a collapsed section that says what it holds (`collapsedContent`: "3 rules, 1 paused") in its content\'s frame, its title drawn as over content, above an open section for comparison. A press on the line opens the section; collapsed again, the line comes back.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical gapSize='big' style={{ width: 520, maxWidth: '100%' }}>
+      <SummarisedSection />
+      <ReqorePanel className='open-schedules' label='Schedules' collapsible>
+        <ReqoreP>Every night at 2:00, and on the first of each month.</ReqoreP>
+      </ReqorePanel>
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    const rules = await waitFor(() =>
+      requiredElement('.summarised-rules', 'the collapsed section', canvasElement)
+    );
+    const summary = await waitFor(() =>
+      requiredElement('.reqore-panel-collapsed-content', "the collapsed section's line", rules)
+    );
+    await expect(rules.querySelector('.reqore-panel-content')).toBeNull();
+
+    // in the content's frame: its words start where the open section's do
+    const words = summary.querySelector('.rules-summary')!.getBoundingClientRect();
+    const openWords = canvasElement
+      .querySelector('.open-schedules .reqore-panel-content .reqore-paragraph')!
+      .getBoundingClientRect();
+    await expect(Math.abs(words.left - openWords.left)).toBeLessThan(1);
+
+    await userEvent.click(summary.querySelector('.rules-summary')!);
+    await waitFor(() =>
+      expect(rules.querySelector('.reqore-panel-content')?.textContent).toContain('on-call')
+    );
+    await expect(rules.querySelector('.reqore-panel-collapsed-content')).toBeNull();
+
+    await userEvent.click(rules.querySelector('[aria-label="Hide"]')!);
+    await waitFor(() =>
+      expect(rules.querySelector('.reqore-panel-collapsed-content')?.textContent).toBe(
+        '3 rules, 1 paused'
+      )
+    );
+  },
+};
+
+/** The title of the panel with the class `name`, as drawn. */
+const titleHeadingOf = (name: string) =>
+  requiredElement<HTMLElement>(`.${name} .reqore-label-editor`, `the title of ${name}`);
+const fontPx = (element: Element) => parseFloat(getComputedStyle(element).fontSize);
+/** The title's font-size is moving: a transition of it is running. */
+const titleSizeMoves = (heading: HTMLElement) =>
+  heading
+    .getAnimations()
+    .some((animation) => (animation as CSSTransition).transitionProperty === 'font-size');
+
+const TitleOfItsOwnSize = () => {
+  const [folded, setFolded] = useState(false);
+
+  return (
+    <div style={{ width: 640 }}>
+      <ReqoreControlGroup vertical fluid gapSize='big'>
+        <ReqoreButton className='fold-the-header' fixed onClick={() => setFolded(!folded)}>
+          {folded ? 'Unfold the header' : 'Fold the header'}
+        </ReqoreButton>
+        <ReqorePanel
+          className='title-own-size'
+          label='Order fulfilment'
+          size='small'
+          labelTextSize={folded ? 20 : 32}
+          flat={false}
+        >
+          <ReqoreP>Every order placed today, from checkout to the carrier.</ReqoreP>
+        </ReqorePanel>
+        <div style={{ width: 260 }}>
+          <ReqorePanel
+            className='title-own-size-narrow'
+            label='Order fulfilment for every warehouse'
+            size='small'
+            labelTextSize={32}
+            flat={false}
+          >
+            <ReqoreP>The same title in a narrow panel.</ReqoreP>
+          </ReqorePanel>
+        </div>
+      </ReqoreControlGroup>
+    </div>
+  );
+};
+
+export const ATitleDrawnAtASizeOfItsOwn: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders two small panels whose titles are drawn at 32px (`labelTextSize`), larger than a small heading: the wide one at 32px, the 260px one shrunk below 32px to fit. Folding the header sets the first title to 20px and unfolding it sets it back, and the title moves to each size on the fold timing rather than jumping.',
+      },
+    },
+  },
+  render: () => <TitleOfItsOwnSize />,
+  play: async () => {
+    const heading = () => titleHeadingOf('title-own-size');
+    await waitFor(() => expect(fontPx(heading())).toBe(32));
+    // the narrow one shrinks from the same ceiling to fit, and keeps its words
+    await waitFor(() => expect(fontPx(titleHeadingOf('title-own-size-narrow'))).toBeLessThan(32));
+    await expect(fontPx(titleHeadingOf('title-own-size-narrow'))).toBeGreaterThan(16);
+    await expectTitleWhole(
+      requiredElement<HTMLElement>('.reqore-panel.title-own-size-narrow', 'the narrow panel')
+    );
+
+    const fold = requiredElement<HTMLElement>('.fold-the-header', 'the fold button');
+    // the title's own transition, run with the capture's stylesheet off the page
+    await withTheCaptureSheetLifted(async () => {
+      await userEvent.click(fold);
+      // the same heading, moving to its new size
+      await waitFor(() => expect(titleSizeMoves(heading())).toBe(true));
+      await waitFor(() => expect(fontPx(heading())).toBe(20));
+      await waitFor(() => expect(titleSizeMoves(heading())).toBe(false));
+
+      await userEvent.click(fold);
+      await waitFor(() => expect(titleSizeMoves(heading())).toBe(true));
+      await waitFor(() => expect(fontPx(heading())).toBe(32));
+      await waitFor(() => expect(titleSizeMoves(heading())).toBe(false));
+    });
+  },
+};
+
+const STUCK_SECTION_ROWS = Array.from(
+  { length: 14 },
+  (_, index) => `Step ${index + 1}: read the order, check the stock, book the carrier`
+);
+
+const StuckTitleBox = ({ surface }: { surface: 'blur' | 'panel' }) => {
+  const [stuck, setStuck] = useState(false);
+
+  return (
+    <ReqoreControlGroup vertical gapSize='small' className={`stuck-${surface}`}>
+      <ReqoreTag
+        className='stuck-says'
+        label={`${surface === 'panel' ? "The panel's surface" : 'A blur'}: ${
+          stuck ? 'stuck' : 'at rest'
+        }`}
+      />
+      <div
+        className='stuck-scroll'
+        style={{ height: 260, width: 300, overflowY: 'auto', display: 'flex', flexFlow: 'column' }}
+      >
+        <ReqorePanel
+          label='Steps'
+          stickyHeader
+          stickyHeaderSurface={surface}
+          onStickyHeaderStuckChange={setStuck}
+          flat
+          minimal
+          raised
+          size='small'
+          padded
+        >
+          {STUCK_SECTION_ROWS.map((row) => (
+            <ReqoreP key={row}>{row}</ReqoreP>
+          ))}
+        </ReqorePanel>
+      </div>
+    </ReqoreControlGroup>
+  );
+};
+
+const isClear = (colour: string) => colour === 'transparent' || /rgba\(.+,\s*0\)$/.test(colour);
+
+export const AStuckTitlePaintsThePanel: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders two minimal sticky sections scrolled so their titles are stuck. The left title keeps the default, a blur, which the screenshot does not draw, so there the steps show through its words; the right one paints the panel's own surface (`stickyHeaderSurface='panel'`), so no step shows through. Each tag above says whether its title is stuck, as the panel reports it.",
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup gapSize='big' verticalAlign='flex-start'>
+      <StuckTitleBox surface='blur' />
+      <StuckTitleBox surface='panel' />
+    </ReqoreControlGroup>
+  ),
+  play: async () => {
+    for (const surface of ['blur', 'panel']) {
+      const box = requiredElement<HTMLElement>(`.stuck-${surface}`, `the ${surface} box`);
+      const scroller = box.querySelector<HTMLElement>('.stuck-scroll')!;
+      const panel = scroller.querySelector<HTMLElement>('.reqore-panel')!;
+      const title = panel.querySelector<HTMLElement>('.reqore-panel-title')!;
+      await expect(title.getAttribute('data-stuck')).toBeNull();
+      await expect(box.querySelector('.stuck-says')!.textContent).toContain('at rest');
+
+      scroller.scrollTop = 140;
+      fireEvent.scroll(scroller);
+      await waitFor(() => expect(title.getAttribute('data-stuck')).toBe('true'));
+      await waitFor(() => expect(box.querySelector('.stuck-says')!.textContent).toContain('stuck'));
+      const background = getComputedStyle(title).backgroundColor;
+
+      if (surface === 'panel') {
+        await expect(isClear(background)).toBe(false);
+        await expect(background).toBe(getComputedStyle(panel).backgroundColor);
+      } else {
+        await expect(isClear(background)).toBe(true);
+      }
+    }
+  },
+};
+
+/** A bar of three actions too long for a phone's line, the last one a control the page draws. */
+const OWN_ACTION_BOTTOM_ACTIONS: IReqorePanelProps['bottomActions'] = [
+  { label: 'Close', icon: 'CloseLine', responsive: false, position: 'left' },
+  {
+    label: 'Save and run the case again',
+    icon: 'PlayLine',
+    intent: 'info',
+    responsive: false,
+    position: 'right',
+  },
+  {
+    as: ReqoreButton,
+    props: { className: 'story-own-action', icon: 'TimeLine', children: 'Run it when a run ends' },
+    responsive: false,
+    position: 'right',
+  },
+];
+
+export const ACustomActionFillsTheStackedBar: Story = {
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          'Renders a panel on a phone whose bottom bar holds Close, Save and run the case again, and a control the page draws itself (Run it when a run ends). They do not fit on one line, so the bar stacks them, and the page\'s own control is as wide as the bar, as the other two are.',
+      },
+    },
+  },
+  render: () => (
+    <div className='own-action-bar' style={{ width: '100%' }}>
+      <ReqorePanel label='Run the test' bottomActions={OWN_ACTION_BOTTOM_ACTIONS}>
+        <ReqoreP>The test runs against this instance with the case's own data.</ReqoreP>
+      </ReqorePanel>
+    </div>
+  ),
+  play: async () => {
+    await withViewport(PHONE_VIEWPORT.width, PHONE_VIEWPORT.height, async () => {
+      const bar = await waitFor(() =>
+        requiredElement<HTMLElement>('.own-action-bar .reqore-panel-bottom-actions', 'the bar')
+      );
+      await waitFor(() => expect(bar.dataset.stacked).toBe('true'));
+      const own = requiredElement<HTMLElement>('.story-own-action', "the page's own control");
+      const buttons = [...bar.querySelectorAll<HTMLElement>('.reqore-button')];
+      await expect(buttons).toContain(own);
+      const widths = buttons.map((button) => button.getBoundingClientRect().width);
+      // all one width, the bar's
+      await expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(1);
+      await expect(own.getBoundingClientRect().width).toBeGreaterThan(
+        bar.getBoundingClientRect().width * 0.8
+      );
+    });
+  },
+};
+
+const LONG_TOKEN =
+  'order-fulfilment-warehouse-dispatch-queue-for-every-region-and-every-carrier-of-the-shop';
+const SHORT_COLUMN_ROWS = Array.from({ length: 20 }, (_, index) => `Run ${index + 1} finished`);
+
+const ShortColumn = ({ shrinks }: { shrinks: boolean }) => (
+  <div
+    className={shrinks ? 'short-column-shrinks' : 'short-column-plain'}
+    style={{
+      height: 280,
+      width: 260,
+      display: 'grid',
+      gridTemplateRows: 'auto 1fr',
+      gap: 8,
+      outline: '1px dashed rgba(127, 127, 127, 0.6)',
+    }}
+  >
+    <ReqoreP>{shrinks ? 'Told to shrink' : 'Not told'}</ReqoreP>
+    <ReqorePanel label='Recent runs' stickyHeader shrinkHeight={shrinks} flat={false} size='small'>
+      {SHORT_COLUMN_ROWS.map((row) => (
+        <ReqoreP key={row}>{row}</ReqoreP>
+      ))}
+    </ReqorePanel>
+  </div>
+);
+
+export const APanelShrinksToItsParent: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders two sticky-header panels side by side in a 560px grid of two equal columns, each holding a name with no place to break: each stays half the grid wide and scrolls its line. Under them, two 280px columns hold a sticky-header panel of twenty rows: the one told to shrink (`shrinkHeight`) ends at its column\'s bottom and scrolls its rows; the other runs past it.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical gapSize='big'>
+      <div
+        className='two-columns'
+        style={{ width: 560, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}
+      >
+        {['Dispatch queue', 'Return queue'].map((label) => (
+          <ReqorePanel key={label} label={label} stickyHeader flat={false} size='small'>
+            <ReqoreP style={{ whiteSpace: 'nowrap', overflowWrap: 'normal' }}>{LONG_TOKEN}</ReqoreP>
+          </ReqorePanel>
+        ))}
+      </div>
+      <ReqoreControlGroup gapSize='big' verticalAlign='flex-start'>
+        <ShortColumn shrinks={false} />
+        <ShortColumn shrinks />
+      </ReqoreControlGroup>
+    </ReqoreControlGroup>
+  ),
+  play: async () => {
+    const grid = requiredElement<HTMLElement>('.two-columns', 'the grid');
+    const panels = [...grid.querySelectorAll<HTMLElement>(':scope > .reqore-panel')];
+    await expect(panels).toHaveLength(2);
+    const [first, second] = panels.map((panel) => panel.getBoundingClientRect().width);
+    await expect(Math.abs(first - second)).toBeLessThanOrEqual(1);
+    await expect(first + second).toBeLessThanOrEqual(grid.getBoundingClientRect().width);
+    for (const panel of panels) {
+      const content = panel.querySelector<HTMLElement>('.reqore-panel-content')!;
+      await expect(content.scrollWidth).toBeGreaterThan(content.clientWidth);
+    }
+
+    const shrinks = requiredElement<HTMLElement>('.short-column-shrinks', 'the shrinking column');
+    const plain = requiredElement<HTMLElement>('.short-column-plain', 'the plain column');
+    const bottomOf = (element: Element) => element.getBoundingClientRect().bottom;
+    const shrunk = shrinks.querySelector<HTMLElement>('.reqore-panel')!;
+    await expect(bottomOf(shrunk)).toBeLessThanOrEqual(bottomOf(shrinks) + 0.5);
+    const rows = shrunk.querySelector<HTMLElement>('.reqore-panel-content')!;
+    await expect(rows.scrollHeight).toBeGreaterThan(rows.clientHeight);
+    await expect(bottomOf(plain.querySelector('.reqore-panel')!)).toBeGreaterThan(bottomOf(plain));
   },
 };

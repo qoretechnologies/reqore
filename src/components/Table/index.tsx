@@ -13,6 +13,7 @@ import React, {
   useState,
 } from 'react';
 import { useUpdateEffect } from 'react-use';
+import { useCombinedRefs } from '../../hooks/useCombinedRefs';
 import { useMeasuredSize } from '../../hooks/useMeasuredSize';
 import { css } from 'styled-components';
 import styled from '../../helpers/styled';
@@ -118,6 +119,12 @@ const StyledTableScrollTop = styled.div`
 `;
 
 export interface IReqoreTableColumn extends IReqoreIntent {
+  /**
+   * The column's id. Every cell drawn for it carries it as `data-reqore-table-column-id`, in each
+   * row and in the header, so a host can find a row's cell by its column (a column group's own
+   * header, which is no column, carries none). The table's own columns are `selectbox` and
+   * `expander`.
+   */
   dataId: string;
   show?: boolean;
   enabled?: boolean;
@@ -239,11 +246,66 @@ export interface IReqoreTableRowData {
   _intent?: TReqoreIntent;
   _disabled?: boolean;
   /**
+   * An effect the row's cells draw on their words, beside `_intent` and `_disabled`: a row of
+   * something just removed, struck through and dimmed (`{ lineThrough: true, opacity: 0.55 }`). It
+   * is drawn on each cell's box, so a cell's own content takes what it does not set itself, and a
+   * strike and a dimming reach all of it. A pinned cell stays opaque, its content dimmed by its own
+   * paint laid over it, and a cell of actions keeps its buttons as they are: an enabled button is
+   * never drawn dim. A disabled row is already dimmed, so its `opacity` is not drawn.
+   */
+  _effect?: TReqoreTableRowEffect;
+  /**
    * Per-row override for the cell max-height. Takes precedence over the table-level
    * `maxCellHeight` but is still overridden by a column's `cell.maxHeight`.
    */
   _maxHeight?: number;
 }
+
+/**
+ * The parts of an effect a row's cells draw (`_effect`): what it does to words, and the filters and
+ * opacity of the cell. Its size, alignment, wrapping and border are the table's own, by column, and
+ * a part not named here is not drawn, whatever the object holds.
+ */
+export const REQORE_TABLE_ROW_EFFECT_KEYS = [
+  'spaced',
+  'uppercase',
+  'weight',
+  'italic',
+  'underline',
+  'lineThrough',
+  'tabularNums',
+  'color',
+  'fontFamily',
+  'grayscale',
+  'blur',
+  'sepia',
+  'invert',
+  'opacity',
+  'brightness',
+  'contrast',
+  'saturate',
+] as const;
+export type TReqoreTableRowEffect = Pick<
+  IReqoreEffect,
+  (typeof REQORE_TABLE_ROW_EFFECT_KEYS)[number]
+>;
+
+/** What `renderExpandedRow` is told besides the row. */
+export interface IReqoreTableExpandedRowContext {
+  /**
+   * The row the panel opened from: its element (`.reqore-table-row`, or the root a custom
+   * `rowComponent` draws), whose cells carry their column's `data-reqore-table-column-id`. Read it
+   * in an effect or a handler, where it is the row as drawn: while the table renders, the row may
+   * not be drawn yet, and while the table only asks whether a row has anything to show, it is
+   * `null`.
+   */
+  rowRef: React.RefObject<HTMLElement>;
+}
+
+/** What `renderExpandedRow` is told while the table only asks whether a row has anything to show. */
+const NO_ROW_DRAWN: IReqoreTableExpandedRowContext = Object.freeze({
+  rowRef: Object.freeze({ current: null }),
+});
 
 export type IReqoreTableRowClick = (data: IReqoreTableRowData) => void;
 export type IReqoreTableData = IReqoreTableRowData[];
@@ -257,6 +319,13 @@ export interface IReqoreTableProps extends IReqorePanelProps {
   wrapperSize?: TSizes;
 
   paging?: TReqorePaginationType<IReqoreTableRowData>;
+
+  /**
+   * The table's body (`.reqore-table-body`), the element its rows scroll in, for a host to
+   * measure with an observer of its own: its `scrollHeight` is the height the rows take whole,
+   * virtualised or not. It is `null` while the table has no rows to draw.
+   */
+  bodyRef?: React.Ref<HTMLDivElement>;
 
   sort?: IReqoreTableSort;
   onSortChange?: (sort?: IReqoreTableSort) => void;
@@ -349,7 +418,10 @@ export interface IReqoreTableProps extends IReqorePanelProps {
    * out by its width — wrapping text, a diagram — is therefore laid out for
    * what the reader can see, on a phone as on a desktop.
    */
-  renderExpandedRow?: (row: IReqoreTableRowData) => React.ReactNode;
+  renderExpandedRow?: (
+    row: IReqoreTableRowData,
+    context: IReqoreTableExpandedRowContext
+  ) => React.ReactNode;
   /**
    * Rows expanded on first render, when expansion is uncontrolled. Rows are
    * named by their expansion identity — see `_expandId`.
@@ -865,6 +937,7 @@ const ReqoreTable = ({
   filtered: filteredByPage,
   headerCellComponent,
   headerEffect,
+  bodyRef,
   headerDividers = true,
   actionsRevealOn = 'always',
   sortIndicator = 'wash',
@@ -918,6 +991,8 @@ const ReqoreTable = ({
   ...rest
 }: IReqoreTableProps) => {
   const mainTableRef = useRef<HTMLDivElement>(null);
+  // the body is drawn with the table's own ref and the host's, when it gives one
+  const { setRef: setBodyRef } = useCombinedRefs<HTMLDivElement>(mainTableRef, bodyRef);
   const mainHeaderRef = useRef<HTMLDivElement>(null);
 
   // The body is the table's sideways scroller. The header is scrolled WITH it (the body
@@ -1438,7 +1513,7 @@ const ReqoreTable = ({
 
             // A row with nothing to show gets no control — an expander that
             // opens an empty panel is worse than no expander.
-            if (!renderExpandedRow(row)) return [];
+            if (!renderExpandedRow(row, NO_ROW_DRAWN)) return [];
 
             const expandId = getExpandId(row);
             const isOpen = activeExpanded.some((id) => id.toString() === `${expandId}`);
@@ -1977,7 +2052,7 @@ const ReqoreTable = ({
         />
         {count(items) === 0 ? null : (
           <ReqoreTableBody
-            ref={mainTableRef}
+            ref={setBodyRef}
             headerRef={mainHeaderRef}
             data={items}
             columns={finalColumns}

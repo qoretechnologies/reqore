@@ -9,15 +9,31 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { useMount, useUnmount } from 'react-use';
+import { useLatest, useMount, useUnmount } from 'react-use';
 import { css } from 'styled-components';
 import { ReqoreButton, ReqoreDrawer } from '../..';
 import { reqoreMedia } from '../../constants/breakpoints';
-import { CONTROL_GROUP_COLLAPSE_VARIABLE } from '../../constants/controlGroup';
+import {
+  CONTROL_GROUP_COLLAPSE_VARIABLE,
+  CONTROL_GROUP_STICKY_Z_INDEX,
+} from '../../constants/controlGroup';
 import { GAP_FROM_SIZE, RADIUS_FROM_SIZE, TSizes } from '../../constants/sizes';
 import { IReqoreTheme } from '../../constants/theme';
+import { ReqoreTypeScaleScope } from '../../containers/ThemeProvider';
+import {
+  IReqoreControlGroupContext,
+  ReqoreControlGroupContext,
+} from '../../context/ControlGroupContext';
+import { getMainBackgroundColor } from '../../helpers/colors';
+import {
+  everyChildShowsWhole,
+  getScrollableAncestor,
+  getScrollportInset,
+  getSurfaceBehind,
+} from '../../helpers/layout';
 import styled, { omitStyleProps } from '../../helpers/styled';
 import { useCloneThroughFragments } from '../../hooks/useCloneThroughFragments';
+import { useReqoreTheme } from '../../hooks/useTheme';
 import {
   IReqoreIntent,
   IWithReqoreCustomTheme,
@@ -80,6 +96,22 @@ export interface IReqoreControlGroupComponentProps
    * shown when a responsive control group collapses items into a menu.
    */
   hiddenItemsLabel?: string;
+  /**
+   * Keep the group pinned to the top of the area it scrolls in: `true` at its top, or a number of px below it
+   * (under something pinned above it). The line is the area's top edge, not below its padding, as a panel's
+   * sticky title pins. Pinned, the group spans the line it sits on and paints the colour behind it, so what
+   * scrolls under it does not show through or beside it and at rest nothing changes, and it is drawn over a
+   * table's pinned columns and a sticky title.
+   */
+  sticky?: boolean | number;
+  /**
+   * Told whether every child shows whole: none drawn past the group's left or right edge, and no words cut by
+   * their ellipsis (a button's label, a tag's). Told once the group is drawn, then each time the answer changes:
+   * as the group or a child is resized, a child comes or goes, or words change. Told in the frame after the
+   * change, so a host that answers by moving a child elsewhere (into a menu) does not move the layout inside
+   * the measurement that told it. In a `responsive` group it follows what the row still shows.
+   */
+  onFitChange?: (fits: boolean) => void;
 }
 
 export interface IReqoreControlGroupProps
@@ -90,6 +122,10 @@ export interface IReqoreControlGroupProps
 
 export interface IReqoreControlGroupStyle extends IReqoreControlGroupProps {
   theme: IReqoreTheme;
+  /** Pinned (`sticky`): the px from the scroll area's content top to the line it pins to. */
+  $stickyTop?: number;
+  /** Pinned: the colour behind the group, painted under its children. */
+  $surface?: string;
 }
 
 export const StyledReqoreControlGroup = styled(StyledEffect).withConfig({
@@ -174,6 +210,17 @@ export const StyledReqoreControlGroup = styled(StyledEffect).withConfig({
       }
     `}
 
+  ${({ $stickyTop, $surface, theme }) =>
+    $stickyTop !== undefined &&
+    css`
+      position: sticky;
+      top: ${$stickyTop}px;
+      /* across the whole line it sits on, so what scrolls under it does not show beside its children */
+      align-self: stretch;
+      z-index: ${CONTROL_GROUP_STICKY_Z_INDEX};
+      background-color: ${$surface ?? getMainBackgroundColor(theme)};
+    `}
+
   ${({ stack, wrap }) => {
     if (!stack) return undefined;
 
@@ -197,6 +244,9 @@ export const StyledReqoreControlGroup = styled(StyledEffect).withConfig({
     `;
   }}
 `;
+
+/** A group that is not pinned: nothing measured. */
+const NOT_PINNED: { inset: number; surface?: string } = Object.freeze({ inset: 0 });
 
 /**
  * Drops keys whose value is `undefined`, so a prop the group has nothing to say
@@ -270,6 +320,8 @@ const ReqoreControlGroup = memo(
     responsive,
     overflowButtonProps,
     hiddenItemsLabel = 'Hidden items',
+    sticky,
+    onFitChange,
     ...rest
   }, externalRef) => {
     const isStack = stack || isInsideStackGroup;
@@ -326,6 +378,94 @@ const ReqoreControlGroup = memo(
 
       return count < 0 ? 0 : count;
     }, [children]);
+
+    /* What the group tells its children (`useReqoreControlGroup`). */
+    const groupContext = useMemo<IReqoreControlGroupContext>(
+      () => ({ size, vertical: !!isVertical, stack: !!isStack, childrenCount: realChildCount }),
+      [size, isVertical, isStack, realChildCount]
+    );
+
+    /* Pinned (`sticky`): the line it pins to and the colour it paints. Sticky resolves below the scroll area's
+       padding, and what scrolls under the group showed through that gap above it, so the padding is taken off
+       its top, as a panel's sticky title does. Measured again as the area is resized (its padding can follow
+       the window) and with the theme (the colour behind follows it). */
+    const stickyLine = sticky === true ? 0 : typeof sticky === 'number' ? sticky : undefined;
+    const theme = useReqoreTheme();
+    const [stickyPlace, setStickyPlace] = useState<{ inset: number; surface?: string }>(NOT_PINNED);
+
+    useLayoutEffect(() => {
+      const element = ref.current;
+      if (stickyLine === undefined || !element) return undefined;
+      const scrollArea = getScrollableAncestor(element);
+      let frame = 0;
+      const place = () => {
+        frame = 0;
+        const inset = getScrollportInset(scrollArea).padding;
+        const surface = getSurfaceBehind(element);
+        setStickyPlace((placed) =>
+          placed.inset === inset && placed.surface === surface ? placed : { inset, surface }
+        );
+      };
+      place();
+      // a resize moves the group in the next frame, not inside the callback that reported it
+      const later = () => {
+        if (!frame) frame = requestAnimationFrame(place);
+      };
+      const resizes =
+        scrollArea && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(later) : undefined;
+      if (scrollArea) resizes?.observe(scrollArea);
+      window.addEventListener('resize', later, { passive: true });
+      return () => {
+        resizes?.disconnect();
+        window.removeEventListener('resize', later);
+        if (frame) cancelAnimationFrame(frame);
+      };
+    }, [stickyLine, theme]);
+
+    /* `onFitChange`: measured in the frame after the change, told only when the answer changes. */
+    const onFit = useLatest(onFitChange);
+    const tellsFit = !!onFitChange;
+
+    useEffect(() => {
+      const element = ref.current;
+      if (!tellsFit || !element) return undefined;
+      let frame = 0;
+      let told: boolean | undefined;
+      const tell = () => {
+        frame = 0;
+        const fits = everyChildShowsWhole(element);
+        if (fits !== told) {
+          told = fits;
+          onFit.current?.(fits);
+        }
+      };
+      const later = () => {
+        if (!frame) frame = requestAnimationFrame(tell);
+      };
+      const resizes = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(later) : undefined;
+      const watchChildren = () => {
+        resizes?.disconnect();
+        resizes?.observe(element);
+        Array.from(element.children).forEach((child) => resizes?.observe(child));
+      };
+      watchChildren();
+      const changes =
+        typeof MutationObserver !== 'undefined'
+          ? new MutationObserver((records) => {
+              if (records.some((record) => record.target === element && record.type === 'childList')) {
+                watchChildren();
+              }
+              later();
+            })
+          : undefined;
+      changes?.observe(element, { childList: true, subtree: true, characterData: true });
+      tell();
+      return () => {
+        resizes?.disconnect();
+        changes?.disconnect();
+        if (frame) cancelAnimationFrame(frame);
+      };
+    }, [tellsFit, onFit]);
 
     const checkIfOverflowing = useCallback(() => {
       return (
@@ -811,9 +951,16 @@ const ReqoreControlGroup = memo(
           stack={isStack}
           verticalAlign={verticalAlign}
           horizontalAlign={horizontalAlign}
+          $stickyTop={stickyLine === undefined ? undefined : stickyLine - stickyPlace.inset}
+          $surface={stickyLine === undefined ? undefined : stickyPlace.surface}
           className={`${className || ''} reqore-control-group${wrap ? ' reqore-control-group-wrapped' : ''}`}
         >
-          {clone(_children)}
+          {/* the group's text sizes reach everything inside it, not only its direct children */}
+          <ReqoreTypeScaleScope typeScale={customTheme?.typeScale}>
+            <ReqoreControlGroupContext.Provider value={groupContext}>
+              {clone(_children)}
+            </ReqoreControlGroupContext.Provider>
+          </ReqoreTypeScaleScope>
         </StyledReqoreControlGroup>
       </>
     );

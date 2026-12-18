@@ -696,3 +696,27 @@ describe('ReqoreTag inline', () => {
     expect(window.getComputedStyle(tag).display).toBe('inline-flex');
   });
 });
+
+test('labelRef reaches the element that cuts the label, and no attribute', () => {
+  const LONG = 'https://host/webhooks/payment-notifications';
+  const end = React.createRef<HTMLSpanElement>();
+
+  renderTag({ label: LONG, maxWidth: '20ch', labelRef: end });
+  expect(end.current).toBe(tagLabel());
+  expect(tag()).not.toHaveAttribute('labelref');
+  expect(tag()).not.toHaveAttribute('labelRef');
+  cleanup();
+
+  const middle = React.createRef<HTMLSpanElement>();
+
+  renderTag({ label: LONG, maxWidth: '20ch', truncate: 'middle', labelRef: middle });
+  expect(middle.current).toBe(document.querySelector('.reqore-tag-label-head'));
+  cleanup();
+
+  // a keyed tag draws its label in its own box, which cuts it
+  const keyed = React.createRef<HTMLSpanElement>();
+
+  renderTag({ label: 'Orders', labelKey: 'Kind', labelRef: keyed });
+  expect(keyed.current).toHaveTextContent('Orders');
+  expect(keyed.current?.parentElement).toHaveClass('reqore-tag-content');
+});

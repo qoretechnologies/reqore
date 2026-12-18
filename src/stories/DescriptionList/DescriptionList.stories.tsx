@@ -1,10 +1,14 @@
 import { StoryObj } from '@storybook/react';
-import { expect } from 'storybook/test';
+import { CSSProperties } from 'react';
+import { expect, waitFor } from 'storybook/test';
 import ReqoreControlGroup from '../../components/ControlGroup';
 import {
+  DESCRIPTION_LIST_LABEL_COLUMN_VAR,
   IReqoreDescriptionListProps,
   ReqoreDescriptionList,
 } from '../../components/DescriptionList';
+import { StoryRowBox } from '../utils/rowBoxes';
+import { PHONE_STORY } from '../utils/touchScreen';
 import { ReqoreSpan } from '../../components/Span';
 import ReqoreTag from '../../components/Tag';
 import { ReqoreButton, ReqoreDropdown } from '../../index';
@@ -609,5 +613,267 @@ export const SeparatorDoesNotChangeRowHeight: Story = {
     ).map((row) => Math.round(row.getBoundingClientRect().height));
     await expect(heights.length).toBeGreaterThan(1);
     await expect(new Set(heights).size, `row heights: ${heights.join(', ')}`).toBe(1);
+  },
+};
+
+const EXPORT_ITEMS: IReqoreDescriptionListProps['items'] = [
+  { key: 'name', label: 'Name', content: 'nightly-export' },
+  { key: 'last', label: 'Last successful run', content: '5/17/2026, 12:00 AM · 1 day ago' },
+  { key: 'owner', label: 'Owner', content: 'Operations' },
+  { key: 'id', label: 'ID', content: '#42' },
+];
+
+const SCHEDULE_ITEMS: IReqoreDescriptionListProps['items'] = [
+  { key: 'schedule', label: 'Schedule', content: 'Every night at 02:00' },
+  { key: 'zone', label: 'Time zone', content: 'Europe/Prague' },
+];
+
+const RETRY_ITEMS: IReqoreDescriptionListProps['items'] = [
+  { key: 'retries', label: 'Retries', content: '3, a minute apart' },
+  { key: 'alert', label: 'Alert after', content: 'The second failure in a row' },
+];
+
+/** The rounded box of an element, for comparing edges. */
+const box = (element: Element) => {
+  const { left, right, top, bottom, width, height } = element.getBoundingClientRect();
+  return {
+    left: Math.round(left),
+    right: Math.round(right),
+    top: Math.round(top),
+    bottom: Math.round(bottom),
+    width: Math.round(width),
+    height: Math.round(height),
+  };
+};
+
+const valuesOf = (root: ParentNode) =>
+  Array.from(root.querySelectorAll<HTMLElement>('.reqore-description-list-content'));
+
+export const ValuesStartOnOneEdge: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a list whose label column is a grid track with a 140px floor that grows to its longest label, then two lists that share one label column set once on the element around them. In each list every value starts on one edge, and the two lists start their values on the same edge.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical gapSize='big' style={{ width: 560 }}>
+      <ReqoreDescriptionList
+        className='own-column'
+        label='Export'
+        flat
+        fluid
+        uppercaseLabels={false}
+        labelWidth='minmax(min(140px, 35%), max-content)'
+        items={EXPORT_ITEMS}
+      />
+      <div
+        className='shared-column'
+        style={{ [DESCRIPTION_LIST_LABEL_COLUMN_VAR]: '120px', width: '100%' } as CSSProperties}
+      >
+        <ReqoreControlGroup vertical gapSize='normal' fluid>
+          <ReqoreDescriptionList
+            label='Schedule'
+            flat
+            fluid
+            uppercaseLabels={false}
+            labelWidth='auto'
+            items={SCHEDULE_ITEMS}
+          />
+          <ReqoreDescriptionList
+            label='When it fails'
+            flat
+            fluid
+            uppercaseLabels={false}
+            labelWidth='auto'
+            items={RETRY_ITEMS}
+          />
+        </ReqoreControlGroup>
+      </div>
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(valuesOf(canvasElement)).toHaveLength(8));
+
+    // one column for the list: the longest label on one line, and every value on one edge past it
+    const own = canvasElement.querySelector('.own-column')!;
+    const labels = Array.from(own.querySelectorAll('.reqore-description-list-label'));
+    const heights = labels.map((label) => box(label).height);
+    await expect(new Set(heights).size, `label heights: ${heights.join(', ')}`).toBe(1);
+    const lefts = valuesOf(own).map((value) => box(value).left);
+    await expect(new Set(lefts).size, `values start at: ${lefts.join(', ')}`).toBe(1);
+    const labelsRight = Math.max(
+      ...labels.map((label) => box(label.querySelector('p') ?? label).right)
+    );
+    await expect(lefts[0]).toBeGreaterThan(labelsRight);
+    await expect(box(labels[0]).width).toBeGreaterThanOrEqual(140);
+
+    // two lists, one column: what the element around them set, the same edge in both
+    const shared = canvasElement.querySelector('.shared-column')!;
+    const sharedLefts = valuesOf(shared).map((value) => box(value).left);
+    await expect(new Set(sharedLefts).size, `values start at: ${sharedLefts.join(', ')}`).toBe(1);
+    const firstList = shared.querySelector('.reqore-description-list-body')!;
+    await expect(sharedLefts[0] - box(firstList).left).toBe(120 + 8);
+  },
+};
+
+const SUMMARY_ITEMS: IReqoreDescriptionListProps['items'] = [
+  {
+    key: 'summary',
+    label: 'Summary',
+    content:
+      'Copies the day’s orders to the warehouse each night, then marks them sent. A run that cannot reach the warehouse tries again three times before it stops.',
+  },
+  { key: 'owner', label: 'Owner', content: 'Operations' },
+];
+
+/** Where a row's label and its value's first line start, down the page. */
+const firstLines = (list: Element) => {
+  const row = list.querySelector('[data-key="summary"]')!;
+  const label = row.querySelector('.reqore-description-list-label p')!;
+  const value = row.querySelector('.reqore-description-list-content p')!;
+  return { label: box(label), value: box(value) };
+};
+
+export const LabelOnTheFirstLineOfItsValue: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders the same two rows twice in a 420px box, a value of several lines in the first. Above, the default: the label sits on the value's middle. Below, `verticalAlign='start'`: the label sits on the value's first line.",
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical gapSize='big' style={{ width: 420 }}>
+      <ReqoreDescriptionList
+        className='centred'
+        label='Centred (default)'
+        flat
+        uppercaseLabels={false}
+        labelWidth='96px'
+        items={SUMMARY_ITEMS}
+      />
+      <ReqoreDescriptionList
+        className='on-the-first-line'
+        label='On the first line'
+        flat
+        uppercaseLabels={false}
+        labelWidth='96px'
+        verticalAlign='start'
+        items={SUMMARY_ITEMS}
+      />
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(valuesOf(canvasElement)).toHaveLength(4));
+
+    const start = firstLines(canvasElement.querySelector('.on-the-first-line')!);
+    // the value runs to several lines, and the label is on its first
+    await expect(start.value.height).toBeGreaterThan(start.label.height * 2);
+    await expect(Math.abs(start.label.top - start.value.top)).toBeLessThanOrEqual(1);
+
+    const centred = firstLines(canvasElement.querySelector('.centred')!);
+    const middle = (edges: { top: number; bottom: number }) => (edges.top + edges.bottom) / 2;
+    await expect(Math.abs(middle(centred.label) - middle(centred.value))).toBeLessThanOrEqual(1);
+    await expect(centred.label.top).toBeGreaterThan(centred.value.top + centred.label.height);
+  },
+};
+
+/** In each list, whether every label is above its value, on its edge; or beside it, on one line. */
+const expectStacked = async (list: Element, stacked: boolean) => {
+  const body = list.querySelector('.reqore-description-list-body')!;
+  await expect(body.getAttribute('data-stacked')).toBe(stacked ? 'true' : null);
+  for (const row of Array.from(list.querySelectorAll('.reqore-description-list-row'))) {
+    const label = box(row.querySelector('.reqore-description-list-label')!);
+    const value = box(row.querySelector('.reqore-description-list-content')!);
+    if (stacked) {
+      await expect(value.top).toBeGreaterThanOrEqual(label.bottom);
+      await expect(value.left).toBe(label.left);
+      // the value takes the list's whole width
+      await expect(value.width).toBe(box(body).width);
+    } else {
+      await expect(value.left).toBeGreaterThan(label.right);
+      await expect(value.top).toBeLessThan(label.bottom);
+    }
+  }
+};
+
+export const StacksInANarrowBox: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders one list with `stackBelow={400}` in a 560px box and in a 320px box. The wide one keeps each label beside its value; the narrow one puts each label above its value, which takes the list's whole width. The width is the list's own, not the window's.",
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical gapSize='big'>
+      <StoryRowBox className='wide-box' width={560} caption='A 560px box: label beside value'>
+        <ReqoreDescriptionList
+          label='Export'
+          flat
+          uppercaseLabels={false}
+          stackBelow={400}
+          items={EXPORT_ITEMS}
+        />
+      </StoryRowBox>
+      <StoryRowBox className='narrow-box' width={320} caption='A 320px box: label above value'>
+        <ReqoreDescriptionList
+          label='Export'
+          flat
+          uppercaseLabels={false}
+          stackBelow={400}
+          items={EXPORT_ITEMS}
+        />
+      </StoryRowBox>
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    await waitFor(() =>
+      expect(
+        canvasElement.querySelector('.narrow-box .reqore-description-list-body')
+      ).toHaveAttribute('data-stacked', 'true')
+    );
+    await expectStacked(canvasElement.querySelector('.wide-box')!, false);
+    await expectStacked(canvasElement.querySelector('.narrow-box')!, true);
+  },
+};
+
+export const StacksOnAPhone: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          "Renders a list with `stackBelow={480}` across a phone's width (390px): each label is above its value, and every value takes the list's whole width.",
+      },
+    },
+  },
+  render: () => (
+    <div className='phone-list'>
+      <ReqoreDescriptionList
+        label='Export'
+        flat
+        uppercaseLabels={false}
+        stackBelow={480}
+        items={EXPORT_ITEMS}
+      />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const list = canvasElement.querySelector('.phone-list')!;
+    await waitFor(() =>
+      expect(list.querySelector('.reqore-description-list-body')).toHaveAttribute(
+        'data-stacked',
+        'true'
+      )
+    );
+    await expectStacked(list, true);
   },
 };

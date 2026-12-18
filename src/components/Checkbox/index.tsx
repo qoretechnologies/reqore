@@ -251,7 +251,12 @@ const StyledOnSwitchText = styled(StyledSwitchTextWrapper)<IReqoreCheckboxStyle>
         ? theme.originalMain || theme.main
         : checked
         ? changeLightness(theme.main, 0.25)
-        : theme.originalMain
+        : theme.originalMain,
+      // a translucent fill (the muted intent) is read as it is drawn, over the surface under it
+      undefined,
+      undefined,
+      undefined,
+      theme.originalMain
     )};
 `;
 
@@ -263,7 +268,11 @@ const StyledOffSwitchText = styled(StyledSwitchTextWrapper)<IReqoreCheckboxStyle
         ? getSwitchFillColor(theme)
         : checked
         ? theme.originalMain
-        : changeLightness(theme.main, 0.2)
+        : changeLightness(theme.main, 0.2),
+      undefined,
+      undefined,
+      undefined,
+      theme.originalMain
     )};
 `;
 

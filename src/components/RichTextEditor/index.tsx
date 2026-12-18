@@ -2,6 +2,7 @@ import isPropValid from '@emotion/is-prop-valid';
 import { map, size } from 'lodash';
 import {
   forwardRef,
+  KeyboardEvent as ReactKeyboardEvent,
   memo,
   MutableRefObject,
   useCallback,
@@ -396,6 +397,16 @@ const takeThePageCaret = (editor: ReactEditor) => {
 };
 
 /**
+ * Whether an input deletes from the editor's own selection. slate-react takes the range of every other input from
+ * the event (`getTargetRanges`), and so does a cut or a drag (`deleteBy…`); a delete it measures from the editor's
+ * selection itself (a character, a word or a line from the caret, or the whole of a range).
+ */
+const deletesFromTheSelection = (inputType: string) =>
+  inputType.startsWith('delete') &&
+  !inputType.startsWith('deleteBy') &&
+  inputType !== 'deleteCompositionText';
+
+/**
  * Rendered just before the editable: takes a caret the page moved before the editable redraws.
  *
  * slate-react takes a caret the page moved (a click, a tap, a selection handle, a test putting it) on the
@@ -563,7 +574,8 @@ const SLATE_EDITABLE_PROPS = new Set<string>([
  * survives for a different reason: it is a real SVG paint attribute, and this
  * element is not an SVG.
  */
-// `disabled` styles the field (Slate is disabled through `readOnly`); a `div` has no such attribute.
+// `disabled` styles the field and reaches Slate as `readOnly` (`RefSafeSlateEditable`); a `div`
+// has no such attribute.
 const NON_EDITABLE_PROPS = new Set<string>(['cols', 'disabled', 'fill', 'rows', 'value']);
 
 /**
@@ -584,7 +596,7 @@ const NON_EDITABLE_PROPS = new Set<string>(['cols', 'disabled', 'fill', 'rows', 
  * plus the Slate props it has no way to know about.
  */
 const RefSafeSlateEditable = memo(
-  forwardRef<HTMLDivElement, EditableProps>((props, ref) => {
+  forwardRef<HTMLDivElement, EditableProps & { disabled?: boolean }>((props, ref) => {
     // Accept the polymorphic input's DOM-ref contract without passing it to
     // Slate's function component. Slate owns this element through ReactEditor.
     void ref;
@@ -598,6 +610,14 @@ const RefSafeSlateEditable = memo(
 
       return acc;
     }, {});
+
+    // A disabled editor takes no typing. Slate has no `disabled`: its `readOnly` is what stops
+    // input, so a disabled field is read-only to Slate while the field keeps its disabled look.
+    // The mouse never reached it, but its editable element could still be focused from the
+    // keyboard and typed into.
+    if (props.disabled) {
+      editableProps.readOnly = true;
+    }
 
     return <Editable {...editableProps} />;
   })
@@ -877,6 +897,50 @@ export const ReqoreRichTextEditor = forwardRef<
       [editor, isEmpty, onFocus, onFocusCapture, rest.disabled, rest.readOnly]
     );
 
+    /* A delete deletes what the page shows selected.
+
+       slate-react deletes from the editor's selection, which it takes from the page on the `selectionchange`
+       after a move. Before a delete it takes a move still waiting for that, but a busy page can handle the key
+       before the browser has sent `selectionchange` for the move before it: nothing waits then, and the delete
+       went where the caret had been. Ctrl+A and Backspace in a field just clicked into took the one character
+       before the click's caret, not the text the page showed selected, and the text typed next went beside
+       what was left. So the page's selection is taken before a delete: on the key (slate-react deletes a chip
+       on the key, before any `beforeinput`) and on the input (a delete with no key: a phone's keyboard, a menu).
+       The same rule as every other take (`takeThePageCaret`); not on Android, where Slate's input manager keeps
+       the selection. */
+    const takeThePageSelection = useCallback(() => {
+      if (IS_ANDROID) {
+        return;
+      }
+
+      try {
+        takeThePageCaret(editor);
+      } catch {
+        // nothing to take: Slate deletes from its own selection
+      }
+    }, [editor]);
+
+    const takeThePageSelectionBeforeADelete = useCallback(
+      (event: InputEvent) => {
+        if (deletesFromTheSelection(event.inputType)) {
+          takeThePageSelection();
+        }
+      },
+      [takeThePageSelection]
+    );
+
+    const { onKeyDown } = rest;
+    const handleKeyDown = useCallback(
+      (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+        if (event.key === 'Backspace' || event.key === 'Delete') {
+          takeThePageSelection();
+        }
+
+        onKeyDown?.(event);
+      },
+      [onKeyDown, takeThePageSelection]
+    );
+
     /* A click on a chip's body is the chip's: it puts the cursor after it (see `TemplateElement`).
        It is not a click that lists the templates. The list's click listener is on the field around
        the editor, so it hears the chip's click before the chip's own handler can stop it; it is
@@ -1144,11 +1208,15 @@ export const ReqoreRichTextEditor = forwardRef<
           }}
         >
           <ReadTheCaretBeforeRedrawing shown={shownCaret} />
-          <ReqoreTextarea<Pick<EditableProps, 'renderElement' | 'renderLeaf' | 'decorate'>>
+          <ReqoreTextarea<
+            Pick<EditableProps, 'renderElement' | 'renderLeaf' | 'decorate' | 'onDOMBeforeInput'>
+          >
             {...rest}
             renderElement={renderElement}
             renderLeaf={renderLeaf}
             decorate={decorate}
+            onDOMBeforeInput={takeThePageSelectionBeforeADelete}
+            onKeyDown={handleKeyDown}
             onFocusCapture={handleFocus}
             onMouseUp={repairCaretBesideVoid}
             as={RefSafeSlateEditable}

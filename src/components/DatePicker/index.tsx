@@ -34,7 +34,7 @@ import { resolveLocale } from '../../helpers/locale';
 import styled, { omitStyleProps } from '../../helpers/styled';
 import { useComponentTooltip } from '../../hooks/useComponentTooltip';
 import { useReqoreTheme } from '../../hooks/useTheme';
-import { DisabledElement } from '../../styles';
+import { DisabledElement, TReqoreTapArea } from '../../styles';
 import {
   IReqoreComponent,
   IReqoreIntent,
@@ -138,6 +138,11 @@ export interface IDatePickerProps<T extends TDateValue>
    * accessible name: the button is an icon alone). Defaults to `'Clear'`.
    */
   clearLabel?: string;
+  /**
+   * The clear button's area for a finger, where the primary pointer is coarse: `true` for 44px
+   * each way, or px of its own (the button's `tapArea`, or the field's `clearButtonTapArea`).
+   */
+  clearButtonTapArea?: TReqoreTapArea;
   /**
    * A plain date: a day, with no time and no time zone, read and written as `YYYY-MM-DD` (a test's rows, a
    * birthday, a due day). The picker shows the day and no time, and gives back the day picked, whatever zone the
@@ -394,6 +399,7 @@ export const DatePicker = <T extends TDateValue>({
   monthNames,
   monthLabel = 'Month',
   clearLabel = 'Clear',
+  clearButtonTapArea,
   plainDate,
   ...props
 }: IDatePickerProps<T>) => {
@@ -750,6 +756,7 @@ export const DatePicker = <T extends TDateValue>({
                   minimal={minimal}
                   rounded={rounded}
                   onClick={handleClearClick}
+                  tapArea={clearButtonTapArea}
                 />
               </>
             ) : (
@@ -770,6 +777,7 @@ export const DatePicker = <T extends TDateValue>({
             componentProps={{
               as: StyledDateInput,
               onClearClick: handleClearClick,
+              clearButtonTapArea,
               fluid,
               value,
               readOnly: readOnlyInputOnTouch && hasTouchPrimaryInput,

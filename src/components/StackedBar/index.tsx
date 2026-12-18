@@ -3,6 +3,7 @@ import { forwardRef, memo, useMemo } from 'react';
 import { css } from 'styled-components';
 import { reqoreMedia } from '../../constants/breakpoints';
 import styled from '../../helpers/styled';
+import { pressOnEnterOrSpace } from '../../helpers/press';
 import { RADIUS_FROM_SIZE, TSizes } from '../../constants/sizes';
 import { IReqoreTheme, TReqoreIntent } from '../../constants/theme';
 import { getColorFromMaybeString, getReadableColor } from '../../helpers/colors';
@@ -352,16 +353,7 @@ const ReqoreStackedBar = memo(
                   className='reqore-stacked-bar-segment'
                   role={segment.onClick ? 'button' : undefined}
                   tabIndex={segment.onClick ? 0 : undefined}
-                  onKeyDown={
-                    segment.onClick
-                      ? (event: React.KeyboardEvent) => {
-                          if (event.key === 'Enter' || event.key === ' ') {
-                            event.preventDefault();
-                            segment.onClick?.();
-                          }
-                        }
-                      : undefined
-                  }
+                  onKeyDown={segment.onClick ? pressOnEnterOrSpace : undefined}
                 >
                   {segment.showValue ? <StyledSegmentValue>{segment.value}</StyledSegmentValue> : null}
                   {segment.showLabel ? (

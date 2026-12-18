@@ -751,6 +751,10 @@ const ReqoreSegmentedControl = memo(
       // Get the label for the "More" button
       const moreLabel =
         hiddenSelectedItem?.label ?? getOverflowLabel(overflowLabel, hiddenItems, shortOverflow);
+      // A fold in its short form ("+4") keeps its label in full as its name: what a screen reader
+      // reads is what the fold holds, not how many.
+      const fullMoreLabel = hiddenSelectedItem?.label ?? getOverflowLabel(overflowLabel, hiddenItems);
+      const moreName = fullMoreLabel !== moreLabel ? String(fullMoreLabel) : undefined;
 
       // Calculate indicator position. A selected segment folded into "More" is marked where it
       // is drawn — on "More", which carries its label — the same way a visible one is marked.
@@ -908,10 +912,11 @@ const ReqoreSegmentedControl = memo(
           ...(hiddenSelectedItem && badgeProps.get(hiddenSelectedItem.value)),
           customTheme:
             isSelectedHidden && !hiddenSelectedIntent
-              ? { main: getReadableColorFrom(theme.main) }
+              ? { main: getReadableColorFrom(theme.main, undefined, undefined, undefined, theme.originalMain) }
               : customTheme,
           className: 'reqore-segmented-control-item reqore-segmented-control-more',
           label: moreLabel,
+          'aria-label': moreName,
           style: fitSize ? fittedItemStyle : undefined,
         }),
         [
@@ -925,6 +930,7 @@ const ReqoreSegmentedControl = memo(
           theme.main,
           customTheme,
           moreLabel,
+          moreName,
           fitSize,
           fittedItemStyle,
         ]
@@ -1058,7 +1064,7 @@ const ReqoreSegmentedControl = memo(
                   customTheme={
                     isSelected && !selectedItemIntent
                       ? {
-                          main: getReadableColorFrom(theme.main),
+                          main: getReadableColorFrom(theme.main, undefined, undefined, undefined, theme.originalMain),
                         }
                       : customTheme
                   }

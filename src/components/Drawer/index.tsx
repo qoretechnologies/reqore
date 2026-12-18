@@ -12,6 +12,7 @@ import { createPortal } from 'react-dom';
 import { css } from 'styled-components';
 import styled from '../../helpers/styled';
 import { useReqoreProperty } from '../..';
+import { usePageScrollLock } from '../../hooks/usePageScrollLock';
 import { useReqoreMedia } from '../../hooks/useReqoreMedia';
 import { settledTransition, SPRING_CONFIG } from '../../constants/animations';
 import { IReqoreTheme } from '../../constants/theme';
@@ -335,6 +336,14 @@ export interface IReqoreDrawerProps extends Omit<IReqorePanelProps, 'size' | 're
   resizable?: boolean;
   onClose?: () => void;
   onHideToggle?: (isHidden: boolean) => void;
+  /**
+   * Holds the page under the drawer (or modal) still while it is open and not hidden: a wheel or a
+   * swipe over it scrolls the drawer, never the page (`overflow: hidden` on `html` and `body`).
+   * Counted, so the page moves again when the last drawer holding it closes; a `hidable` drawer
+   * lets go while it is hidden. Unset, the provider's `options.drawers.lockPageScroll`, else
+   * `false`.
+   */
+  lockPageScroll?: boolean;
   /**
    * Whether the drawer (or modal) draws its title bar. Default `true`. `false` draws none — no
    * label, icon, badge, close button or header actions — for a dialog whose content already says
@@ -690,6 +699,7 @@ export const ReqoreDrawer: React.FC<IReqoreDrawerProps> = memo(
     panelSize,
     confirmOnClose,
     focusTrap,
+    lockPageScroll,
     // A dialog's description takes a row of its own under the title bar. Beside the title it
     // shared the title's column, and the bar centres its icon and its close button on that whole
     // column: under a message of a few lines both sat halfway down it, away from the title they
@@ -760,6 +770,10 @@ export const ReqoreDrawer: React.FC<IReqoreDrawerProps> = memo(
     // again when the layout becomes active; the user's choice is kept in
     // `_isHidden` and honoured again once the viewport widens.
     const hidden = sheet.active ? false : _isHidden;
+    const drawerDefaults = useReqoreProperty('drawers');
+    usePageScrollLock(
+      !!isOpen && !hidden && (lockPageScroll ?? drawerDefaults?.lockPageScroll ?? false)
+    );
     const [_size, setSize] = useState<any>({
       width: width || (layout === 'horizontal' ? 'auto' : size || '300px'),
       height: height || (layout === 'vertical' ? 'auto' : size || '300px'),

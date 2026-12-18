@@ -1,9 +1,9 @@
 import { StoryObj } from '@storybook/react';
 import { useState } from 'react';
-import { expect, waitFor } from 'storybook/test';
+import { expect, userEvent, waitFor } from 'storybook/test';
 import ReqoreStatistic, { IReqoreStatisticProps } from '../../components/Statistic';
 import { TSizes } from '../../constants/sizes';
-import { ReqoreControlGroup } from '../../index';
+import { ReqoreControlGroup, ReqoreProgress } from '../../index';
 import { StoryMeta } from '../utils';
 import { ALL_SIZES } from '../utils/args';
 import { expectControlsInside, wordsBrokenAcrossLines } from '../utils/controlsInside';
@@ -1063,5 +1063,375 @@ export const WithDescription: Story = {
     description: '+5.9% vs the day before',
     align: 'left',
     valueEffect: { tabularNums: true },
+  },
+};
+
+/** The lines an element's words are drawn on, each as its own box. */
+const linesOf = (element: HTMLElement) => {
+  const words = document.createRange();
+  words.selectNodeContents(element);
+
+  return Array.from(words.getClientRects()).filter((line) => line.width > 0);
+};
+
+const WRAPPING_ALIGNS = ['left', 'center', 'right'] as const;
+
+export const WrappedWordsFollowTheAlignment: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders three 200px tiles, aligned left, centred and right, each with a description and a trend too long for one line. Every line of the label, the description and the trend sits where its tile is aligned: a wrapped description in a centred tile is centred under its figure, line by line.',
+      },
+    },
+  },
+  render: () => (
+    <div className='wrapping-tiles' style={{ display: 'flex', gap: 16 }}>
+      {WRAPPING_ALIGNS.map((align) => (
+        <div key={align} style={{ width: 200 }}>
+          <ReqoreStatistic
+            className={`tile-${align}`}
+            align={align}
+            fluid
+            flat={false}
+            label='Orders shipped this month'
+            value='1,204'
+            description='Shipped from both warehouses since the start of the month'
+            trend={{ direction: 'up', value: 'Up 4% against the month before' }}
+          />
+        </div>
+      ))}
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const root = canvasElement.querySelector('.wrapping-tiles') as HTMLElement;
+
+    await waitFor(() => {
+      for (const align of WRAPPING_ALIGNS) {
+        const tile = root.querySelector<HTMLElement>(`.tile-${align}`)!;
+        const description = tile.querySelector<HTMLElement>('.reqore-statistic-description')!;
+        // the story is about words that wrap: the description takes more than one line
+        expect(linesOf(description).length).toBeGreaterThan(1);
+
+        for (const selector of [
+          '.reqore-statistic-label',
+          '.reqore-statistic-description',
+          '.reqore-statistic-trend > span',
+        ]) {
+          const element = tile.querySelector<HTMLElement>(selector)!;
+          const box = element.getBoundingClientRect();
+          for (const line of linesOf(element)) {
+            const at =
+              align === 'left'
+                ? line.left - box.left
+                : align === 'right'
+                ? box.right - line.right
+                : line.left + line.width / 2 - (box.left + box.width / 2);
+            // within a space's width: a line that wraps may keep the space it broke at
+            expect([align, selector, Math.abs(at) <= 4 ? 'aligned' : at]).toEqual([
+              align,
+              selector,
+              'aligned',
+            ]);
+          }
+        }
+
+        // and the description's box is where its tile puts it: under the figure, centred with it
+        if (align === 'center') {
+          const figure = tile.querySelector<HTMLElement>('.reqore-statistic-value-row')!;
+          const middleOf = (element: HTMLElement) => {
+            const rect = element.getBoundingClientRect();
+            return rect.left + rect.width / 2;
+          };
+          expect(Math.abs(middleOf(description) - middleOf(figure))).toBeLessThanOrEqual(1);
+        }
+      }
+    });
+  },
+};
+
+/** One line: each part of the figure draws one line box, and the row is no taller than its tallest part. */
+const expectFigureOnOneLine = (tile: HTMLElement) => {
+  const row = tile.querySelector<HTMLElement>('.reqore-statistic-value-row')!;
+  const parts = Array.from(
+    row.querySelectorAll<HTMLElement>(
+      '.reqore-statistic-prefix, .reqore-statistic-value, .reqore-statistic-suffix'
+    )
+  );
+  const tallest = Math.max(...parts.map((part) => part.getBoundingClientRect().height));
+  parts.forEach((part) => expect(part.getClientRects()).toHaveLength(1));
+  expect(row.getBoundingClientRect().height).toBeLessThanOrEqual(tallest + 1);
+};
+
+export const AFigureStaysOnOneLine: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders the same figure, "€ 1,402,331 per day", in a 320px tile and in a 220px one. The figure is one line in both, its prefix and its suffix with it: in the narrow tile the number is cut with an ellipsis and the unit stays whole, rather than the figure breaking across two lines.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical gapSize='big'>
+      {[320, 220].map((width) => (
+        <div key={width} className={`figure-box-${width}`} style={{ width }}>
+          <ReqoreStatistic
+            value='1,402,331'
+            prefix='€'
+            suffix='per day'
+            label='Revenue'
+            align='left'
+            fluid
+            rounded
+          />
+        </div>
+      ))}
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    const [wide, narrow] = await waitFor(() =>
+      [320, 220].map((width) => {
+        const tile = canvasElement.querySelector<HTMLElement>(`.figure-box-${width} .reqore-statistic`);
+        expect(tile).toBeTruthy();
+        return tile!;
+      })
+    );
+    const valueOf = (tile: HTMLElement) => tile.querySelector<HTMLElement>('.reqore-statistic-value')!;
+    const suffixOf = (tile: HTMLElement) => tile.querySelector<HTMLElement>('.reqore-statistic-suffix')!;
+    await waitFor(() => {
+      expectFigureOnOneLine(wide);
+      expectFigureOnOneLine(narrow);
+      // the wide tile holds the whole number, the narrow one cuts it
+      expect(valueOf(wide).scrollWidth).toBeLessThanOrEqual(valueOf(wide).clientWidth);
+      expect(valueOf(narrow).scrollWidth).toBeGreaterThan(valueOf(narrow).clientWidth);
+    });
+    // the unit is whole, inside its tile
+    const suffix = suffixOf(narrow);
+    expect(suffix.scrollWidth).toBeLessThanOrEqual(suffix.clientWidth);
+    expect(suffix.getBoundingClientRect().right).toBeLessThanOrEqual(
+      narrow.getBoundingClientRect().right + 0.5
+    );
+  },
+};
+
+export const PrefixAndSuffixEffects: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders three figures whose units are styled apart from the number: "98.2 %" with its unit drawn smaller (`suffixEffect`), "$ 48,200" with its currency at full strength in the info colour (`prefixEffect`), and "340 ms" with both defaults, its unit quieter than the number.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup gapSize='big'>
+      <ReqoreStatistic
+        className='unit-smaller'
+        value={98.2}
+        suffix='%'
+        label='Success rate'
+        suffixEffect={{ textSize: '14px' }}
+      />
+      <ReqoreStatistic
+        className='currency-coloured'
+        value='48,200'
+        prefix='$'
+        label='Revenue'
+        prefixEffect={{ opacity: 1, color: 'info' }}
+      />
+      <ReqoreStatistic value={340} suffix='ms' label='Median response' />
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    const style = (selector: string) =>
+      getComputedStyle(canvasElement.querySelector<HTMLElement>(selector)!);
+    await waitFor(() => {
+      expect(style('.unit-smaller .reqore-statistic-suffix').fontSize).toBe('14px');
+      expect(parseFloat(style('.unit-smaller .reqore-statistic-value').fontSize)).toBeGreaterThan(14);
+      expect(style('.currency-coloured .reqore-statistic-prefix').opacity).toBe('1');
+      // the default: a unit quieter than its number
+      expect(style('.unit-smaller .reqore-statistic-suffix').opacity).toBe('0.6');
+    });
+  },
+};
+
+const FILTERS = ['Running', 'Failing', 'Waiting'];
+
+export const PressedFromTheKeyboard: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders three figures that filter a list, each a button: in the tab order and pressed by Enter or Space. Tab reaches Running and Enter shows it; Tab again reaches Failing and Space shows it. The story ends with Failing focused, drawn with the focus ring, and shown.',
+      },
+    },
+  },
+  render: () => {
+    const [shown, setShown] = useState<string>('everything');
+
+    return (
+      <ReqoreControlGroup vertical gapSize='big'>
+        <ReqoreControlGroup gapSize='big'>
+          {FILTERS.map((filter, index) => (
+            <ReqoreStatistic
+              key={filter}
+              className={`filter-${filter}`}
+              value={[12, 2, 5][index]}
+              label={filter}
+              rounded
+              intent={shown === filter ? 'info' : undefined}
+              aria-pressed={shown === filter}
+              onClick={() => setShown(filter)}
+            />
+          ))}
+        </ReqoreControlGroup>
+        <span className='shown-filter'>Showing: {shown}</span>
+      </ReqoreControlGroup>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const tile = (filter: string) =>
+      canvasElement.querySelector<HTMLElement>(`.filter-${filter}`)!;
+    const shown = () => canvasElement.querySelector('.shown-filter')!.textContent;
+    await waitFor(() => expect(tile('Running')).toBeTruthy());
+    await expect(tile('Running')).toHaveAttribute('role', 'button');
+
+    await userEvent.tab();
+    await expect(tile('Running')).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(shown()).toBe('Showing: Running'));
+
+    await userEvent.tab();
+    await expect(tile('Failing')).toHaveFocus();
+    await userEvent.keyboard(' ');
+    await waitFor(() => expect(shown()).toBe('Showing: Failing'));
+    await expect(tile('Failing')).toHaveAttribute('aria-pressed', 'true');
+    // where focus is, in the focus ring
+    await waitFor(() => expect(getComputedStyle(tile('Failing')).outlineStyle).toBe('solid'));
+  },
+};
+
+export const WithAFooter: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders two bordered statistics of one height, side by side: one with a bar at its foot, one with a bar under a description. Each bar sits at the bottom of its statistic, inside its padding and as wide as it, so the two bars are on one line.',
+      },
+    },
+  },
+  render: () => (
+    // Two cells of one row: a grid stretches both to the taller one.
+    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, width: 520 }}>
+      <ReqoreStatistic
+        className='with-footer-short'
+        label='Disk used'
+        value={72}
+        suffix='%'
+        padded
+        flat={false}
+        rounded
+        fluid
+        footer={<ReqoreProgress fluid size='micro' value={72} intent='warning' />}
+      />
+      <ReqoreStatistic
+        className='with-footer-tall'
+        label='Success rate'
+        value={98.2}
+        suffix='%'
+        description='Of the runs that finished since midnight'
+        padded
+        flat={false}
+        rounded
+        fluid
+        footer={<ReqoreProgress fluid size='micro' value={98.2} intent='success' />}
+      />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const statistic = (name: string) =>
+      canvasElement.querySelector<HTMLElement>(`.with-footer-${name}`)!;
+    const footer = (name: string) =>
+      statistic(name).querySelector<HTMLElement>('.reqore-statistic-footer')!;
+
+    await waitFor(() => {
+      expect(footer('short')).toBeTruthy();
+      expect(footer('tall')).toBeTruthy();
+      // Side by side, one height: the shorter one's bar is pushed down to the other's.
+      expect(
+        Math.abs(
+          footer('short').getBoundingClientRect().bottom -
+            footer('tall').getBoundingClientRect().bottom
+        )
+      ).toBeLessThanOrEqual(0.5);
+    });
+    ['short', 'tall'].forEach((name) => {
+      const box = statistic(name).getBoundingClientRect();
+      const style = getComputedStyle(statistic(name));
+      const inset = (side: 'Top' | 'Right' | 'Bottom' | 'Left') =>
+        parseFloat(style[`padding${side}`]) + parseFloat(style[`border${side}Width`]);
+      const foot = footer(name).getBoundingClientRect();
+
+      // Inside the border and the padding, at the bottom, across the whole width.
+      expect(Math.abs(foot.bottom - (box.bottom - inset('Bottom')))).toBeLessThan(1);
+      expect(Math.abs(foot.left - (box.left + inset('Left')))).toBeLessThan(1);
+      expect(Math.abs(foot.right - (box.right - inset('Right')))).toBeLessThan(1);
+      expect(footer(name).firstElementChild!.getBoundingClientRect().height).toBeGreaterThan(0);
+    });
+  },
+};
+
+const COMING: IReqoreStatisticProps = {
+  label: 'Orders today',
+  value: '4,204',
+  trend: { direction: 'up', value: '+12%' },
+  description: 'Since midnight',
+  padded: true,
+  flat: false,
+  rounded: true,
+  fluid: true,
+  footer: <ReqoreProgress fluid size='micro' value={64} intent='info' />,
+};
+
+export const Skeleton: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a statistic still coming beside the same statistic arrived. The one still coming keeps its label and its footer and draws pulsing bars where its figure, trend and description will be, each on its own line, so both are the same height and their labels sit level.',
+      },
+    },
+  },
+  render: () => (
+    // Two cells of one row, each sized by its own content: a grid row would hide a difference.
+    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, width: 520 }}>
+      <ReqoreStatistic {...COMING} className='coming-skeleton' skeleton />
+      <ReqoreStatistic {...COMING} className='coming-arrived' />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const box = (name: string, part = '') =>
+      canvasElement
+        .querySelector<HTMLElement>(`.coming-${name}${part ? ` ${part}` : ''}`)!
+        .getBoundingClientRect();
+
+    await waitFor(() => {
+      expect(canvasElement.querySelector('.coming-skeleton')).toHaveAttribute('aria-busy', 'true');
+      expect(canvasElement.querySelector('.coming-arrived')).not.toHaveAttribute('aria-busy');
+    });
+    // Nothing moves when the figure arrives: the same height, the label and footer level.
+    expect(Math.abs(box('skeleton').height - box('arrived').height)).toBeLessThanOrEqual(1);
+    ['.reqore-statistic-label', '.reqore-statistic-footer'].forEach((part) =>
+      expect(Math.abs(box('skeleton', part).top - box('arrived', part).top)).toBeLessThanOrEqual(1)
+    );
+    // Bars for the figure, the trend's arrow and words, and the description.
+    const bars = canvasElement.querySelectorAll<HTMLElement>(
+      '.coming-skeleton .reqore-statistic-skeleton'
+    );
+
+    expect(bars).toHaveLength(4);
+    bars.forEach((bar) => expect(bar.getBoundingClientRect().height).toBeGreaterThan(6));
+    expect(canvasElement.querySelector('.coming-skeleton')!.textContent).not.toMatch(/4,204/);
   },
 };

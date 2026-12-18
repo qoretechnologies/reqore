@@ -1,14 +1,21 @@
 import { rgba } from 'polished';
-import { forwardRef, memo, useMemo, useRef } from 'react';
+import { forwardRef, memo, useCallback, useMemo, useRef } from 'react';
 import { css } from 'styled-components';
 import styled from '../../helpers/styled';
-import { HEADER_SIZE_TO_NUMBER, resolveRadius, TSizes } from '../../constants/sizes';
+import {
+  HEADER_SIZE_TO_NUMBER,
+  ICON_FROM_SIZE,
+  PADDING_FROM_SIZE,
+  resolveRadius,
+  TSizes,
+} from '../../constants/sizes';
 import { IReqoreTheme, TReqoreIntent } from '../../constants/theme';
 import {
   changeLightness,
+  getFocusRingColor,
   getPanelBackgroundColor,
   getPanelHairlineColor,
-  getReadableColor,
+  getReadableColorOnFill,
   getSecondaryTextEffect,
 } from '../../helpers/colors';
 import {
@@ -18,6 +25,8 @@ import {
   resolvePadding,
   TReqorePadded,
 } from '../../helpers/utils';
+import { pressOnEnterOrSpace } from '../../helpers/press';
+import { getHeadingSize } from '../../helpers/typeScale';
 import { IReqoreCountUpOptions, useCountUp } from '../../hooks/useCountUp';
 import { useReqoreTheme } from '../../hooks/useTheme';
 import { DisabledElement, InactiveIconScale, RaisedElement, ScaleIconOnHover } from '../../styles';
@@ -28,6 +37,7 @@ import {
   IWithReqoreFlat,
   IWithReqoreFluid,
   IWithReqoreSize,
+  IWithReqoreSkeleton,
   IWithReqoreTooltip,
 } from '../../types/global';
 import { IReqoreIconName } from '../../types/icons';
@@ -35,6 +45,7 @@ import ReqoreControlGroup from '../ControlGroup';
 import { IReqoreEffect, patchPrimaryGradient, StyledEffect, TReqoreEffectColor } from '../Effect';
 import { ReqoreHeading, StyledHeader } from '../Header';
 import ReqoreIcon, { IReqoreIconProps } from '../Icon';
+import { StyledSkeleton } from '../Skeleton';
 import { ReqoreSpan } from '../Span';
 import { ReqoreTooltipComponent } from '../TooltipComponent';
 
@@ -71,6 +82,14 @@ export type IReqoreStatisticCountUp = IReqoreCountUpOptions;
 
 const HEADING_ELEMENTS: TReqoreStatisticValueElement[] = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
 
+/**
+ * The most a statistic's figure is drawn at, as a length (`ReqoreStatisticGroup` sets it to fit
+ * its figures to their tiles). The prefix, the number and the suffix shrink to it together; a part
+ * given a size of its own (`textSize` in its effect) keeps it, and a figure never grows past the
+ * size `size` gives it.
+ */
+export const STATISTIC_FIGURE_CAP_VAR = '--reqore-statistic-figure-cap';
+
 export interface IReqoreStatisticProps
   extends Omit<React.HTMLAttributes<HTMLDivElement>, 'children'>,
     IReqoreDisabled,
@@ -79,6 +98,7 @@ export interface IReqoreStatisticProps
     IWithReqoreFluid,
     IWithReqoreFlat,
     IWithReqoreSize,
+    IWithReqoreSkeleton,
     IWithReqoreTooltip {
   /** The primary value to display */
   value: string | number;
@@ -101,10 +121,24 @@ export interface IReqoreStatisticProps
   prefix?: string;
   /** Text appended to the value (e.g., "%") */
   suffix?: string;
+  /**
+   * Effect applied to the prefix, over its defaults (`{ opacity: 0.6 }`): a unit drawn a step
+   * smaller than the figure (`textSize`), in another face, or at full strength.
+   */
+  prefixEffect?: IReqoreEffect;
+  /** Effect applied to the suffix, over its defaults (`{ opacity: 0.6 }`). See `prefixEffect`. */
+  suffixEffect?: IReqoreEffect;
   /** Trend indicator configuration */
   trend?: IReqoreStatisticTrend;
   /** Effect applied to the value text */
   valueEffect?: IReqoreEffect;
+  /**
+   * The px the figure is drawn at with room, in place of the size `size` gives it: a figure a host
+   * wants larger (or smaller) than its size's heading. The prefix and the suffix follow it, a part
+   * given a size of its own (`textSize` in its effect) keeps it, and a strip that fits its figures
+   * to their tiles (`ReqoreStatisticGroup`) still shrinks it to fit, as it does any other figure.
+   */
+  figureSize?: number;
   /**
    * The element the value is written in.
    *
@@ -142,6 +176,20 @@ export interface IReqoreStatisticProps
   description?: React.ReactNode;
   /** Effect applied to the description, over its defaults (`{ opacity: 0.6 }`). */
   descriptionEffect?: IReqoreEffect;
+  /**
+   * What sits at the statistic's bottom edge, under everything else: a sparkline, a gauge, a bar.
+   * As wide as the statistic, and at its bottom however tall the statistic is, so the footers of
+   * a row of statistics of one height (`ReqoreStatisticGroup`) line up. Rendered in
+   * `.reqore-statistic-footer`.
+   */
+  footer?: React.ReactNode;
+  /**
+   * The figure is still coming: its label, icon and footer are drawn, and its figure, trend and
+   * description are pulsing bars where they will be, each the height of the line it holds, so
+   * nothing moves when they arrive. The statistic is `aria-busy`, and a figure that counts up
+   * starts counting when it arrives.
+   */
+  skeleton?: boolean;
   /** Effect applied to the card background (supports gradients) */
   effect?: IReqoreEffect;
   /** Text alignment */
@@ -196,6 +244,8 @@ interface IStyledStatisticWrapper {
   $padded: TReqorePadded;
   $paddingSize: TSizes;
   radiusSize?: TSizes;
+  /** The figure's size with room, in px: what a strip's cap shrinks it from. */
+  $figureSize?: number;
 }
 
 const TREND_ICONS: Record<TReqoreStatisticTrendDirection, IReqoreIconName> = {
@@ -266,26 +316,65 @@ const StyledStatisticWrapper = styled(StyledEffect)<IStyledStatisticWrapper>`
      alone is wider than the tile (break-word; anywhere, or
      word-break: break-all, broke words that had room - "DEPEND / ENCI /
      ES" on a 120px tile). */
-  /* A label that wraps is aligned as its tile is (centred by default): its box is centred by
-     align-items, but its lines were left-aligned inside it, so a broken label sat to the left of
-     its value and of the tiles beside it whose labels fit on one line. */
-  & .reqore-statistic-label {
+  /* A description is words as a label is, and wraps the same way. */
+  & .reqore-statistic-label,
+  & .reqore-statistic-description {
     white-space: normal;
     overflow-wrap: break-word;
     word-break: normal;
     max-width: 100%;
+  }
+  /* Words that wrap are aligned as their tile is (centred by default): a box is centred by
+     align-items, but its lines were left-aligned inside it, so a broken label, description or
+     trend sat to the left of its value and of the tiles beside it whose words fit on one line. */
+  & .reqore-statistic-label,
+  & .reqore-statistic-description,
+  & .reqore-statistic-trend > span {
     text-align: ${({ $align }) =>
       $align === 'center' ? 'center' : $align === 'flex-end' ? 'right' : 'left'};
   }
-  /* overflow-wrap anywhere covers identifiers, URLs and long codes
-     with no natural break point. */
+  /* The figure is one line, its prefix and its suffix with it: a figure broken across two lines
+     ("1,402,3 / 31") reads as two numbers, and a unit alone on a line belongs to nothing. A tile too
+     narrow for its figure cuts the number with an ellipsis, as a last resort; a group fits its
+     figures to their tiles first. The prefix and the suffix are never cut. */
   & .reqore-statistic-value,
   & .reqore-statistic-prefix,
   & .reqore-statistic-suffix {
-    white-space: normal;
-    overflow-wrap: anywhere;
-    word-break: break-word;
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: normal;
     max-width: 100%;
+  }
+  /* Clipped, not hidden: a box that scrolls takes its baseline from its bottom edge, and the number
+     stood above its prefix and its suffix. The two pixels of margin keep the ink a digit draws past
+     its advance (a pixel and a fraction), which a clip at the edge cut off; the ellipsis of a cut
+     number moves out with it, two pixels short of the unit. */
+  & .reqore-statistic-value {
+    min-width: 0;
+    overflow: clip;
+    overflow-clip-margin: 2px;
+    text-overflow: ellipsis;
+  }
+  & .reqore-statistic-prefix,
+  & .reqore-statistic-suffix {
+    flex: 0 0 auto;
+  }
+  /* The parts drawn at the figure's size, capped by a strip that fits its figures to their tiles
+     (STATISTIC_FIGURE_CAP_VAR); without a cap this is the size they always had. */
+  ${({ $figureSize }) =>
+    $figureSize
+      ? css`
+          & .reqore-statistic-figure-text {
+            font-size: min(var(${STATISTIC_FIGURE_CAP_VAR}, ${$figureSize}px), ${$figureSize}px);
+          }
+        `
+      : undefined}
+  /* The footer at the bottom, as wide as the statistic: the room above it is the margin's. */
+  & .reqore-statistic-footer {
+    align-self: stretch;
+    margin-top: auto;
+    padding-top: ${({ size }) => PADDING_FROM_SIZE[size] ?? PADDING_FROM_SIZE.normal}px;
+    min-width: 0;
   }
   & .reqore-statistic-trend > span {
     white-space: normal;
@@ -316,7 +405,7 @@ const StyledStatisticWrapper = styled(StyledEffect)<IStyledStatisticWrapper>`
         : `1px solid ${
             intent ? changeLightness(theme.intents[intent], 0.08) : getPanelHairlineColor(theme)
           }`};
-      color: ${getReadableColor(theme, undefined, undefined, true)};
+      color: ${getReadableColorOnFill(theme, true, opacity > 0)};
       padding: ${resolvePadding({
         padded: $padded,
         paddingSize: $paddingSize,
@@ -329,7 +418,7 @@ const StyledStatisticWrapper = styled(StyledEffect)<IStyledStatisticWrapper>`
   ${({ $raised, $hasBackground, flat }) =>
     $raised && $hasBackground && flat !== false && RaisedElement}
 
-  ${({ $interactive, disabled }) =>
+  ${({ $interactive, disabled, theme }) =>
     $interactive && !disabled
       ? css`
           ${InactiveIconScale};
@@ -339,6 +428,14 @@ const StyledStatisticWrapper = styled(StyledEffect)<IStyledStatisticWrapper>`
 
           &:active {
             transform: scale(0.98);
+          }
+
+          /* Where keyboard focus is, in the ring every control draws, inside the edge: a tile sits
+             flush in a clipping box often (a strip that scrolls sideways). */
+          &:focus-visible {
+            outline: 2px solid ${getFocusRingColor(theme)};
+            outline-offset: -2px;
+            transition: none;
           }
         `
       : undefined}
@@ -373,6 +470,23 @@ const StyledStatisticValueRow = styled.div<{ $element?: TReqoreStatisticValueEle
 `;
 
 /** The value itself while it counts: there for screen readers, not on screen. */
+/**
+ * A bar where a line of a statistic will be: inline, on the line's baseline, so the line keeps the
+ * height its text will have.
+ */
+const StyledStatisticSkeleton = styled(StyledSkeleton)`
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: baseline;
+
+  /* Where an icon will be: the icon's box, so the line keeps its height, painted the size of the
+     glyph inside it rather than of the box. */
+  &.reqore-statistic-skeleton-icon {
+    flex: 0 0 auto;
+    transform: scale(0.6);
+  }
+`;
+
 const StyledStatisticValueFinal = styled.span`
   position: absolute;
   width: 1px;
@@ -432,13 +546,18 @@ const ReqoreStatistic = memo(
         iconProps,
         prefix,
         suffix,
+        prefixEffect,
+        suffixEffect,
         trend,
         valueEffect,
+        figureSize: ownFigureSize,
         valueAs,
         countUp,
         labelEffect,
         description,
         descriptionEffect,
+        footer,
+        skeleton,
         effect,
         align = 'center',
         size = 'normal',
@@ -465,9 +584,31 @@ const ReqoreStatistic = memo(
       // What a ReqoreHeading resolves for itself: the value's text never takes the intent.
       const valueTheme = useReqoreTheme('main');
       const valueRowRef = useRef<HTMLDivElement>(null);
-      const { display, final, counting } = useCountUp(value, countUp, valueRowRef);
+      // A figure still coming counts up when it arrives, not under its bar.
+      const { display, final, counting } = useCountUp(
+        value,
+        skeleton ? false : countUp,
+        valueRowRef
+      );
 
       const secondarySize = useMemo(() => getOneLessSize(size), [size]);
+      // A bar where a line will be, in the line's own font size (`em`), for a statistic still
+      // coming (`skeleton`); a round one, of its own size, where an icon will be.
+      const skeletonBar = useCallback(
+        (width: string, round?: boolean) => (
+          <StyledStatisticSkeleton
+            as='span'
+            aria-hidden='true'
+            className={`reqore-statistic-skeleton${round ? ' reqore-statistic-skeleton-icon' : ''}`}
+            $size={size}
+            $width={width}
+            $height={round ? width : '0.75em'}
+            $circle={!!round}
+            theme={theme}
+          />
+        ),
+        [size, theme]
+      );
       const labelTextEffect = useMemo(
         (): IReqoreEffect => ({
           ...getSecondaryTextEffect(theme, 0.7),
@@ -482,11 +623,53 @@ const ReqoreStatistic = memo(
         [theme, descriptionEffect]
       );
       const valueSize = useMemo(() => getOneHigherSize(size), [size]);
+      // The size the parts are drawn at with room: the statistic's own, or as their headings
+      // resolve it.
+      const figureSize = useMemo(
+        () => ownFigureSize ?? getHeadingSize(valueTheme, HEADER_SIZE_TO_NUMBER[valueSize]),
+        [ownFigureSize, valueTheme, valueSize]
+      );
+      // A figure still coming holds a bar on a line as tall as the figure will be.
+      const skeletonEffect = useMemo(
+        (): IReqoreEffect | undefined =>
+          valueEffect?.textSize || ownFigureSize
+            ? { textSize: valueEffect?.textSize ?? `${ownFigureSize}px` }
+            : undefined,
+        [valueEffect?.textSize, ownFigureSize]
+      );
+      // A part with a size of its own keeps it; the others follow the figure's (and its cap).
+      const partClass = useCallback(
+        (part: string, partEffect?: IReqoreEffect) =>
+          partEffect?.textSize ? part : `${part} reqore-statistic-figure-text`,
+        []
+      );
       const flexAlign = useMemo(() => alignToFlexAlign(align), [align]);
 
       const interactive = useMemo(
         () => !!(rest.onClick || rest.onDoubleClick || rest.onContextMenu),
         [rest.onClick, rest.onDoubleClick, rest.onContextMenu]
+      );
+      // A statistic that does something when clicked is a button for the keyboard too: in the tab
+      // order, named a button, and pressed by Enter or Space (`pressOnEnterOrSpace`). A disabled
+      // one is out of the tab order and ignores the keys.
+      const pressable = !!rest.onClick && !disabled;
+      const { onKeyDown } = rest;
+      const handleKeyDown = useCallback(
+        (event: React.KeyboardEvent<HTMLDivElement>) => {
+          onKeyDown?.(event);
+          if (pressable) {
+            pressOnEnterOrSpace(event);
+          }
+        },
+        [onKeyDown, pressable]
+      );
+      const prefixTextEffect = useMemo(
+        (): IReqoreEffect => ({ ...PREFIX_SUFFIX_EFFECT, ...prefixEffect }),
+        [prefixEffect]
+      );
+      const suffixTextEffect = useMemo(
+        (): IReqoreEffect => ({ ...PREFIX_SUFFIX_EFFECT, ...suffixEffect }),
+        [suffixEffect]
       );
 
       const hasBackground = useMemo(
@@ -532,6 +715,11 @@ const ReqoreStatistic = memo(
       return (
         <ReqoreTooltipComponent
           {...rest}
+          role={rest.role ?? (rest.onClick ? 'button' : undefined)}
+          tabIndex={rest.tabIndex ?? (pressable ? 0 : undefined)}
+          aria-disabled={rest.onClick && disabled ? true : rest['aria-disabled']}
+          aria-busy={skeleton ? true : rest['aria-busy']}
+          onKeyDown={rest.onClick || onKeyDown ? handleKeyDown : undefined}
           // Render as a real block-level `<div>`. The base styled
           // element (`StyledEffect`) is a `<span>`, which is wrong
           // here — Statistic's children are block-level (the value
@@ -560,6 +748,7 @@ const ReqoreStatistic = memo(
           $raised={raised}
           $padded={padded}
           $paddingSize={paddingSize ?? size}
+          $figureSize={figureSize}
           effect={transformedEffect}
           className={`${className || ''} reqore-statistic`}
         >
@@ -584,45 +773,60 @@ const ReqoreStatistic = memo(
               as={valueAs}
               $element={valueAs}
               className='reqore-statistic-value-row'
+              data-figure-size={figureSize}
             >
-              {prefix && (
+              {skeleton ? (
+                // One line of the figure's own size, holding a bar where its text will be.
                 <StatisticValuePart
                   as={valueAs}
                   size={valueSize}
                   theme={valueTheme}
-                  className='reqore-statistic-prefix'
-                  effect={PREFIX_SUFFIX_EFFECT}
+                  className='reqore-statistic-value-skeleton'
+                  effect={skeletonEffect}
+                >
+                  {skeletonBar('3.2em')}
+                </StatisticValuePart>
+              ) : null}
+              {!skeleton && prefix && (
+                <StatisticValuePart
+                  as={valueAs}
+                  size={valueSize}
+                  theme={valueTheme}
+                  className={partClass('reqore-statistic-prefix', prefixTextEffect)}
+                  effect={prefixTextEffect}
                 >
                   {prefix}
                 </StatisticValuePart>
               )}
-              <StatisticValuePart
-                as={valueAs}
-                size={valueSize}
-                theme={valueTheme}
-                className='reqore-statistic-value'
-                effect={valueEffect}
-              >
-                {counting ? (
-                  <>
-                    <span aria-hidden='true' className='reqore-statistic-value-count'>
-                      {display}
-                    </span>
-                    <StyledStatisticValueFinal className='reqore-statistic-value-final'>
-                      {final}
-                    </StyledStatisticValueFinal>
-                  </>
-                ) : (
-                  display
-                )}
-              </StatisticValuePart>
-              {suffix && (
+              {!skeleton && (
                 <StatisticValuePart
                   as={valueAs}
                   size={valueSize}
                   theme={valueTheme}
-                  className='reqore-statistic-suffix'
-                  effect={PREFIX_SUFFIX_EFFECT}
+                  className={partClass('reqore-statistic-value', valueEffect)}
+                  effect={valueEffect}
+                >
+                  {counting ? (
+                    <>
+                      <span aria-hidden='true' className='reqore-statistic-value-count'>
+                        {display}
+                      </span>
+                      <StyledStatisticValueFinal className='reqore-statistic-value-final'>
+                        {final}
+                      </StyledStatisticValueFinal>
+                    </>
+                  ) : (
+                    display
+                  )}
+                </StatisticValuePart>
+              )}
+              {!skeleton && suffix && (
+                <StatisticValuePart
+                  as={valueAs}
+                  size={valueSize}
+                  theme={valueTheme}
+                  className={partClass('reqore-statistic-suffix', suffixTextEffect)}
+                  effect={suffixTextEffect}
                 >
                   {suffix}
                 </StatisticValuePart>
@@ -635,11 +839,21 @@ const ReqoreStatistic = memo(
                 verticalAlign='center'
                 className='reqore-statistic-trend'
               >
-                <ReqoreIcon icon={trendIcon!} size={secondarySize} intent={trendIntent} />
-                {trend.value !== undefined && (
-                  <ReqoreSpan size={secondarySize} intent={trendIntent}>
-                    {trend.value}
-                  </ReqoreSpan>
+                {skeleton ? (
+                  // The arrow's place and the words', so the line is as tall as it will be.
+                  <>
+                    {skeletonBar(`${ICON_FROM_SIZE[secondarySize]}px`, true)}
+                    <ReqoreSpan size={secondarySize}>{skeletonBar('3em')}</ReqoreSpan>
+                  </>
+                ) : (
+                  <>
+                    <ReqoreIcon icon={trendIcon!} size={secondarySize} intent={trendIntent} />
+                    {trend.value !== undefined && (
+                      <ReqoreSpan size={secondarySize} intent={trendIntent}>
+                        {trend.value}
+                      </ReqoreSpan>
+                    )}
+                  </>
                 )}
               </ReqoreControlGroup>
             )}
@@ -649,10 +863,13 @@ const ReqoreStatistic = memo(
                 className='reqore-statistic-description'
                 effect={descriptionTextEffect}
               >
-                {description}
+                {skeleton ? skeletonBar('10em') : description}
               </ReqoreSpan>
             )}
           </ReqoreControlGroup>
+          {footer !== undefined && footer !== null && footer !== false && (
+            <div className='reqore-statistic-footer'>{footer}</div>
+          )}
         </ReqoreTooltipComponent>
       );
     }

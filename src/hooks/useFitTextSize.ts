@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { getTextMeasuringContext } from '../helpers/measureText';
 
 /**
  * The smallest a label may shrink to, as a fraction of its natural size.
@@ -203,8 +204,6 @@ export const useFitTextSize = <T extends HTMLElement = HTMLDivElement>({
 }: IUseFitTextSizeOptions): [React.MutableRefObject<T | null>, number] => {
   const ref = useRef<T | null>(null);
   const [size, setSize] = useState(max);
-  /** Reused: allocating a canvas per measurement is the expensive part. */
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const floor = Math.max(min ?? Math.round(max * FIT_TEXT_MIN_RATIO), FIT_TEXT_FLOOR_PX);
 
@@ -217,8 +216,7 @@ export const useFitTextSize = <T extends HTMLElement = HTMLDivElement>({
       return;
     }
 
-    canvasRef.current = canvasRef.current || document.createElement('canvas');
-    const context = canvasRef.current.getContext('2d');
+    const context = getTextMeasuringContext();
 
     if (!context) {
       setSize(max);

@@ -1,6 +1,5 @@
 import { omit } from 'lodash';
-import { forwardRef, memo, useMemo, useState, useTransition } from 'react';
-import { useUnmount, useUpdateEffect } from 'react-use';
+import { forwardRef, memo, useMemo } from 'react';
 import { css } from 'styled-components';
 import { IReqoreTabsListItem, TReqoreTabsActiveMarker } from '.';
 import { reqoreMedia } from '../../constants/breakpoints';
@@ -35,6 +34,11 @@ export interface IReqoreTabListItemProps extends IReqoreTabsListItem, IWithReqor
   fill?: boolean;
   className?: string;
   padded?: boolean;
+  /**
+   * @deprecated No effect: a tab is marked at once when it is clicked, and never drawn as
+   * loading while its content is on its way. `ReqoreTabs`' `useReactTransition` decides how the
+   * content follows.
+   */
   useReactTransition?: boolean;
 }
 
@@ -250,9 +254,6 @@ const ReqoreTabsListItem = memo(
       }: IReqoreTabListItemProps,
       ref
     ) => {
-      const [isPending, startTransition] = useTransition();
-      const [isStillPending, setStillPending] = useState(false);
-      const [loadingTimer, setLoadingTimer] = useState(null);
       const { setRef } = useCombinedRefs(ref);
       const closeName = useMemo(
         () =>
@@ -273,35 +274,6 @@ const ReqoreTabsListItem = memo(
         ? theme.intents[markerIntent]
         : undefined;
 
-      useUpdateEffect(() => {
-        if (isPending) {
-          setLoadingTimer(
-            setTimeout(() => {
-              setStillPending(() => true);
-            }, 300)
-          );
-        } else {
-          clearTimeout(loadingTimer);
-          setStillPending(false);
-          setLoadingTimer(null);
-        }
-      }, [isPending]);
-
-      useUnmount(() => {
-        clearTimeout(loadingTimer);
-      });
-
-      const handleClick = (event) => {
-        if (!useReactTransition) {
-          onClick?.(event);
-          return;
-        }
-
-        startTransition(() => {
-          onClick?.(event);
-        });
-      };
-
       // A `line` marker owns the active indicator, so the tab itself is always
       // flat: a non-flat list still wants its edge rule, but boxing each tab
       // would compete with the bar and read as a button, not a tab.
@@ -317,13 +289,12 @@ const ReqoreTabsListItem = memo(
           intent={active ? activeIntent || intent : intent}
           active={active}
           disabled={disabled}
-          onClick={handleClick}
+          onClick={onClick}
           tooltip={tooltip}
           customTheme={theme}
           className={`reqore-tabs-list-item ${active ? 'reqore-tabs-list-item-active' : ''}`}
           size={size}
           {...omit(rest, ['id'])}
-          loading={isStillPending || rest.loading}
         >
           {label}
         </ReqoreButton>

@@ -99,21 +99,31 @@ export const AnimatedTextElement = css`
   }
 `;
 
+/**
+ * The scale a field, a button or a tag gives the icons it holds, kept on the icon as a custom
+ * property, so what is drawn inside the icon (a finger's area, `TapArea`) can be sized in the
+ * page's px rather than shrinking with the icon.
+ */
+export const ICON_SCALE_PROPERTY = '--reqore-icon-scale';
+
 export const InactiveIconScale = css`
   ${StyledIconWrapper} {
-    transform: scale(${INACTIVE_ICON_SCALE});
+    ${ICON_SCALE_PROPERTY}: ${INACTIVE_ICON_SCALE};
+    transform: scale(var(${ICON_SCALE_PROPERTY}));
   }
 `;
 
 export const ActiveIconScale = css`
   ${StyledIconWrapper} {
-    transform: scale(${ACTIVE_ICON_SCALE});
+    ${ICON_SCALE_PROPERTY}: ${ACTIVE_ICON_SCALE};
+    transform: scale(var(${ICON_SCALE_PROPERTY}));
   }
 `;
 
 export const ChildActiveIconScale = css`
   > ${StyledIconWrapper} {
-    transform: scale(${ACTIVE_ICON_SCALE});
+    ${ICON_SCALE_PROPERTY}: ${ACTIVE_ICON_SCALE};
+    transform: scale(var(${ICON_SCALE_PROPERTY}));
   }
 `;
 
@@ -165,3 +175,73 @@ export const RAISED_SHADOWS =
 export const RaisedElement = css`
   box-shadow: ${RAISED_SHADOWS};
 `;
+
+/** The least area (px each way) a finger needs to hit a control: a `tapArea` of `true`. */
+export const REQORE_TAP_AREA = 44;
+
+/**
+ * A control's area for a finger: `true` for {@link REQORE_TAP_AREA}, a number for px of its own,
+ * nothing (or `false`, or 0) for the control's own box.
+ */
+export type TReqoreTapArea = boolean | number;
+
+/** The px each way a tap area asks for, or `undefined` where it asks for none. */
+export const getTapAreaSize = (tapArea?: TReqoreTapArea): number | undefined =>
+  tapArea === true
+    ? REQORE_TAP_AREA
+    : typeof tapArea === 'number' && tapArea > 0
+      ? tapArea
+      : undefined;
+
+/**
+ * A control's tap area: under a coarse pointer only, an unseen `::after` centred on the control
+ * reaches at least the area's px each way, so a finger that lands just beside a small control
+ * still reaches it. What is drawn does not change, nor the control's size or place; with a mouse
+ * nothing changes at all. The control stops clipping what it holds there (its own clip would cut
+ * the area), and it must be positioned. An ancestor that clips its content cuts the area too: see
+ * {@link TapAreaRoom}.
+ */
+export const TapArea = (tapArea?: TReqoreTapArea) => {
+  const size = getTapAreaSize(tapArea);
+
+  if (!size) {
+    return undefined;
+  }
+
+  // From the control's middle, half the area, where the control is smaller than it. An icon a
+  // field draws smaller (its scale) draws its area smaller too, so the area is that much larger
+  // inside it, and as large as asked on the page.
+  const reach = `min(0px, calc(50% - ${size / 2}px / var(${ICON_SCALE_PROPERTY}, 1)))`;
+
+  return css`
+    @media ${reqoreMedia.coarsePointer} {
+      && {
+        overflow: visible;
+      }
+
+      &&::after {
+        content: '';
+        position: absolute;
+        top: ${reach};
+        bottom: ${reach};
+        left: ${reach};
+        right: ${reach};
+      }
+    }
+  `;
+};
+
+/**
+ * Room for a tap area inside a box that clips its content (a field around its clear button):
+ * under a coarse pointer the box stops clipping, so the area can reach past its edge.
+ */
+export const TapAreaRoom = (tapArea?: TReqoreTapArea) =>
+  getTapAreaSize(tapArea)
+    ? css`
+        @media ${reqoreMedia.coarsePointer} {
+          && {
+            overflow: visible;
+          }
+        }
+      `
+    : undefined;

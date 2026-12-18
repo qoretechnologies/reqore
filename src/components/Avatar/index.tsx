@@ -55,6 +55,12 @@ export interface IReqoreAvatarProps
   icon?: IReqoreIconName;
   /** A circle (the default); `false` is a square with rounded corners. */
   rounded?: boolean;
+  /**
+   * How a picture fills the avatar: `cover` (the default) fills it and crops what runs past its
+   * edge, as a photo of a person wants; `contain` sets the whole picture inside it, inset so its
+   * corners stay clear of the edge, as a logo wants.
+   */
+  imageFit?: 'cover' | 'contain';
 }
 
 export interface IReqoreAvatarStyle {
@@ -66,6 +72,8 @@ export interface IReqoreAvatarStyle {
   $foreground: string;
   $rounded: boolean;
   $hasImage: boolean;
+  $imageInset: number;
+  $imageFit: 'cover' | 'contain';
   flat?: boolean;
 }
 
@@ -103,7 +111,9 @@ export const StyledAvatar = styled(StyledEffect).withConfig({
   .reqore-avatar-image {
     width: 100%;
     height: 100%;
-    object-fit: cover;
+    box-sizing: border-box;
+    object-fit: ${({ $imageFit }) => $imageFit};
+    padding: ${({ $imageInset }) => $imageInset}px;
     display: block;
   }
 
@@ -128,6 +138,7 @@ export const ReqoreAvatar = memo(
         initials,
         icon = DEFAULT_AVATAR_ICON,
         rounded = true,
+        imageFit = 'cover',
         flat = true,
         size = 'normal',
         intent,
@@ -142,6 +153,13 @@ export const ReqoreAvatar = memo(
     ) => {
       const theme = useReqoreTheme('main', customTheme, intent, undefined, inheritCustomTheme);
       const diameter = AVATAR_SIZE_FROM_SIZE[size] ?? AVATAR_SIZE_FROM_SIZE.normal;
+      /* A contained picture is inset until its corners clear the edge: a square inside a circle is
+         its diameter over the square root of 2, and a rounded square's corner needs about half
+         that. A covering one fills the avatar. */
+      const imageInset =
+        imageFit === 'contain'
+          ? Math.round((diameter * (rounded ? 1 - Math.SQRT1_2 : 0.15)) / 2)
+          : 0;
 
       // a picture that does not load is not drawn as a broken image: the avatar falls back
       const [imageFailed, setImageFailed] = useState(false);
@@ -187,6 +205,8 @@ export const ReqoreAvatar = memo(
           $foreground={foreground}
           $rounded={rounded}
           $hasImage={showImage}
+          $imageInset={imageInset}
+          $imageFit={imageFit}
           className={`${className || ''} reqore-avatar`}
         >
           {showImage ?

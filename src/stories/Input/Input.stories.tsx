@@ -1,18 +1,23 @@
 import { StoryFn, StoryObj } from '@storybook/react';
 import { useState } from 'react';
 import { expect, userEvent, waitFor } from 'storybook/test';
+import { TDateValue } from '../../components/DatePicker';
 import ReqoreInput, { IReqoreInputProps } from '../../components/Input';
 import { SIZE_TO_PX } from '../../constants/sizes';
 import {
+  DatePicker,
   ReqoreButton,
   ReqoreCheckbox,
   ReqoreControlGroup,
   ReqoreP,
   ReqoreSelect,
+  ReqoreTextarea,
 } from '../../index';
 import { StoryMeta } from '../utils';
 import { StoryForm, storyFormText } from '../utils/formPreview';
 import { ALL_SIZES, FlatArg, IconArg, MinimalArg, RadiusSizeArg, SizeArg } from '../utils/args';
+import { expectTapAreaBeside } from '../utils/tapArea';
+import { PHONE_STORY, withTouchScreen } from '../utils/touchScreen';
 
 const meta = {
   title: 'Form/Input',
@@ -679,5 +684,86 @@ export const AFieldKeepsItsHeightInAShortColumn: Story = {
     ]) {
       await expect(boxOf(selector), `the ${name} is its size high`).toBe(height);
     }
+  },
+};
+
+/** Small fields with a value, each with a finger's area round its clear button. */
+const ClearableFields = () => {
+  const [query, setQuery] = useState('Invoices');
+  const [note, setNote] = useState('Paid in full');
+  const [date, setDate] = useState<TDateValue>('2026-10-17');
+
+  return (
+    <ReqoreControlGroup vertical gapSize='huge' fluid>
+      <ReqoreInput
+        className='clearable-query'
+        size='small'
+        aria-label='Search'
+        value={query}
+        onChange={(event: React.ChangeEvent<HTMLInputElement>) => setQuery(event.target.value)}
+        onClearClick={() => setQuery('')}
+        clearButtonTapArea
+      />
+      <ReqoreTextarea
+        className='clearable-note'
+        size='small'
+        aria-label='Note'
+        value={note}
+        onChange={(event: React.ChangeEvent<HTMLTextAreaElement>) => setNote(event.target.value)}
+        onClearClick={() => setNote('')}
+        clearButtonTapArea
+      />
+      <DatePicker
+        className='clearable-date'
+        size='small'
+        locale='en-CA'
+        value={date}
+        onChange={setDate}
+        isClearable
+        clearButtonTapArea
+      />
+    </ReqoreControlGroup>
+  );
+};
+
+export const AClearButtonTakesAFingersTap: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          'Renders, on a phone (390px), a small search field, a note and a date field, each with a value and a tap area round its clear button (`clearButtonTapArea`, 44px each way). The fields and their crosses are drawn at their own size; a finger that lands just above a cross or just past the field\'s edge still reaches it, and a tap above the search field\'s cross empties it.',
+      },
+    },
+  },
+  render: () => <ClearableFields />,
+  play: async ({ canvasElement }) => {
+    await withTouchScreen(async (touch) => {
+      const crosses = await waitFor(() => {
+        const found = canvasElement.querySelectorAll<HTMLElement>('.reqore-clear-input-button');
+        expect(found).toHaveLength(3);
+        return Array.from(found);
+      });
+
+      // the area is a touch screen's: where the browser is not one, there is nothing to reach
+      if (!touch.real) {
+        return;
+      }
+
+      for (const cross of crosses) {
+        await expectTapAreaBeside(cross, 'top');
+        await expectTapAreaBeside(cross, 'right');
+      }
+
+      const box = crosses[0].getBoundingClientRect();
+      await touch.tap({ x: box.left + box.width / 2, y: box.top - 4 });
+      await waitFor(() =>
+        expect(
+          canvasElement.querySelector<HTMLInputElement>('input[aria-label="Search"]')?.value
+        ).toBe('')
+      );
+    });
   },
 };
