@@ -1288,49 +1288,135 @@ const StackedOrderRow = () => (
   </StoryRowBox>
 );
 
-/** Run and the More actions menu, stacked: each says what it is; at a phone's width each is the row's width. */
-const expectStackedMenuLabelled = async (canvasElement: HTMLElement) => {
+/**
+ * Run and the More actions menu, stacked: Run under the label, the row's width at a phone's width (as wide as its
+ * label in a wider container); More actions, a menu with no words of its own, at the end of the label's line, its
+ * icon alone.
+ */
+const expectStackedMenuAtTheLabelLineEnd = async (canvasElement: HTMLElement) => {
   await waitFor(() => {
-    const actions = canvasElement.querySelector('.reqore-entity-row-actions') as HTMLElement;
-    const [run, more] = Array.from(actions.children) as HTMLElement[];
+    const row = canvasElement.querySelector('.reqore-entity-row') as HTMLElement;
+    const actions = row.querySelector('.reqore-entity-row-actions') as HTMLElement;
+    const [run, ...others] = Array.from(actions.children) as HTMLElement[];
     expect(run.textContent).toContain('Run');
-    // the icon-only menu reads its tooltip as its label
-    expect(more.textContent).toContain('More actions');
-    // one to a line; each the row's width at a phone's width, as wide as its label in a wider container
-    expect(more.getBoundingClientRect().top).toBeGreaterThanOrEqual(run.getBoundingClientRect().bottom - 0.5);
+    expect(others).toHaveLength(0);
     const column = actions.getBoundingClientRect().width;
-    const row = actions.closest('.reqore-entity-row') as HTMLElement;
-    for (const action of [run, more]) {
-      if (rowContainerIsPhoneWidth(row)) {
-        expect(Math.abs(action.getBoundingClientRect().width - column)).toBeLessThan(1);
-      } else {
-        expect(action.getBoundingClientRect().width).toBeLessThan(column - 1);
-      }
+    if (rowContainerIsPhoneWidth(row)) {
+      expect(Math.abs(run.getBoundingClientRect().width - column)).toBeLessThan(1);
+    } else {
+      expect(run.getBoundingClientRect().width).toBeLessThan(column - 1);
     }
+    const more = row.querySelector('.reqore-entity-row-actions-end .reqore-button') as HTMLElement;
+    expect(more).toHaveAccessibleName('More actions');
+    expect(more.textContent).not.toContain('More actions');
+    // on the label's line, at the row's end, above Run
+    const label = row.querySelector('.reqore-entity-row-label') as HTMLElement;
+    expect(more.getBoundingClientRect().top).toBeLessThan(label.getBoundingClientRect().bottom);
+    expect(more.getBoundingClientRect().bottom).toBeLessThanOrEqual(run.getBoundingClientRect().top + 0.5);
+    expect(
+      Math.abs(more.getBoundingClientRect().right - actions.getBoundingClientRect().right)
+    ).toBeLessThan(1);
   });
 };
 
-export const NarrowStackedMenuActionIsLabelled: Story = {
+export const NarrowStackedMenuStaysAtTheLabelLineEnd: Story = {
   parameters: {
     docs: {
       description: {
         story:
-          "Renders an Export Ledger row whose actions stay in sight (`narrowActions='stack'`) in a 320px container: Run, and More actions, an icon-only action that opens a menu. Stacked, More actions is labelled with its tooltip, under Run, both the row's width - a 320px container is a phone's width or narrower; clicked, it opens Show in chat and Copy name. The same holds at a phone's width.",
+          "Renders an Export Ledger row whose actions stay in sight (`narrowActions='stack'`) in a 320px container: Run, and More actions, an icon-only action that opens a menu. Run is under the label, the row's width - a 320px container is a phone's width or narrower; More actions stays at the end of the label's line, its icon alone, named by its tooltip, so the row is not a line taller for a bar that only names a menu. Clicked, it opens Show in chat and Copy name. The same holds at a phone's width.",
       },
     },
   },
   render: () => <StackedOrderRow />,
   play: async ({ canvasElement }) => {
-    await expectStackedMenuLabelled(canvasElement);
+    await expectStackedMenuAtTheLabelLineEnd(canvasElement);
     await withViewport(390, 844, async (narrowed) => {
       if (narrowed) {
-        await expectStackedMenuLabelled(canvasElement);
+        await expectStackedMenuAtTheLabelLineEnd(canvasElement);
       }
     });
-    const more = (canvasElement.querySelector('.reqore-entity-row-actions') as HTMLElement)
-      .children[1] as HTMLElement;
-    await userEvent.click(more);
+    await userEvent.click(
+      canvasElement.querySelector('.reqore-entity-row-actions-end .reqore-button') as HTMLElement
+    );
     await waitFor(() => expect(document.body).toHaveTextContent('Show in chat'));
+  },
+};
+
+/* A row whose description runs to a few lines, in a container just wider than a phone: at the end of the row,
+   its actions take a column of their own beside the words and leave the words a narrow one; under the words
+   (`actionsPosition='below'`) the words keep the row's width. */
+
+const ALERT_ROW_ACTIONS: IReqoreEntityRowProps['actions'] = [
+  { label: 'Investigate', icon: 'SearchLine', size: 'small', onClick: onRun },
+  { icon: 'PulseLine', tooltip: 'Test the connection', minimal: true, flat: true, size: 'small' },
+  { icon: 'Settings3Line', tooltip: 'Open its settings', minimal: true, flat: true, size: 'small' },
+  {
+    icon: 'More2Line',
+    tooltip: 'More actions',
+    minimal: true,
+    flat: true,
+    size: 'small',
+    actions: [
+      { label: 'Show in chat', icon: 'Chat1Line', onClick: onShowInChat },
+      { label: 'Copy name', icon: 'FileCopyLine' },
+    ],
+  },
+];
+
+const AlertRow = ({ actionsPosition }: Pick<IReqoreEntityRowProps, 'actionsPosition'>) => (
+  <ReqoreEntityRow
+    label='orders-db · PostgreSQL'
+    description='The host name in the address could not be found. Check the address in the settings for a typo. Used by Order sync and Nightly stock count.'
+    metadata='5 minutes ago · 40 times since 3 hours ago'
+    icon='Database2Line'
+    size='small'
+    verticalAlign='start'
+    fluid
+    actionsPosition={actionsPosition}
+    narrowActions='stack'
+    actions={ALERT_ROW_ACTIONS}
+  />
+);
+
+export const ActionsUnderTheWordsOfAWideRow: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders the same row - a description of three sentences and four actions (Investigate, two icon-only actions and a More actions menu) - twice in 520px containers, wider than a phone's. At the end of the row (the default) the actions take a column beside the words, which wrap in a narrow column under it; with `actionsPosition='below'` the actions are a row of buttons under the words, which keep the row's width.",
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical gapSize='big'>
+      <StoryRowBox className='end-row-box' width={520} caption='Actions at the end of the row (default)'>
+        <AlertRow />
+      </StoryRowBox>
+      <StoryRowBox className='below-row-box' width={520} caption="actionsPosition='below'">
+        <AlertRow actionsPosition='below' />
+      </StoryRowBox>
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    const rowIn = (box: string) =>
+      canvasElement.querySelector(`.${box} .reqore-entity-row`) as HTMLElement | null;
+    await waitFor(() => {
+      expect(rowIn('below-row-box')?.getAttribute('data-actions-position')).toBe('below');
+      expect(rowIn('end-row-box')?.hasAttribute('data-actions-position')).toBe(false);
+    });
+    const below = rowIn('below-row-box')!;
+    const body = (below.querySelector('.reqore-entity-row-body') as HTMLElement).getBoundingClientRect();
+    const actions = (below.querySelector('.reqore-entity-row-actions') as HTMLElement).getBoundingClientRect();
+    // under the words, from their left edge, on one line
+    expect(actions.top).toBeGreaterThanOrEqual(body.bottom - 0.5);
+    expect(Math.abs(actions.left - body.left)).toBeLessThan(1);
+    // the words keep the row's width: wider than beside the actions at the end of the row
+    const endBody = (
+      rowIn('end-row-box')!.querySelector('.reqore-entity-row-body') as HTMLElement
+    ).getBoundingClientRect();
+    expect(body.width).toBeGreaterThan(endBody.width + 100);
+    expectRowsFillTheirBoxes(canvasElement, '.reqore-entity-row');
   },
 };
 

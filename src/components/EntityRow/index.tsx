@@ -98,6 +98,13 @@ const stopRowClick = withStoppedPropagation<HTMLElement>();
 /** Same reasoning: a stable predicate instead of a new closure per render. */
 const isSubActionShown = ({ show }: IReqorePanelSubAction) => show !== false;
 
+/**
+ * A menu with no words of its own, its icon alone (a "⋯"): stacked, it stays at the end of the label's line
+ * (`narrowActions='stack'`).
+ */
+const isIconOnlyMenu = (action: IReqoreEntityRowAction): boolean =>
+  !!action.actions?.length && !hasRowActionLabel(action.label);
+
 export interface IReqoreEntityRowProps
   extends
     Omit<React.HTMLAttributes<HTMLDivElement>, 'title'>,
@@ -146,9 +153,19 @@ export interface IReqoreEntityRowProps
    * container is a phone's width or narrower, where a control spans its row); `'menu'`, opted into, folds
    * them into one menu button at the end of the label's line - an action that is itself a menu becomes a
    * submenu there. See `TReqoreNarrowRowActions`. A single action is a button under the label, the row's
-   * width, in every mode.
+   * width, in every mode. Stacked, a menu with no words of its own (a "⋯", its icon alone) stays at the end
+   * of the label's line: written out on a line of its own it was a bar the row's width that named a menu,
+   * and the row a line taller.
    */
   narrowActions?: TReqoreNarrowRowActions;
+  /**
+   * Where the actions sit while the row is wide: `'end'` (default) at the end of the row, beside the label and
+   * the description, or `'below'` under them, as a row of buttons each as wide as what it says, onto another
+   * line where they do not fit. For a row whose words need its width - a description of a few lines in a
+   * drawer or a card - where actions beside them leave the words a column a few words wide. Narrow (below
+   * 480px of its container) the actions are under the label in either case, and `narrowActions` says how.
+   */
+  actionsPosition?: 'end' | 'below';
   /**
    * Where the leading mark (icon, tile or avatar) and the trailing actions sit against the label and the
    * description: `'center'` (default) on the row's middle, or `'start'` on the label's line. A row whose
@@ -293,7 +310,8 @@ const StyledRow = styled(StyledEffect).withConfig({
      row-gap is deliberately tighter than the (horizontal) column gap: once the
      actions sit under the label the row already has breathing room from the
      description above them, so a full column-gap reads as a dead band. */
-  &[data-narrow='true'] {
+  &[data-narrow='true'],
+  &[data-actions-position='below'] {
     grid-template-columns: ${({ $hasIcon, $iconHasBackground, size }) =>
       $hasIcon
         ? `${$iconHasBackground ? `${ICON_TILE_SIZE_FROM_SIZE[size]}px` : 'auto'} 1fr`
@@ -301,7 +319,8 @@ const StyledRow = styled(StyledEffect).withConfig({
     grid-auto-rows: max-content;
     row-gap: ${({ size }) => PADDING_FROM_SIZE[size]}px;
   }
-  &[data-narrow='true'] > .reqore-entity-row-actions {
+  &[data-narrow='true'] > .reqore-entity-row-actions,
+  &[data-actions-position='below'] > .reqore-entity-row-actions {
     grid-column: ${({ $hasIcon }) => ($hasIcon ? '2 / -1' : '1 / -1')};
     grid-row: 2;
     max-width: 100%;
@@ -313,7 +332,8 @@ const StyledRow = styled(StyledEffect).withConfig({
      ReqoreSeverityRow's: on one line that does not wrap, labelled actions reached past the row on
      a phone. A finger gets a target it can hit. */
   @media (pointer: coarse) {
-    &[data-narrow='true'] > .reqore-entity-row-actions > .reqore-button {
+    &[data-narrow='true'] > .reqore-entity-row-actions > .reqore-button,
+    &[data-narrow='true'] > .reqore-entity-row-actions-end > .reqore-button {
       min-height: ${TOUCH_TARGET_PX}px;
     }
   }
@@ -324,7 +344,8 @@ const StyledRow = styled(StyledEffect).withConfig({
      label it was a line of its own for one button, where a row with more had none. The
      columns are the wide row's. */
   &[data-narrow='true'][data-actions='menu'],
-  &[data-narrow='true'][data-actions='end'] {
+  &[data-narrow='true'][data-actions='end'],
+  &[data-narrow='true'][data-line-end-menu='true'] {
     grid-template-columns: ${({ $hasIcon, $iconHasBackground, size }) =>
       $hasIcon
         ? `${$iconHasBackground ? `${ICON_TILE_SIZE_FROM_SIZE[size]}px` : 'auto'} 1fr auto`
@@ -333,7 +354,8 @@ const StyledRow = styled(StyledEffect).withConfig({
   /* The last column, named: an item placed in a row with its column left to the grid is placed before
      the items around it, in the first column. */
   &[data-narrow='true'][data-actions='menu'] > .reqore-entity-row-actions,
-  &[data-narrow='true'][data-actions='end'] > .reqore-entity-row-actions {
+  &[data-narrow='true'][data-actions='end'] > .reqore-entity-row-actions,
+  &[data-narrow='true'][data-line-end-menu='true'] > .reqore-entity-row-actions-end {
     grid-column: -2 / -1;
     grid-row: 1;
     align-self: start;
@@ -434,6 +456,7 @@ const ReqoreEntityRow = memo(
         iconProps,
         actions,
         narrowActions = 'row',
+        actionsPosition = 'end',
         verticalAlign = 'center',
         actionsMenuLabel,
         intent,
@@ -508,6 +531,18 @@ const ReqoreEntityRow = memo(
         isNarrow && isPhoneWidth && (actionsStacked || loneAction) && !loneActionAtLineEnd;
       // an action on a line of its own: it is written out (an icon-only one says its tooltip), and may span it
       const actionsOnTheirOwnLine = actionsStacked || actionsSpanRow;
+      /* Stacked, a menu with no words of its own (a "⋯") stays at the end of the label's line, its icon alone;
+         the rest are one to a line under the label. */
+      const lineEndMenus = useMemo(
+        () => (actionsStacked && flatActions ? flatActions.filter(isIconOnlyMenu) : []),
+        [actionsStacked, flatActions]
+      );
+      const stackedActions = useMemo(
+        () => (lineEndMenus.length ? flatActions!.filter((action) => !isIconOnlyMenu(action)) : flatActions),
+        [flatActions, lineEndMenus]
+      );
+      // wide, under the words where the row asks for it (`actionsPosition`); narrow, `narrowActions` decides
+      const actionsBelow = !isNarrow && actionsPosition === 'below' && !!flatActions?.length;
 
       const resolvedIconColor: TReqoreEffectColor = useMemo(() => {
         if (iconColor) return iconColor;
@@ -525,8 +560,11 @@ const ReqoreEntityRow = memo(
           group,
           ...action
         }: IReqoreEntityRowAction,
-        idx: number | string
+        idx: number | string,
+        // at the end of the label's line (a stacked row's "⋯"), never on a line of its own
+        atLineEnd = false
       ): React.ReactNode => {
+        const onItsOwnLine = actionsOnTheirOwnLine && !atLineEnd;
         /* A group is drawn joined, as a panel's is (`IReqorePanelAction.group`): one outline, the buttons
            touching. One to a line, its actions are already listed one by one. */
         if (group?.length) {
@@ -565,10 +603,11 @@ const ReqoreEntityRow = memo(
             intent={action.intent ?? intent}
             {...action}
             {...actionsProps}
-            /* Stacked, a menu is a button like the others (the row's width in a phone-width container), and an
-             icon-only one says what it is: its tooltip is its label, as a finger gets no tooltip
-             to read. */
-            {...(actionsOnTheirOwnLine
+            /* On a line of its own (stacked, or a lone action spanning the row), a menu is a button like the
+             others (the row's width in a phone-width container), and an icon-only one says what it is: its
+             tooltip is its label, as a finger gets no tooltip to read. Stacked, an icon-only
+             menu stays at the end of the label's line instead (`lineEndMenus`). */
+            {...(onItsOwnLine
               ? {
                   ...ownLineRowActionProps(actionsSpanRow),
                   fixed: !actionsSpanRow,
@@ -587,9 +626,7 @@ const ReqoreEntityRow = memo(
             size={size}
             intent={action.intent ?? intent}
             {...action}
-            {...(actionsOnTheirOwnLine
-              ? ownLineRowActionProps(actionsSpanRow)
-              : {})}
+            {...(onItsOwnLine ? ownLineRowActionProps(actionsSpanRow) : {})}
             {...compact}
             // After the spread, so it wraps the consumer's handler rather
             // than being replaced by it. Applied even to an action with no
@@ -605,7 +642,7 @@ const ReqoreEntityRow = memo(
               ? compact.label
               : hasRowActionLabel(action.label)
                 ? action.label
-                : actionsOnTheirOwnLine
+                : onItsOwnLine
                   ? getRowActionLabel({ tooltip: action.tooltip })
                   : undefined}
           </ReqoreButton>
@@ -625,6 +662,8 @@ const ReqoreEntityRow = memo(
               : actionsStacked ? 'stack'
               : 'row'
             }
+            data-actions-position={actionsBelow ? 'below' : undefined}
+            data-line-end-menu={lineEndMenus.length ? true : undefined}
             {...rest}
             Component={StyledRow}
             tooltip={tooltip}
@@ -725,7 +764,7 @@ const ReqoreEntityRow = memo(
                 rowLabel={rowLabelText(label)}
               />
             )}
-            {!actionsAsMenu && flatActions && flatActions.length > 0 && (
+            {!actionsAsMenu && !!stackedActions?.length && (
               <ReqoreControlGroup
                 gapSize='small'
                 className='reqore-entity-row-actions'
@@ -734,9 +773,14 @@ const ReqoreEntityRow = memo(
                    another line where they do not fit - a lone one the row's width as narrow as a phone */
                 vertical={actionsStacked}
                 fluid={actionsSpanRow}
-                wrap={isNarrow && !actionsStacked && !loneActionAtLineEnd}
+                wrap={(isNarrow || actionsBelow) && !actionsStacked && !loneActionAtLineEnd}
               >
-                {(actionsStacked ? flatActions : actions!).map((action, idx) => renderAction(action, idx))}
+                {(actionsStacked ? stackedActions! : actions!).map((action, idx) => renderAction(action, idx))}
+              </ReqoreControlGroup>
+            )}
+            {lineEndMenus.length > 0 && (
+              <ReqoreControlGroup gapSize='small' className='reqore-entity-row-actions-end'>
+                {lineEndMenus.map((action, idx) => renderAction(action, `end-${idx}`, true))}
               </ReqoreControlGroup>
             )}
           </ReqoreTooltipComponent>

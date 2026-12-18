@@ -718,7 +718,7 @@ test('Keeps the actions in sight, stacked, with narrowActions="stack"', () => {
   });
 });
 
-test('Stacked, labels an icon-only action that is a menu with its tooltip', () => {
+test('Stacked, keeps a menu with no words of its own at the end of the label line, its icon alone', () => {
   withResizeObserver(NarrowResizeObserver, () => {
     NarrowResizeObserver.width = 400;
     renderRowWithActions({
@@ -729,10 +729,37 @@ test('Stacked, labels an icon-only action that is a menu with its tooltip', () =
       ],
     });
 
-    const [, more] = Array.from(
-      document.querySelector('.reqore-entity-row-actions')!.children
-    ) as HTMLElement[];
-    expect(more.textContent).toContain('More actions');
+    const row = document.querySelector('.reqore-entity-row')!;
+    expect(row.getAttribute('data-actions')).toBe('stack');
+    expect(row.getAttribute('data-line-end-menu')).toBe('true');
+    // Run is stacked under the label; the menu is not one of the stacked actions
+    const stacked = Array.from(row.querySelector('.reqore-entity-row-actions')!.children);
+    expect(stacked).toHaveLength(1);
+    expect(stacked[0].textContent).toContain('Run');
+    // at the end of the label's line: its icon alone, named by its tooltip
+    const end = row.querySelector('.reqore-entity-row-actions-end')!;
+    const more = end.querySelector('.reqore-button') as HTMLElement;
+    expect(more.textContent).not.toContain('More actions');
+    expect(more.getAttribute('aria-label')).toBe('More actions');
+  });
+});
+
+test('Keeps a menu at the end of the label line only when stacked', () => {
+  withResizeObserver(NarrowResizeObserver, () => {
+    const actions = [
+      { label: 'Run' },
+      { icon: 'More2Line', tooltip: 'More actions', actions: [{ label: 'Show in chat' }] },
+    ];
+    NarrowResizeObserver.width = 400;
+    renderRowWithActions({ actions });
+    expect(document.querySelector('.reqore-entity-row-actions-end')).toBeNull();
+    expect(document.querySelector('.reqore-entity-row')!.hasAttribute('data-line-end-menu')).toBe(false);
+    cleanup();
+
+    NarrowResizeObserver.width = 900;
+    renderRowWithActions({ narrowActions: 'stack', actions });
+    expect(document.querySelector('.reqore-entity-row-actions-end')).toBeNull();
+    expect(document.querySelectorAll('.reqore-entity-row-actions > *')).toHaveLength(2);
   });
 });
 
@@ -766,11 +793,61 @@ test('Stacked, labels an action whose label is empty with its tooltip, a menu to
       ],
     });
 
-    const [remove, more] = Array.from(
+    const [remove] = Array.from(
       document.querySelector('.reqore-entity-row-actions')!.children
     ) as HTMLElement[];
     expect(remove.textContent).toContain('Remove');
-    expect(more.textContent).toContain('More actions');
+    // a menu with no words of its own stays at the end of the label's line, its icon alone
+    const more = document.querySelector('.reqore-entity-row-actions-end .reqore-button')!;
+    expect(more.getAttribute('aria-label')).toBe('More actions');
+  });
+});
+
+/*
+ * `actionsPosition='below'`: a wide row puts its actions under its words, as a narrow one does, so a
+ * description of a few lines keeps the row's width.
+ */
+
+test('Puts the actions under the words of a wide row with actionsPosition="below"', () => {
+  withResizeObserver(NarrowResizeObserver, () => {
+    NarrowResizeObserver.width = 900;
+    renderRowWithActions({ actionsPosition: 'below', actions: [{ label: 'Run' }, { label: 'Stop' }] });
+
+    const row = document.querySelector('.reqore-entity-row')!;
+    expect(row.getAttribute('data-narrow')).toBeNull();
+    // the attribute is the mechanism: the narrow grid, the actions on a row of their own under the words
+    expect(row.getAttribute('data-actions-position')).toBe('below');
+    expect(row.querySelectorAll('.reqore-entity-row-actions .reqore-button')).toHaveLength(2);
+    cleanup();
+
+    renderRowWithActions({ actions: [{ label: 'Run' }, { label: 'Stop' }] });
+    expect(document.querySelector('.reqore-entity-row')!.hasAttribute('data-actions-position')).toBe(false);
+  });
+});
+
+test('Leaves a narrow row to narrowActions whatever its actionsPosition', () => {
+  withResizeObserver(NarrowResizeObserver, () => {
+    NarrowResizeObserver.width = 400;
+    renderRowWithActions({
+      actionsPosition: 'below',
+      narrowActions: 'stack',
+      actions: [{ label: 'Run' }, { label: 'Stop' }],
+    });
+
+    const row = document.querySelector('.reqore-entity-row')!;
+    expect(row.getAttribute('data-narrow')).toBe('true');
+    expect(row.getAttribute('data-actions')).toBe('stack');
+    expect(row.hasAttribute('data-actions-position')).toBe(false);
+  });
+});
+
+test('Draws no actions under the words of a row that has none', () => {
+  withResizeObserver(NarrowResizeObserver, () => {
+    NarrowResizeObserver.width = 900;
+    renderRowWithActions({ actionsPosition: 'below' });
+
+    expect(document.querySelector('.reqore-entity-row')!.hasAttribute('data-actions-position')).toBe(false);
+    expect(document.querySelector('.reqore-entity-row-actions')).toBeNull();
   });
 });
 
