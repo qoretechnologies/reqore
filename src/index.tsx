@@ -6,6 +6,8 @@ export {
   ReqoreAvatar,
 } from './components/Avatar';
 export type { IReqoreAvatarProps } from './components/Avatar';
+export { AVATAR_GROUP_RING_PX, ReqoreAvatarGroup } from './components/AvatarGroup';
+export type { IReqoreAvatarGroupProps } from './components/AvatarGroup';
 export { default as ReqoreBreadcrumbs } from './components/Breadcrumbs';
 export { default as ReqoreBreadcrumbsItem } from './components/Breadcrumbs/item';
 export { ReqoreBubble, ReqoreBubbleGroup } from './components/Bubble';
