@@ -37,6 +37,7 @@ import {
 import { getHeadingSize, getTextSize } from '../../helpers/typeScale';
 import { getLayoutScale } from '../../helpers/layout';
 import { pressOnEnterOrSpace } from '../../helpers/press';
+import { getTextMeasuringContext } from '../../helpers/measureText';
 import { IReqoreTheme, TReqoreIntent } from '../../constants/theme';
 import {
   changeLightness,
@@ -766,9 +767,6 @@ const KEPT_BOTTOM_LINE_GROUP_STYLE = {
  * recent orders). A button does not shrink (it is `fixed`): the group's least is its buttons.
  */
 const KEPT_ACTIONS_AT_THEIR_WIDTH: React.CSSProperties = { flex: '0 1 auto' };
-
-/** One canvas for every panel that measures its title's name (`wrapActionsBelowTitle`). */
-let titleMeasureCanvas: HTMLCanvasElement | undefined;
 
 /**
  * What the title's own actions (`labelActions`) take on its line, in the panel's own px: they follow the name and are
@@ -3590,8 +3588,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
         // the font the name is drawn in: a `labelEffect` family or spacing is the span's, not the heading's
         const style = getComputedStyle(textPaintingElement(node));
         const px = labelEffect?.textSize ? parseFloat(style.fontSize) : labelNaturalPx;
-        titleMeasureCanvas = titleMeasureCanvas || document.createElement('canvas');
-        const context = titleMeasureCanvas.getContext('2d');
+        const context = getTextMeasuringContext();
 
         if (context && px) {
           context.font = `${style.fontStyle} ${style.fontWeight} ${px}px ${style.fontFamily}`;
@@ -3813,8 +3810,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
         let needs = SEARCH_BESIDE_TITLE_MIN_PX;
 
         if (input.placeholder) {
-          titleMeasureCanvas = titleMeasureCanvas || document.createElement('canvas');
-          const context = titleMeasureCanvas.getContext('2d');
+          const context = getTextMeasuringContext();
 
           if (context) {
             context.font = `${inputStyle.fontStyle} ${inputStyle.fontWeight} ${inputStyle.fontSize} ${inputStyle.fontFamily}`;
