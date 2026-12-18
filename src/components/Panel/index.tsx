@@ -35,7 +35,7 @@ import {
   TSizes,
 } from '../../constants/sizes';
 import { getHeadingSize, getTextSize } from '../../helpers/typeScale';
-import { getLayoutScale } from '../../helpers/layout';
+import { getLayoutScale, getScrollableAncestor, getScrollportInset } from '../../helpers/layout';
 import { pressOnEnterOrSpace } from '../../helpers/press';
 import { ReqoreTypeScaleScope } from '../../containers/ThemeProvider';
 import { getTextMeasuringContext } from '../../helpers/measureText';
@@ -552,29 +552,6 @@ export interface IStyledPanel extends Omit<IReqorePanelProps, 'accentSize'> {
  */
 export const PANEL_TITLE_GAP_VAR = '--reqore-panel-title-gap';
 
-/** Nearest scrollable ancestor of `node` (the element a `position: sticky`
- *  header actually pins to), or `null` for the viewport. Used to scope the
- *  stuck-detection observer to the right scroll container. */
-const getScrollableAncestor = (node: HTMLElement | null): HTMLElement | null => {
-  let el = node?.parentElement ?? null;
-  while (el) {
-    const overflowY = getComputedStyle(el).overflowY;
-    // `hidden` counts: it is a scroll container per spec and DOES capture a
-    // sticky descendant, even though it shows no scrollbar. Skipping it picks
-    // the wrong ancestor and measures the wrong inset below.
-    if (
-      overflowY === 'auto' ||
-      overflowY === 'scroll' ||
-      overflowY === 'overlay' ||
-      overflowY === 'hidden'
-    ) {
-      return el;
-    }
-    el = el.parentElement;
-  }
-  return null;
-};
-
 /**
  * How many screens of its scroll area a panel must span before a `stickyHeader` pins.
  *
@@ -603,21 +580,6 @@ const getScrollportVisibleHeight = (el: HTMLElement | null): number => {
   return (
     el.clientHeight - (parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0)
   );
-};
-
-/** The distance from a scrollport's border-box top to the line a `position:
- *  sticky; top: 0` descendant actually pins to — its top padding. Sticky
- *  resolves against the scroll container's CONTENT box, so a padded scrollport
- *  parks the header below its own padding and content scrolls through the gap.
- *  Border is reported separately: it sits outside the scrollport and so shifts
- *  the reference the stuck-detector measures against, but not the sticky line. */
-const getScrollportInset = (el: HTMLElement | null): { padding: number; border: number } => {
-  if (!el) return { padding: 0, border: 0 };
-  const style = getComputedStyle(el);
-  return {
-    padding: parseFloat(style.paddingTop) || 0,
-    border: parseFloat(style.borderTopWidth) || 0,
-  };
 };
 
 /**

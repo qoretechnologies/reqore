@@ -299,6 +299,8 @@ export type { IReqoreDialogWidths, IReqorePanelDefaults } from './context/Reqore
 export { default as ReqoreThemeContext } from './context/ThemeContext';
 export { ReqoreSurfaceContext } from './context/SurfaceContext';
 export type { IReqoreSurface } from './context/SurfaceContext';
+export { useReqoreControlGroup } from './context/ControlGroupContext';
+export type { IReqoreControlGroupContext } from './context/ControlGroupContext';
 export { useCloneThroughFragments } from './hooks/useCloneThroughFragments';
 export { default as useLatestZIndex } from './hooks/useLatestZIndex';
 export { useReqorePaging } from './hooks/usePaging';
