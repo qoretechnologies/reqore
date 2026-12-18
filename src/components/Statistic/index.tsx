@@ -133,6 +133,13 @@ export interface IReqoreStatisticProps
   /** Effect applied to the value text */
   valueEffect?: IReqoreEffect;
   /**
+   * The px the figure is drawn at with room, in place of the size `size` gives it: a figure a host
+   * wants larger (or smaller) than its size's heading. The prefix and the suffix follow it, a part
+   * given a size of its own (`textSize` in its effect) keeps it, and a strip that fits its figures
+   * to their tiles (`ReqoreStatisticGroup`) still shrinks it to fit, as it does any other figure.
+   */
+  figureSize?: number;
+  /**
    * The element the value is written in.
    *
    * Unset (the default), the prefix, the value and the suffix are each a heading (`h1` – `h4`,
@@ -543,6 +550,7 @@ const ReqoreStatistic = memo(
         suffixEffect,
         trend,
         valueEffect,
+        figureSize: ownFigureSize,
         valueAs,
         countUp,
         labelEffect,
@@ -615,10 +623,19 @@ const ReqoreStatistic = memo(
         [theme, descriptionEffect]
       );
       const valueSize = useMemo(() => getOneHigherSize(size), [size]);
-      // The size the parts are drawn at with room, as their headings resolve it.
+      // The size the parts are drawn at with room: the statistic's own, or as their headings
+      // resolve it.
       const figureSize = useMemo(
-        () => getHeadingSize(valueTheme, HEADER_SIZE_TO_NUMBER[valueSize]),
-        [valueTheme, valueSize]
+        () => ownFigureSize ?? getHeadingSize(valueTheme, HEADER_SIZE_TO_NUMBER[valueSize]),
+        [ownFigureSize, valueTheme, valueSize]
+      );
+      // A figure still coming holds a bar on a line as tall as the figure will be.
+      const skeletonEffect = useMemo(
+        (): IReqoreEffect | undefined =>
+          valueEffect?.textSize || ownFigureSize
+            ? { textSize: valueEffect?.textSize ?? `${ownFigureSize}px` }
+            : undefined,
+        [valueEffect?.textSize, ownFigureSize]
       );
       // A part with a size of its own keeps it; the others follow the figure's (and its cap).
       const partClass = useCallback(
@@ -765,7 +782,7 @@ const ReqoreStatistic = memo(
                   size={valueSize}
                   theme={valueTheme}
                   className='reqore-statistic-value-skeleton'
-                  effect={valueEffect?.textSize ? { textSize: valueEffect.textSize } : undefined}
+                  effect={skeletonEffect}
                 >
                   {skeletonBar('3.2em')}
                 </StatisticValuePart>

@@ -6,6 +6,7 @@ import {
   ReqoreStatisticGroup,
 } from '../../components/StatisticGroup';
 import { ReqoreControlGroup, ReqoreP, ReqorePanel, ReqoreProgress } from '../../index';
+import { useReqoreTheme } from '../../hooks/useTheme';
 import { StoryMeta } from '../utils';
 import { wordsBrokenAcrossLines } from '../utils/controlsInside';
 import { SizeArg } from '../utils/args';
@@ -832,5 +833,210 @@ export const FiguresStillComing: Story = {
 
     expect(busy).toEqual(['true', 'true', 'true', null]);
     expect(items(coming)[3].querySelector('.reqore-statistic-value')!.textContent).toBe('12');
+  },
+};
+
+/** A share drawn as a ring: what leads a strip without being one of its figures. */
+const ShareRing = ({ share, label }: { share: number; label: string }) => {
+  const theme = useReqoreTheme();
+  const circumference = 2 * Math.PI * 15.9;
+
+  return (
+    <ReqoreControlGroup vertical horizontalAlign='center' verticalAlign='center' className='ring'>
+      <svg
+        viewBox='0 0 36 36'
+        width={72}
+        height={72}
+        role='img'
+        aria-label={`${label}: ${share}%`}
+      >
+        <circle
+          cx='18'
+          cy='18'
+          r='15.9'
+          fill='none'
+          stroke={theme.intents.muted}
+          strokeWidth='3'
+        />
+        <circle
+          cx='18'
+          cy='18'
+          r='15.9'
+          fill='none'
+          stroke={theme.intents.success}
+          strokeWidth='3'
+          strokeDasharray={`${(share / 100) * circumference} ${circumference}`}
+          transform='rotate(-90 18 18)'
+        />
+        <text x='18' y='21' textAnchor='middle' fontSize='8' fill='currentColor'>
+          {share}%
+        </text>
+      </svg>
+      <ReqoreP size='small'>{label}</ReqoreP>
+    </ReqoreControlGroup>
+  );
+};
+
+const leadingOf = (group: HTMLElement) =>
+  group.querySelector<HTMLElement>(':scope > .reqore-statistic-group-leading')!;
+
+export const ALeadingNodeBesideTheFigures: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a strip led by a ring chart of a share, which is not one of its figures, twice. In a wide strip the ring is the first cell of the row, at least 200px wide and as tall as the figures, with a hairline after it. In a 360px strip that folds two figures to a row, the ring takes a row of its own and the figures sit two to a row under it, each row with a line above it.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical gapSize='big'>
+      <div style={{ width: 960 }}>
+        <ReqoreStatisticGroup
+          className='strip-wide'
+          leading={<ShareRing share={97} label='Met their SLA' />}
+          items={FIGURES.slice(0, 4)}
+        />
+      </div>
+      <div style={{ width: 360 }}>
+        <ReqoreStatisticGroup
+          className='strip-folded'
+          narrowLayout='wrap'
+          leading={<ShareRing share={97} label='Met their SLA' />}
+          items={FIGURES.slice(0, 4)}
+        />
+      </div>
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    const wide = groupIn(canvasElement, '.strip-wide');
+    const folded = groupIn(canvasElement, '.strip-folded');
+
+    await waitFor(() => {
+      expect(items(wide)).toHaveLength(4);
+      expect(folded.getAttribute('data-narrow')).toBe('true');
+    });
+
+    // wide: the first cell of one row, its own least width, as tall as the figures
+    const ring = leadingOf(wide).getBoundingClientRect();
+    const tiles = items(wide).map((tile) => tile.getBoundingClientRect());
+
+    expect(wide.firstElementChild).toBe(leadingOf(wide));
+    expect(ring.width).toBeGreaterThanOrEqual(200);
+    tiles.forEach((tile) => {
+      expect(Math.abs(tile.top - ring.top)).toBeLessThanOrEqual(1);
+      expect(Math.abs(tile.height - ring.height)).toBeLessThanOrEqual(1);
+    });
+    expect(drawsHairline(leadingOf(wide))).toBe(false);
+    expect(drawsHairline(items(wide)[0])).toBe(true);
+    // the ring's card fills its cell
+    const card = leadingOf(wide).querySelector<HTMLElement>('.ring')!.getBoundingClientRect();
+    expect(ring.right - card.right).toBeGreaterThan(0);
+    expect(card.width).toBeGreaterThan(ring.width * 0.7);
+
+    // folded: the ring a row of its own, the figures two to a row under it
+    const foldedRing = leadingOf(folded).getBoundingClientRect();
+
+    const foldedWidth = folded.getBoundingClientRect().width;
+
+    expect(Math.abs(foldedRing.width - foldedWidth)).toBeLessThanOrEqual(1);
+    expect(rowsOf(folded)).toBe(2);
+    items(folded).forEach((tile) =>
+      expect(tile.getBoundingClientRect().top).toBeGreaterThanOrEqual(foldedRing.bottom - 1)
+    );
+    items(folded).forEach((tile) => expect(drawsHairline(tile)).toBe(true));
+  },
+};
+
+/** How much of each of a strip's figures is in its view, as a share of the figure's width. */
+const inView = (group: HTMLElement) => {
+  const strip = group.getBoundingClientRect();
+
+  return items(group).map((tile) => {
+    const box = tile.getBoundingClientRect();
+    const shown = Math.min(box.right, strip.right) - Math.max(box.left, strip.left);
+
+    return Math.max(0, shown) / box.width;
+  });
+};
+
+export const PeeksAtTheNextFigureOnAPhone: Story = {
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          'Renders the five figures on a phone (390 px) twice. The upper strip peeks: its figures are all one width, the width at which the strip shows whole figures and 40% of the next one, so it says it scrolls before anyone tries. The lower strip does not peek, and the figure its edge cuts is cut wherever the edge falls.',
+      },
+    },
+  },
+  render: () => (
+    <div style={{ padding: '0 16px', maxWidth: PHONE_VIEWPORT.width, boxSizing: 'border-box' }}>
+      <ReqoreControlGroup vertical gapSize='big' fluid>
+        <ReqoreStatisticGroup className='strip-peeks' peek items={FIGURES} />
+        <ReqoreStatisticGroup className='strip-plain' items={FIGURES} />
+      </ReqoreControlGroup>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await withViewport(PHONE_VIEWPORT.width, PHONE_VIEWPORT.height, async () => {
+      const peeks = groupIn(canvasElement, '.strip-peeks');
+      const plain = groupIn(canvasElement, '.strip-plain');
+
+      await waitFor(() => expect(peeks.getAttribute('data-peek')).toBe('true'));
+      expect(plain.hasAttribute('data-peek')).toBe(false);
+      expect(peeks.scrollWidth).toBeGreaterThan(peeks.clientWidth);
+
+      // one width for every figure
+      const widths = items(peeks).map((tile) => tile.getBoundingClientRect().width);
+      widths.forEach((width) => expect(Math.abs(width - widths[0])).toBeLessThanOrEqual(1));
+
+      // whole figures, then 40% of the next, then none
+      const shown = inView(peeks);
+      const whole = shown.filter((share) => share > 0.99).length;
+
+      expect(whole).toBeGreaterThanOrEqual(1);
+      expect(shown.slice(0, whole).every((share) => share > 0.99)).toBe(true);
+      expect(shown[whole]).toBeGreaterThan(0.33);
+      expect(shown[whole]).toBeLessThan(0.47);
+      shown.slice(whole + 1).forEach((share) => expect(share).toBe(0));
+    });
+  },
+};
+
+export const ALargerFigureStillFits: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders the same four figures drawn at a size of the strip\'s own, 36px, larger than their size\'s 24px headings, twice. In an 1100px strip every figure is 36px; in a 480px strip they are fitted as any figure is, all at one smaller size at which each is whole.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical gapSize='big'>
+      <div style={{ width: 1100 }}>
+        <ReqoreStatisticGroup className='strip-roomy' figureSize={36} items={FIT_FIGURES} />
+      </div>
+      <div style={{ width: 480 }}>
+        <ReqoreStatisticGroup className='strip-tight' figureSize={36} items={FIT_FIGURES} />
+      </div>
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    const roomy = groupIn(canvasElement, '.strip-roomy');
+    const tight = groupIn(canvasElement, '.strip-tight');
+
+    await waitFor(() => {
+      expect(figureSizes(roomy)).toEqual([36, 36, 36, 36]);
+      const sizes = figureSizes(tight);
+
+      expect(new Set(sizes).size).toBe(1);
+      expect(sizes[0]).toBeLessThan(36);
+      expect(sizes[0]).toBeGreaterThanOrEqual(16);
+      expectFiguresWhole(tight);
+    });
+    expectFiguresWhole(roomy);
   },
 };

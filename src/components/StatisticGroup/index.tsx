@@ -25,10 +25,12 @@ import {
   measureStatisticFigure,
   statisticFigureHeight,
   statisticFigureRoom,
+  statisticPeekWidth,
   statisticTileFloor,
 } from '../../helpers/statisticStrip';
 import styled from '../../helpers/styled';
 import { useCombinedRefs } from '../../hooks/useCombinedRefs';
+import { useMeasuredSize } from '../../hooks/useMeasuredSize';
 import { NARROW_CONTAINER_BREAKPOINT_PX, useNarrowContainer } from '../../hooks/useNarrowContainer';
 import { useReqoreTheme } from '../../hooks/useTheme';
 import {
@@ -40,6 +42,12 @@ import ReqoreStatistic, { IReqoreStatisticProps, STATISTIC_FIGURE_CAP_VAR } from
 
 /** The most figures a group shows: a sixth belongs in the detail. */
 export const STATISTIC_GROUP_MAX = 5;
+
+/** The least a group's leading node is wide, in px, unless it says otherwise (`leadingWidth`). */
+export const STATISTIC_GROUP_LEADING_WIDTH = 200;
+
+/** How much of the next figure a strip that peeks shows (`peek`): 40%. */
+export const STATISTIC_GROUP_PEEK = 0.4;
 
 export interface IReqoreStatisticGroupItem extends IReqoreStatisticProps {
   /**
@@ -115,6 +123,36 @@ export interface IReqoreStatisticGroupProps
    */
   minItemWidth?: number;
   /**
+   * Drawn before the figures, in the same row and as tall as it, with a hairline after it: what
+   * leads a strip but is not a figure (a ring chart of a share, a card). It is not counted in
+   * `max`, not fitted and not reckoned in a peek. A child that fills it fills the slot.
+   */
+  leading?: ReactNode;
+  /**
+   * The least the leading node is wide, in px: it shares the row with the figures from here, as
+   * a figure shares it from `minItemWidth`, and keeps this much when the strip scrolls. In a
+   * group that folds two figures to a row (`narrowLayout='wrap'`) it takes a row of its own.
+   *
+   * @default 200
+   */
+  leadingWidth?: number;
+  /**
+   * In a strip that scrolls, once its figures no longer fit: each figure is as wide as keeps whole
+   * figures in view and part of the next one (`true`: 40% of it; a number: that share, 0 to 1), so
+   * the strip says it scrolls before anyone tries. As many figures are whole as fit at their least
+   * width, never fewer than one. While every figure fits, the figures share the row as without it.
+   * A group with a figure of its own `width` does not peek.
+   *
+   * @default false
+   */
+  peek?: boolean | number;
+  /**
+   * Every figure's size with room, in px, unless an item gives its own: a strip of figures larger
+   * than its size's headings. The strip still fits them to their tiles (see `ReqoreStatistic`'s
+   * `figureSize`).
+   */
+  figureSize?: number;
+  /**
    * The most figures drawn. A group shows at most five; one given more draws the
    * first five and says so in the console. Raise it only where every figure passes the test
    * "does this number change what I do next?".
@@ -130,6 +168,8 @@ export interface IReqoreStatisticGroupStyle {
   $layout: 'row' | 'wrap' | 'scroll';
   $pad: number;
   $minItemWidth: number;
+  /** The least the leading node is wide, in px, when the group has one. */
+  $leading?: number;
   /** A scrolling strip cuts a figure at its start (it has been scrolled) or at its end. */
   $cut?: ICutEdges;
 }
@@ -374,7 +414,7 @@ export const StyledStatisticGroup = styled.div<IReqoreStatisticGroupStyle>`
 
   ${({ $layout, $cut }) => ($layout === 'scroll' && $cut ? cutEdgeMask($cut) : undefined)}
 
-  ${({ $layout, $minItemWidth }) =>
+  ${({ $layout, $minItemWidth, $leading }) =>
     $layout === 'scroll'
       ? css`
           display: flex;
@@ -394,16 +434,39 @@ export const StyledStatisticGroup = styled.div<IReqoreStatisticGroupStyle>`
             flex: var(${ITEM_GROW_VAR}, 1) 0 var(${ITEM_BASIS_VAR}, ${$minItemWidth}px);
             contain: inline-size;
           }
+
+          /* The leading node shares the row from its own least width, and keeps it. */
+          & > .reqore-statistic-group-leading {
+            flex: 1 0 ${$leading ?? 0}px;
+            min-width: ${$leading ?? 0}px;
+          }
         `
       : $layout === 'wrap'
         ? css`
             display: grid;
             grid-template-columns: repeat(2, minmax(0, 1fr));
+
+            /* Two figures to a row, under a leading node on a row of its own. */
+            & > .reqore-statistic-group-leading {
+              grid-column: 1 / -1;
+              min-width: 0;
+            }
           `
         : css`
             display: grid;
             grid-auto-flow: column;
             grid-auto-columns: minmax(0, 1fr);
+
+            /* The leading node's column: at least its own width, shared like the others. */
+            ${$leading
+              ? css`
+                  grid-template-columns: minmax(${$leading}px, 1fr);
+                `
+              : undefined}
+
+            & > .reqore-statistic-group-leading {
+              min-width: 0;
+            }
           `}
 
   /* The value band: every figure's row at least as tall as the tallest, its figure on the band's
@@ -431,32 +494,57 @@ export const StyledStatisticGroup = styled.div<IReqoreStatisticGroupStyle>`
     box-shadow: inset 1px 0 0 ${hairline};
   }
 
-  /* The first figure of a row starts on the group's edge, with no hairline before it: the row of
-     a two-column fold, or the only row. */
-  ${({ $layout }) =>
-    $layout === 'wrap'
-      ? css`
-          & > .reqore-statistic-group-item:nth-child(odd) {
-            padding-left: 0;
-            box-shadow: none;
-          }
+  /* The leading node is a cell of the strip as a figure is (its room, its hairline), and what it
+     holds fills it. */
+  & > .reqore-statistic-group-leading {
+    display: flex;
+    padding: ${({ $pad }) => `${$pad}px ${$pad * 1.25}px ${$pad * 1.25}px`};
+    box-shadow: inset 1px 0 0 ${hairline};
 
-          & > .reqore-statistic-group-item:nth-child(n + 3) {
-            box-shadow:
-              inset 0 1px 0 ${hairline},
-              inset 1px 0 0 ${hairline};
-          }
+    & > * {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+  }
 
-          & > .reqore-statistic-group-item:nth-child(odd):nth-child(n + 3) {
-            box-shadow: inset 0 1px 0 ${hairline};
-          }
-        `
-      : css`
-          & > .reqore-statistic-group-item:first-child {
-            padding-left: 0;
-            box-shadow: none;
-          }
-        `}
+  /* The first cell of a row starts on the group's edge, with no hairline before it: the row of
+     a two-column fold, or the only row. A leading node in a fold is a row of its own, so the
+     figures under it count from the second child, and every row of them has a line above it. */
+  ${({ $layout, $leading }) => {
+    if ($layout !== 'wrap') {
+      return css`
+        & > :first-child {
+          padding-left: 0;
+          box-shadow: none;
+        }
+      `;
+    }
+
+    const firstOfRow = $leading ? 'even' : 'odd';
+    const belowTheFirstRow = $leading ? 'n + 2' : 'n + 3';
+
+    return css`
+      & > .reqore-statistic-group-leading {
+        padding-left: 0;
+        box-shadow: none;
+      }
+
+      & > .reqore-statistic-group-item:nth-child(${firstOfRow}) {
+        padding-left: 0;
+        box-shadow: none;
+      }
+
+      & > .reqore-statistic-group-item:nth-child(${belowTheFirstRow}) {
+        box-shadow:
+          inset 0 1px 0 ${hairline},
+          inset 1px 0 0 ${hairline};
+      }
+
+      & > .reqore-statistic-group-item:nth-child(${firstOfRow}):nth-child(${belowTheFirstRow}) {
+        box-shadow: inset 0 1px 0 ${hairline};
+      }
+    `;
+  }}
 `;
 
 const StyledStatisticGroupItem = styled.div<{ theme: IReqoreTheme; $active?: boolean }>`
@@ -505,6 +593,10 @@ export const ReqoreStatisticGroup = memo(
         max = STATISTIC_GROUP_MAX,
         size = 'normal',
         paddingSize,
+        leading,
+        leadingWidth = STATISTIC_GROUP_LEADING_WIDTH,
+        peek = false,
+        figureSize,
         skeleton,
         customTheme,
         inheritCustomTheme,
@@ -515,7 +607,8 @@ export const ReqoreStatisticGroup = memo(
     ) => {
       const theme = useReqoreTheme('main', customTheme, undefined, undefined, inheritCustomTheme);
       const [containerRef, isNarrow] = useNarrowContainer<HTMLDivElement>(narrowBelow);
-      const { setRef, targetRef } = useCombinedRefs<HTMLDivElement>(ref, containerRef);
+      const [measureRef, { width: stripWidth }] = useMeasuredSize<HTMLDivElement>();
+      const { setRef, targetRef } = useCombinedRefs<HTMLDivElement>(ref, containerRef, measureRef);
 
       const figures = useMemo(() => {
         const all: {
@@ -531,7 +624,13 @@ export const ReqoreStatisticGroup = memo(
               width,
               minWidth,
               node: (
-                <ReqoreStatistic size={size} {...ITEM_DEFAULTS} skeleton={skeleton} {...item} />
+                <ReqoreStatistic
+                  size={size}
+                  {...ITEM_DEFAULTS}
+                  figureSize={figureSize}
+                  skeleton={skeleton}
+                  {...item}
+                />
               ),
             }))
           : Children.toArray(children)
@@ -550,12 +649,32 @@ export const ReqoreStatisticGroup = memo(
         }
 
         return all.slice(0, max);
-      }, [items, children, max, size, skeleton]);
+      }, [items, children, max, size, skeleton, figureSize]);
 
       // One row that scrolls only when its figures do not fit, at every width; or the opt-in fold.
       const layout = narrowLayout === 'scroll' ? 'scroll' : isNarrow ? 'wrap' : 'row';
       const cut = useCutEdges(targetRef, layout === 'scroll', figures.length);
       const { floors, cap, band } = useStripFit(targetRef, figures);
+      const peekShare = peek === true ? STATISTIC_GROUP_PEEK : peek ? Math.min(1, peek) : 0;
+      // The width that keeps the next figure in view, once the figures no longer fit: from the
+      // strip's width and the figures' floors, which the width it sets changes neither of.
+      const peekWidth = useMemo(
+        () =>
+          layout === 'scroll' && peekShare > 0
+            ? statisticPeekWidth({
+                room: stripWidth,
+                leading: leading ? leadingWidth : 0,
+                minItemWidth,
+                share: peekShare,
+                figures: figures.map(({ width, minWidth }, index) => ({
+                  width,
+                  minWidth,
+                  floor: floors[index] ?? 0,
+                })),
+              })
+            : undefined,
+        [layout, peekShare, stripWidth, leading, leadingWidth, minItemWidth, figures, floors]
+      );
       const { style } = rest;
       const stripStyle = useMemo(
         () =>
@@ -573,13 +692,16 @@ export const ReqoreStatisticGroup = memo(
           figures.map(({ width, minWidth }, index) => {
             const floor = floors[index] ?? 0;
 
+            // its own width, or the peek's, neither growing nor shrinking
+            const fixed = width ?? peekWidth;
+
             return {
-              [ITEM_GROW_VAR]: width === undefined ? undefined : 0,
-              [ITEM_BASIS_VAR]: width === undefined ? undefined : `${width}px`,
+              [ITEM_GROW_VAR]: fixed === undefined ? undefined : 0,
+              [ITEM_BASIS_VAR]: fixed === undefined ? undefined : `${fixed}px`,
               [ITEM_FLOOR_VAR]: `${Math.max(minWidth ?? 0, floor)}px`,
             } as CSSProperties;
           }),
-        [figures, floors]
+        [figures, floors, peekWidth]
       );
 
       return (
@@ -593,15 +715,18 @@ export const ReqoreStatisticGroup = memo(
           data-narrow={isNarrow ? 'true' : 'false'}
           data-cut-start={cut.start ? 'true' : undefined}
           data-cut-end={cut.end ? 'true' : undefined}
+          data-peek={peekWidth ? 'true' : undefined}
           $cut={cut}
           $dividers={dividers}
           $layout={layout}
           $pad={PADDING_FROM_SIZE[(paddingSize ?? size) as TSizes] ?? PADDING_FROM_SIZE.normal}
           $minItemWidth={minItemWidth}
+          $leading={leading ? leadingWidth : undefined}
         >
           {/* The figures take the group's theme: a custom one reaches them as it reaches the
               hairlines. */}
           <ReqoreThemeProvider theme={theme} customTheme={customTheme}>
+            {leading ? <div className='reqore-statistic-group-leading'>{leading}</div> : null}
             {figures.map(({ key, node, active }, index) => (
               <StyledStatisticGroupItem
                 key={key}

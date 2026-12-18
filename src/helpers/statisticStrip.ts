@@ -205,3 +205,59 @@ export const statisticFigureHeight = (tile: HTMLElement, scale = 1): number => {
     (Math.max(...boxes.map((box) => box.bottom)) - Math.min(...boxes.map((box) => box.top))) / scale
   );
 };
+
+/** What a strip that peeks knows of a figure: its own width or least width, and its floor. */
+export interface IStatisticPeekFigure {
+  /** The figure's own width, in px (`width`): it neither grows nor shrinks. */
+  width?: number;
+  /** The least the figure is wide, in px (`minWidth`). */
+  minWidth?: number;
+  /** Its tile's floor, in px (`statisticTileFloor`): its label's words and its figure whole. */
+  floor: number;
+}
+
+/**
+ * The width each figure of a strip that scrolls takes so that the strip shows whole figures and
+ * `share` (0.4: 40%) of the next one, in whole px; `undefined` while every figure fits at its
+ * least width, so the figures share the row as they always do.
+ *
+ * As many figures are whole as fit at the least width any of them may take (`minItemWidth`, a
+ * figure's `minWidth`, its floor), and never fewer than one, so every figure is that wide or wider
+ * and the next one shows by `share`. `room` is the strip's width and `leading` what a leading
+ * node takes of it. A strip with a figure of its own width is not reckoned: that figure keeps it.
+ */
+export const statisticPeekWidth = ({
+  room,
+  leading = 0,
+  minItemWidth,
+  figures,
+  share,
+}: {
+  room: number;
+  leading?: number;
+  minItemWidth: number;
+  figures: IStatisticPeekFigure[];
+  share: number;
+}): number | undefined => {
+  const available = room - leading;
+
+  if (
+    available <= 0 ||
+    share <= 0 ||
+    figures.length < 2 ||
+    figures.some((figure) => figure.width !== undefined)
+  ) {
+    return undefined;
+  }
+
+  const least = figures.map((figure) => Math.max(minItemWidth, figure.minWidth ?? 0, figure.floor));
+
+  if (least.reduce((sum, width) => sum + width, 0) <= available) {
+    return undefined;
+  }
+
+  const widest = Math.max(...least);
+  const whole = Math.max(1, Math.floor(available / widest - share));
+
+  return Math.floor(available / (whole + share));
+};
