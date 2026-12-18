@@ -45,6 +45,28 @@ export const getReadableColor: (
 };
 
 /**
+ * The words for a surface that paints its theme's main through polished's `rgba(colour, opacity)`,
+ * as a panel, an accordion, a statistic's tile and a row do. `rgba` puts `opacity` in place of the
+ * colour's own alpha, so a translucent main (the muted intent's, or a host's `customTheme`) is
+ * painted opaque, and its words are read from it as it is painted. `getReadableColor` reads a
+ * translucent main as it shows over the page, which is right where the main is painted as it is
+ * (a button, a tag) and where the surface paints nothing (`painted` false: a transparent row, an
+ * opacity of 0). Read that way on a painted surface, a muted empty state drew light words on the
+ * near-white tile it paints on a dark theme (1.03:1). An opaque main reads the same either way.
+ */
+export const getReadableColorOnFill = (
+  theme: Partial<IReqoreTheme>,
+  dimmed?: boolean,
+  painted: boolean = true
+): TReqoreHexColor =>
+  getReadableColor(
+    painted ? { ...theme, originalMain: undefined } : theme,
+    undefined,
+    undefined,
+    dimmed
+  );
+
+/**
  * `color` as it is drawn over `backdrop`: a translucent colour (Reqore's muted intent is `#44444450`)
  * mixed with what shows through it, as one opaque colour. Read without what shows through it, a light
  * surface's muted button drew white words on what was drawn light grey (1.4:1). An opaque colour is

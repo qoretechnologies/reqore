@@ -15,7 +15,7 @@ import {
   getFocusRingColor,
   getPanelBackgroundColor,
   getPanelHairlineColor,
-  getReadableColor,
+  getReadableColorOnFill,
   getSecondaryTextEffect,
 } from '../../helpers/colors';
 import {
@@ -405,7 +405,7 @@ const StyledStatisticWrapper = styled(StyledEffect)<IStyledStatisticWrapper>`
         : `1px solid ${
             intent ? changeLightness(theme.intents[intent], 0.08) : getPanelHairlineColor(theme)
           }`};
-      color: ${getReadableColor(theme, undefined, undefined, true)};
+      color: ${getReadableColorOnFill(theme, true, opacity > 0)};
       padding: ${resolvePadding({
         padded: $padded,
         paddingSize: $paddingSize,

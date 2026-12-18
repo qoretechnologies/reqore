@@ -26,7 +26,7 @@ import {
   getMainBackgroundColor,
   getPanelBackgroundColor,
   getPanelHairlineColor,
-  getReadableColor,
+  getReadableColorOnFill,
   getSecondaryTextEffect,
 } from '../../helpers/colors';
 import { getOneLessSize } from '../../helpers/utils';
@@ -216,7 +216,8 @@ const StyledAccordionHeader = styled.div<IStyledAccordionHeader>`
     }
     return rgba(changeLightness(getMainBackgroundColor(theme), 0.03), opacity);
   }};
-  color: ${({ theme }) => getReadableColor(theme, undefined, undefined, true)};
+  color: ${({ theme, opacity = 1, minimal }) =>
+    getReadableColorOnFill(theme, true, !minimal && opacity > 0)};
   font-size: ${({ size, theme }) => getTextSize(theme, size)}px;
 
   ${StyledIconWrapper} {
@@ -295,7 +296,7 @@ const StyledAccordionContentBody = styled.div<{
     return `${PADDING_FROM_SIZE[size] * 3}px ${sides}px`;
   }};
   font-size: ${({ size, theme }) => getTextSize(theme, size)}px;
-  color: ${({ theme }) => getReadableColor(theme, undefined, undefined, true)};
+  color: ${({ theme }) => getReadableColorOnFill(theme, true)};
   background-color: ${({ theme }) => rgba(getPanelBackgroundColor(theme), 1)};
   border-top: 1px solid ${({ theme }) => changeLightness(getMainBackgroundColor(theme), 0.05)};
 `;

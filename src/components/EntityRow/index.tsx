@@ -9,7 +9,7 @@ import {
   changeLightness,
   getMainBackgroundColor,
   getPanelHairlineColor,
-  getReadableColor,
+  getReadableColorOnFill,
   getSecondaryTextEffect,
 } from '../../helpers/colors';
 import {
@@ -300,7 +300,9 @@ const StyledRow = styled(StyledEffect).withConfig({
         )}`};
   align-items: ${({ $verticalAlign }) => $verticalAlign};
   width: ${({ $fluid }) => ($fluid ? '100%' : 'auto')};
-  color: ${({ theme }) => getReadableColor(theme, undefined, undefined, true)};
+  // an intent's tint or a transparent row paints none of the theme's main under its words
+  color: ${({ theme, $intent, $transparent }) =>
+    getReadableColorOnFill(theme, true, !$intent && !$transparent)};
   transition: background-color 0.15s ease-out;
 
   /* Narrow-container layout, driven by the data-narrow attribute the row's
@@ -547,8 +549,8 @@ const ReqoreEntityRow = memo(
       const resolvedIconColor: TReqoreEffectColor = useMemo(() => {
         if (iconColor) return iconColor;
         if (intent) return theme.intents[intent] as TReqoreEffectColor;
-        return getReadableColor(theme, undefined, undefined, true) as TReqoreEffectColor;
-      }, [iconColor, intent, theme]);
+        return getReadableColorOnFill(theme, true, !transparent) as TReqoreEffectColor;
+      }, [iconColor, intent, theme, transparent]);
 
       const renderAction = (
         {

@@ -45,7 +45,7 @@ import {
   getMainBackgroundColor,
   getPanelBackgroundColor,
   getPanelHairlineColor,
-  getReadableColor,
+  getReadableColorOnFill,
   getSecondaryTextEffect,
   getThemePanelSurface,
 } from '../../helpers/colors';
@@ -1458,7 +1458,8 @@ export const StyledPanel: TPanelStyle = styled(StyledEffect).withConfig({
     !$titleAbove && hasPanelBorder({ flat, intent, accentPosition })
       ? `1px solid ${getPanelBorderColor(theme, { intent, accentPosition })}`
       : undefined};
-  color: ${({ theme }) => getReadableColor(theme, undefined, undefined, true)};
+  // a panel drawn without its surface (an opacity of 0) paints nothing under its words
+  color: ${({ theme, opacity = 1 }) => getReadableColorOnFill(theme, true, opacity > 0)};
   ${(props: IStyledPanel) => (props.$titleAbove ? undefined : panelAccentStrip(props))}
   overflow: ${({ stickyHeader, $titleAbove }) =>
     stickyHeader || $titleAbove ? 'visible' : 'hidden'};
@@ -3160,7 +3161,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
           ? null
           : {
               surface: getPanelBackgroundColor(theme),
-              words: getReadableColor(theme, undefined, undefined, true),
+              words: getReadableColorOnFill(theme, true),
             },
       [opacity, transformedContentEffect.gradient, theme]
     );
