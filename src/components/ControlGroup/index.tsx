@@ -16,6 +16,7 @@ import { reqoreMedia } from '../../constants/breakpoints';
 import { CONTROL_GROUP_COLLAPSE_VARIABLE } from '../../constants/controlGroup';
 import { GAP_FROM_SIZE, RADIUS_FROM_SIZE, TSizes } from '../../constants/sizes';
 import { IReqoreTheme } from '../../constants/theme';
+import { ReqoreTypeScaleScope } from '../../containers/ThemeProvider';
 import styled, { omitStyleProps } from '../../helpers/styled';
 import { useCloneThroughFragments } from '../../hooks/useCloneThroughFragments';
 import {
@@ -813,7 +814,10 @@ const ReqoreControlGroup = memo(
           horizontalAlign={horizontalAlign}
           className={`${className || ''} reqore-control-group${wrap ? ' reqore-control-group-wrapped' : ''}`}
         >
-          {clone(_children)}
+          {/* the group's text sizes reach everything inside it, not only its direct children */}
+          <ReqoreTypeScaleScope typeScale={customTheme?.typeScale}>
+            {clone(_children)}
+          </ReqoreTypeScaleScope>
         </StyledReqoreControlGroup>
       </>
     );

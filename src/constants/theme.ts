@@ -229,6 +229,14 @@ export interface IReqoreCustomTheme {
     color?: TReqoreEffectColor;
     dim?: boolean;
   };
+  /**
+   * The px its sizes draw text at, for this component and everything inside it, as a theme's
+   * `typeScale` is for the whole app; the sizes it leaves out keep the theme's. A form given
+   * `{ typeScale: { control: { small: 14 } } }` draws its small (32px) controls' words at 14px.
+   * A panel or a control group passes it down without its colours, and a component inside with a
+   * `customTheme` of its own keeps it unless it sets its own. Without it nothing changes.
+   */
+  typeScale?: IReqoreTypeScale;
   effect?: IReqoreEffect;
   compact?: boolean;
   /**

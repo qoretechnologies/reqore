@@ -285,14 +285,21 @@ export const mergeThemes = (element: string, theme: IReqoreTheme, customTheme: a
     return clonedTheme;
   }
 
+  // A custom theme's text sizes are the theme's for what it holds, as its colours are; the sizes
+  // it leaves out keep the theme's.
   if (element === 'main') {
     merge(clonedTheme, {
       main: customTheme.main,
       originalMain: clonedTheme.main,
       text: customTheme.text,
+      typeScale: customTheme.typeScale,
     });
   } else {
-    merge(clonedTheme, { [element]: customTheme, text: customTheme.text });
+    merge(clonedTheme, {
+      [element]: customTheme,
+      text: customTheme.text,
+      typeScale: customTheme.typeScale,
+    });
   }
 
   return clonedTheme;

@@ -13,7 +13,9 @@ import {
   TEXT_FROM_SIZE,
   TSizes,
 } from '../constants/sizes';
+import { merge } from 'lodash';
 import { IReqoreTheme } from '../constants/theme';
+import type { IReqoreCustomTheme } from '../hooks/useTheme';
 
 type TReqoreTypeScaleTheme = Pick<IReqoreTheme, 'typeScale'> | undefined;
 
@@ -41,3 +43,17 @@ export const getTagTextSize = (theme: TReqoreTypeScaleTheme, size: TSizes): numb
  */
 export const getHeadingSize = (theme: TReqoreTypeScaleTheme, level: number): number | undefined =>
   theme?.typeScale?.heading?.[level as 1 | 2 | 3 | 4 | 5 | 6] ?? HEADER_LEVEL_TO_PX[level];
+
+/**
+ * A custom theme with the type scale it inherits. A `customTheme` with a `typeScale` gives its
+ * text sizes to everything inside it, as a theme gives them to the app: `parent` is the custom
+ * theme a component is inside, and its sizes are kept under those `own` names itself. Only the
+ * type scale is inherited this way; where nothing above set one, `own` is given back as it is.
+ */
+export const withInheritedTypeScale = (
+  own: IReqoreCustomTheme | undefined,
+  parent: IReqoreCustomTheme | undefined
+): IReqoreCustomTheme | undefined =>
+  parent?.typeScale
+    ? { ...own, typeScale: merge({}, parent.typeScale, own?.typeScale) }
+    : own;

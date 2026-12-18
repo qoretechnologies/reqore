@@ -37,6 +37,7 @@ import {
 import { getHeadingSize, getTextSize } from '../../helpers/typeScale';
 import { getLayoutScale } from '../../helpers/layout';
 import { pressOnEnterOrSpace } from '../../helpers/press';
+import { ReqoreTypeScaleScope } from '../../containers/ThemeProvider';
 import { getTextMeasuringContext } from '../../helpers/measureText';
 import { IReqoreTheme, TReqoreIntent } from '../../constants/theme';
 import {
@@ -3925,7 +3926,10 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
                 />
               </StyledPanelFloatingClose>
             ) : null}
-            {dividedChildren ?? children}
+            {/* the panel's text sizes reach the form inside it; its colours stay its own */}
+            <ReqoreTypeScaleScope typeScale={customTheme?.typeScale}>
+              {dividedChildren ?? children}
+            </ReqoreTypeScaleScope>
           </StyledPanelContent>
         ) : null}
         {hasBottomActions && !_isCollapsed ? (
