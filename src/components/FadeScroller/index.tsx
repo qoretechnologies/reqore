@@ -41,6 +41,19 @@ export interface IReqoreFadeScrollerProps
    */
   gapSize?: TSizes;
   /**
+   * Gap between children in px, in place of \`gapSize\`: for a row whose item widths are worked
+   * out from its gap (as many whole cards as fit, then the next one's edge), at a gap the size
+   * scale has no step for. A marquee's loop keeps it too.
+   */
+  gap?: number;
+  /**
+   * Fills its host's height, as a panel's \`fill\` does (\`height: 100%\` and \`flex: 1\`), and its
+   * row takes that height: a sideways scroller that is the body of a column (a wide editor scrolled
+   * sideways in a narrow panel, its header and its lists moving together). Its children keep
+   * \`verticalAlign\`; \`'stretch'\` gives them the height too. Default \`false\`.
+   */
+  fill?: boolean;
+  /**
    * Cross-axis alignment of the row.
    * @default center
    */
@@ -120,6 +133,7 @@ export interface IReqoreFadeScrollerProps
 interface IStyledFadeScrollerProps {
   $fadeColor: string;
   $fluid?: boolean;
+  $fill?: boolean;
   theme: IReqoreTheme;
 }
 
@@ -137,6 +151,18 @@ const StyledFadeScrollerWrapper = styled.div<IStyledFadeScrollerProps>`
   width: ${({ $fluid }) => ($fluid ? '100%' : 'auto')};
   max-width: 100%;
   min-width: 0;
+
+  ${({ $fill }) =>
+    $fill &&
+    css`
+      /* The host's height, or the rest of a column it shares, and its row takes it (\`fill\`). */
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      flex: 1;
+      min-height: 0;
+    `}
 
   &::before,
   &::after {
@@ -190,6 +216,7 @@ interface IStyledScrollProps {
   $rigid: boolean;
   $fluid?: boolean;
   $marquee?: boolean;
+  $fill?: boolean;
 }
 
 /*
@@ -218,6 +245,13 @@ const StyledFadeScrollerContent = styled.div<IStyledScrollProps>`
     height: 0;
     display: none;
   }
+
+  ${({ $fill }) =>
+    $fill &&
+    css`
+      flex: 1 1 auto;
+      min-height: 0;
+    `}
 
   ${({ $rigid }) =>
     $rigid &&
@@ -307,7 +341,7 @@ const StyledMarqueeTrack = styled.div<{ $pauseOnHover: boolean }>`
  * has to equal the gap inside it, or the loop shows a seam — so each copy carries
  * that gap as padding, which also keeps "half the track" exactly one copy wide.
  */
-const StyledMarqueeGroup = styled.div<Omit<IStyledScrollProps, '$fluid' | '$marquee'>>`
+const StyledMarqueeGroup = styled.div<Omit<IStyledScrollProps, '$fluid' | '$marquee' | '$fill'>>`
   display: flex;
   flex-wrap: nowrap;
   align-items: ${({ $verticalAlign }) => $verticalAlign};
@@ -345,6 +379,8 @@ export const ReqoreFadeScroller = memo(
         children,
         contentRef,
         gapSize = 'normal',
+        gap,
+        fill = false,
         verticalAlign = 'center',
         rigid = true,
         fadeColor,
@@ -499,6 +535,8 @@ export const ReqoreFadeScroller = memo(
         () => fadeColor ?? (intent ? theme.intents[intent] : getMainBackgroundColor(theme)),
         [fadeColor, intent, theme]
       );
+      // A gap in px wins over the size scale's (\`gap\`); a negative one is none.
+      const resolvedGap = gap !== undefined ? Math.max(0, gap) : GAP_FROM_SIZE[gapSize];
 
       return (
         <ReqoreTooltipComponent
@@ -517,16 +555,18 @@ export const ReqoreFadeScroller = memo(
             .join(' ')}
           $fadeColor={resolvedFadeColor}
           $fluid={fluid}
+          $fill={fill}
         >
           <StyledFadeScrollerContent
             {...dragHandlers}
             ref={setScrollRef}
             className='reqore-fade-scroller-content'
-            $gap={GAP_FROM_SIZE[gapSize]}
+            $gap={resolvedGap}
             $verticalAlign={verticalAlign}
             $rigid={rigid}
             $fluid={fluid}
             $marquee={marqueeActive}
+            $fill={fill}
           >
             {marqueeActive ? (
               <StyledMarqueeTrack
@@ -537,7 +577,7 @@ export const ReqoreFadeScroller = memo(
                 <StyledMarqueeGroup
                   ref={groupRef}
                   className='reqore-fade-scroller-marquee-group'
-                  $gap={GAP_FROM_SIZE[gapSize]}
+                  $gap={resolvedGap}
                   $verticalAlign={verticalAlign}
                   $rigid={rigid}
                 >
@@ -546,7 +586,7 @@ export const ReqoreFadeScroller = memo(
                 <StyledMarqueeGroup
                   aria-hidden='true'
                   className='reqore-fade-scroller-marquee-group reqore-fade-scroller-marquee-clone'
-                  $gap={GAP_FROM_SIZE[gapSize]}
+                  $gap={resolvedGap}
                   $verticalAlign={verticalAlign}
                   $rigid={rigid}
                 >

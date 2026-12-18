@@ -112,6 +112,78 @@ test('Renders <FadeScroller /> with each gap size', () => {
   });
 });
 
+test('Renders <FadeScroller /> with a gap in px, which wins over gapSize', () => {
+  const { unmount } = mount(
+    <ReqoreFadeScroller gap={12} gapSize='big'>
+      <Chips />
+    </ReqoreFadeScroller>
+  );
+
+  expect(getComputedStyle(content()).gap).toBe('12px');
+  unmount();
+
+  // a gap of 0 is a gap, not "no gap given"; a negative one is none
+  [
+    [0, '0px'],
+    [-4, '0px'],
+  ].forEach(([gap, expected]) => {
+    const { unmount: unmountOne } = mount(
+      <ReqoreFadeScroller gap={gap as number}>
+        <Chips />
+      </ReqoreFadeScroller>
+    );
+
+    expect(getComputedStyle(content()).gap).toBe(expected);
+    unmountOne();
+  });
+});
+
+test("A marquee's loop keeps a gap in px, between its items and between its two copies", () => {
+  mount(
+    <ReqoreFadeScroller marquee gap={12}>
+      <Chips />
+    </ReqoreFadeScroller>
+  );
+
+  document.querySelectorAll('.reqore-fade-scroller-marquee-group').forEach((group) => {
+    expect(getComputedStyle(group).gap).toBe('12px');
+    expect(getComputedStyle(group).paddingRight).toBe('12px');
+  });
+});
+
+test("Fills its host's height with fill, and its row takes that height", () => {
+  mount(
+    <ReqoreFadeScroller fill>
+      <Chips />
+    </ReqoreFadeScroller>
+  );
+
+  const outer = getComputedStyle(wrapper());
+  const row = getComputedStyle(content());
+
+  expect(outer.height).toBe('100%');
+  expect(outer.flexGrow).toBe('1');
+  expect(outer.minHeight).toBe('0px');
+  expect(outer.display).toBe('flex');
+  expect(outer.flexDirection).toBe('column');
+  expect(row.flexGrow).toBe('1');
+  expect(row.minHeight).toBe('0px');
+  // a prop of its own, never an attribute on its element
+  expect(wrapper().hasAttribute('fill')).toBe(false);
+});
+
+test('Is as tall as its row without fill', () => {
+  mount(
+    <ReqoreFadeScroller>
+      <Chips />
+    </ReqoreFadeScroller>
+  );
+
+  expect(getComputedStyle(wrapper()).height).not.toBe('100%');
+  expect(getComputedStyle(wrapper()).display).not.toBe('flex');
+  expect(getComputedStyle(content()).flexGrow).not.toBe('1');
+});
+
 test('Renders <FadeScroller /> aligned per verticalAlign', () => {
   mount(
     <ReqoreFadeScroller verticalAlign='flex-end'>
