@@ -1,9 +1,16 @@
 import { forwardRef, memo, useMemo } from 'react';
+import { css } from 'styled-components';
 import styled from '../../helpers/styled';
-import { HEADER_SIZE_TO_NUMBER, TSizes } from '../../constants/sizes';
+import { reqoreMedia } from '../../constants/breakpoints';
+import {
+  DISPLAY_LINE_HEIGHT,
+  DISPLAY_TRACKING_EM,
+  HEADER_SIZE_TO_NUMBER,
+  TSizes,
+} from '../../constants/sizes';
 import { IReqoreTheme, TReqoreIntent } from '../../constants/theme';
 import { getSecondaryTextEffect } from '../../helpers/colors';
-import { getHeadingSize } from '../../helpers/typeScale';
+import { getDisplaySize, getDisplayWeight, getHeadingSize } from '../../helpers/typeScale';
 import { isStringSize } from '../../helpers/utils';
 import { useReqoreTheme } from '../../hooks/useTheme';
 import { IWithReqoreEffect, IWithReqoreTooltip } from '../../types/global';
@@ -24,9 +31,14 @@ export interface IReqoreHeadingProps
    * as `theme.uppercaseLabels` says, the look of a collection's group heading. Its level
    * (`size`) still picks the element (`h1`-`h6`) for the page's outline, not its size: a
    * section's name is smaller than the card titles under it. An `effect` given to it still wins.
+   * `'display'`: a page's one hero headline, above the heading scale: the theme's display px
+   * (`typeScale.display`, 48 unset), its compact px in a compact window (`typeScale.displayCompact`,
+   * 32 unset), its display weight (`typeScale.displayWeight`, else the heading weight), set tight
+   * (line height 1.1, tracking -0.02em). Its level picks the element as ever; unset, it is an `h1`.
+   * An `effect` given to it still wins: its size, weight, line height (`lineHeight`) and tracking.
    * Default `'heading'`: the level's size, as before.
    */
-  appearance?: 'heading' | 'section';
+  appearance?: 'heading' | 'section' | 'display';
 }
 
 /**
@@ -48,6 +60,8 @@ export const getSectionHeadingEffect = (
 
 export interface IReqoreHeadingStyle extends IReqoreHeadingProps {
   theme: IReqoreTheme;
+  /** Drawn as a display heading (`appearance='display'`). */
+  $display?: boolean;
 }
 
 export const StyledHeader = styled(StyledTextEffect)`
@@ -66,6 +80,26 @@ export const StyledHeader = styled(StyledTextEffect)`
     theme?.typeScale?.headingWeight && !effect?.weight
       ? `font-weight: ${theme.typeScale.headingWeight};`
       : ''}
+
+  /* A display heading: the theme's display px, a compact window's on a phone, set tight. What an
+     \`effect\` given to it names still wins. */
+  ${({ $display, theme, effect }: IReqoreHeadingStyle) =>
+    $display &&
+    css`
+      ${!effect?.textSize &&
+      css`
+        font-size: ${getDisplaySize(theme, false)}px;
+
+        @media ${reqoreMedia.below('medium')} {
+          font-size: ${getDisplaySize(theme, true)}px;
+        }
+      `}
+      ${effect?.lineHeight === undefined && `line-height: ${DISPLAY_LINE_HEIGHT};`}
+      ${effect?.spaced === undefined && `letter-spacing: ${DISPLAY_TRACKING_EM}em;`}
+      ${getDisplayWeight(theme) && !effect?.weight
+        ? `font-weight: ${getDisplayWeight(theme)};`
+        : ''}
+    `}
 `;
 
 export const ReqoreHeading = memo(
@@ -91,7 +125,9 @@ export const ReqoreHeading = memo(
           appearance === 'section' ? { ...getSectionHeadingEffect(theme), ...effect } : effect,
         [appearance, theme, effect]
       );
-      const _size: number = isStringSize(size) ? HEADER_SIZE_TO_NUMBER[size] : size;
+      // a display heading with no level is the page's h1
+      const level = size ?? (appearance === 'display' ? 1 : undefined);
+      const _size: number = isStringSize(level) ? HEADER_SIZE_TO_NUMBER[level] : level;
       const HTMLheaderElement = useMemo(() => {
         return `h${_size}` as 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
       }, [_size]);
@@ -108,6 +144,7 @@ export const ReqoreHeading = memo(
             ...rest,
             effect: headingEffect,
             _size,
+            $display: appearance === 'display',
             className: `${className || ''} reqore-heading`,
           }}
         >

@@ -280,6 +280,8 @@ export type { IReqoreTypeScale } from './constants/theme';
    element that has to sit at the same size as the Reqore text beside it. */
 export {
   getControlTextSize,
+  getDisplaySize,
+  getDisplayWeight,
   getHeadingSize,
   getTagTextSize,
   getTextSize,

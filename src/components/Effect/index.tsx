@@ -200,6 +200,11 @@ export interface IReqoreEffect extends IReqoreEffectFilters {
    */
   fontFamily?: TReqoreFontFamilyShorthand | string;
   textSize?: TSizes | string;
+  /**
+   * Unitless line height: the space a line of these words takes, as a multiple of their size (`1.05` sets
+   * large type tight). Unset, the words take the line height around them.
+   */
+  lineHeight?: number;
   textAlign?: 'left' | 'center' | 'right';
   /**
    * How a border is drawn, for any component that draws one.
@@ -498,6 +503,12 @@ export const getEffectWordsCss = (effect: IReqoreEffect, theme: IReqoreTheme) =>
           font-size: ${isStringSize(effect.textSize)
             ? `${getTextSize(theme, effect.textSize as TSizes)}px`
             : effect.textSize} !important;
+        `
+      : undefined}
+
+    ${effect.lineHeight !== undefined
+      ? css`
+          line-height: ${effect.lineHeight};
         `
       : undefined}
 

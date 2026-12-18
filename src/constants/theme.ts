@@ -111,6 +111,15 @@ export interface IReqoreTypeScale {
   /** The weight every heading is drawn in. Unset, the browser's bold (700), as before. */
   headingWeight?: number;
   /**
+   * px of a display heading (`ReqoreHeading appearance='display'`), a page's one hero headline above the
+   * heading scale. Unset, 48 (`DISPLAY_TEXT_PX`).
+   */
+  display?: number;
+  /** px of a display heading in a compact window (a phone, below 600px). Unset, 32 (`DISPLAY_COMPACT_TEXT_PX`). */
+  displayCompact?: number;
+  /** The weight a display heading is drawn in. Unset, `headingWeight`, else the browser's bold. */
+  displayWeight?: number;
+  /**
    * px of a drawer's or a modal's own title, which is a heading at its panel's level like a card's
    * title (level 3 for a normal one): a theme can draw a dialog's title a step above a card's
    * (20 against 16). Unset, a dialog's title is its level's px, as a card's is.
