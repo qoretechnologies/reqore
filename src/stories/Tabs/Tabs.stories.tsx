@@ -1,8 +1,9 @@
 import { expect, fireEvent, waitFor, within } from 'storybook/test';
 import { StoryFn, StoryObj } from '@storybook/react';
+import { Suspense } from 'react';
 import { _testsWaitForText } from '../../../__tests__/utils';
 import { IReqoreTabsProps } from '../../components/Tabs';
-import { ReqoreH3, ReqoreTabs, ReqoreTabsContent } from '../../index';
+import { ReqoreH3, ReqoreP, ReqoreTabs, ReqoreTabsContent } from '../../index';
 import { StoryMeta } from '../utils';
 import { IntentArg, SizeArg, argManager } from '../utils/args';
 
@@ -576,17 +577,18 @@ export const WithSlowTab: Story = {
   args: {
     loadingIconType: 5,
   },
-  // This story relies on React's startTransition to keep the old tab visible while a
-  // slow tab renders. Storybook's jsxDecorator generates the dynamic "Show code" source
-  // via its addon-hooks (useEffect), which is not concurrent-safe and throws
-  // "Rendered more hooks than during the previous render" during the interrupted
-  // transition render. Using static source skips that hook path.
+  // This story relies on React rendering the slow tab's content at a low priority while the old
+  // tab stays visible. Storybook's jsxDecorator generates the dynamic "Show code" source via its
+  // addon-hooks (useEffect), which is not concurrent-safe and throws "Rendered more hooks than
+  // during the previous render" during the interrupted render. Using static source skips that path.
   parameters: {
     docs: {
       description: {
         story:
-          'Renders Tabs with one tab that mounts slowly to exercise the loading path.',
-      }, source: { type: 'code' } },
+          'Renders Tabs with one tab whose content takes about 1.5s to draw. When it is clicked, the row marks it at once and it is not drawn as loading; the content it replaces stays, marked busy, until the slow tab is drawn.',
+      },
+      source: { type: 'code' },
+    },
   },
   render: (args) => {
     return (
@@ -618,14 +620,92 @@ export const WithSlowTab: Story = {
     // intermediate "old tab still visible" state unobservable.
     canvasElement.querySelectorAll<HTMLElement>('.reqore-button')[1].click();
 
-    // Capture the visible content synchronously — the tab switch happens inside
-    // startTransition, so tab 1 must still be mounted right after the click while
-    // the slow tab renders in the background.
+    // Capture the visible content synchronously: the content follows the row at a low priority,
+    // so tab 1 is still mounted right after the click while the slow tab renders in the background.
     const visibleContent = canvasElement.querySelector('.reqore-tabs-content')?.textContent;
     await expect(visibleContent).toBe('I am Tab 1');
 
+    // the row marks the slow tab at once, and tab 1's content says it is waiting
+    await waitFor(() => {
+      expect(
+        canvasElement.querySelector('.reqore-tabs-list-item-active')?.textContent
+      ).toContain('Slow Tab');
+      expect(canvasElement.querySelector('.reqore-tabs-content')).toHaveAttribute(
+        'aria-busy',
+        'true'
+      );
+    });
+
     // Once the slow tab finishes rendering, it replaces tab 1
     await _testsWaitForText('SlowTab');
+    await expect(canvasElement.querySelector('.reqore-tabs-content')).not.toHaveAttribute(
+      'aria-busy'
+    );
+  },
+};
+
+/** A report still on its way: it never arrives, so the tab waits for it as long as it is open. */
+const reportOnItsWay = new Promise<never>(() => undefined);
+
+const ReportOnItsWay = (): JSX.Element => {
+  throw reportOnItsWay;
+};
+
+export const ATabWaitingForItsData: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders tabs whose Report tab waits for data that is still on its way. When Report is clicked, the row marks it at once and it is not drawn as loading, while the summary it replaces stays on screen, dimmed and marked busy, until the report arrives (here it never does).',
+      },
+      // the same concurrent render as With Slow Tab: static source keeps the docs hooks out of it
+      source: { type: 'code' },
+    },
+  },
+  render: (args) => (
+    <Suspense fallback={<ReqoreH3>Nothing to show yet</ReqoreH3>}>
+      <ReqoreTabs
+        {...args}
+        tabs={[
+          { id: 'summary', label: 'Summary', icon: 'FileList3Line' },
+          { id: 'report', label: 'Report', icon: 'FileChartLine' },
+        ]}
+      >
+        <ReqoreTabsContent tabId='summary'>
+          <ReqoreH3>This week</ReqoreH3>
+          <ReqoreP>1,284 orders, 12 of them held for review.</ReqoreP>
+        </ReqoreTabsContent>
+        <ReqoreTabsContent tabId='report'>
+          <ReportOnItsWay />
+        </ReqoreTabsContent>
+      </ReqoreTabs>
+    </Suspense>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const report = await waitFor(() => {
+      const item = Array.from(
+        canvasElement.querySelectorAll<HTMLElement>('.reqore-tabs-list-item')
+      ).find((tab) => tab.textContent?.includes('Report'));
+      expect(item).toBeDefined();
+      return item!;
+    });
+
+    await fireEvent.click(report);
+
+    // the row marks Report at once, and draws it as it draws any open tab
+    await waitFor(() =>
+      expect(
+        canvasElement.querySelector('.reqore-tabs-list-item-active')?.textContent
+      ).toContain('Report')
+    );
+    await expect(report).not.toBeDisabled();
+
+    // the summary stays, marked busy and dimmed, and no fallback takes its place
+    const summary = canvas.getByText('This week').closest('.reqore-tabs-content')!;
+    await expect(summary).toHaveAttribute('aria-busy', 'true');
+    await waitFor(() => expect(getComputedStyle(summary).opacity).toBe('0.5'));
+    await expect(canvas.queryByText('Nothing to show yet')).toBeNull();
   },
 };
 
