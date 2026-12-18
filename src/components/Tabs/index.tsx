@@ -111,6 +111,18 @@ export interface IReqoreTabsProps extends IReqoreComponent, React.HTMLAttributes
    */
   overflowLabel?: TReqoreTabsOverflowLabel;
   /**
+   * What the row does with tabs that do not fit on its line. `'menu'` (the default): they fold into
+   * a "More" tab, as before. `'wrap'`: none is folded; the row wraps onto more lines, and a tab wider
+   * than the row shrinks to it, its label cut by an ellipsis (or wrapped, with `wrapTabNames`). A
+   * vertical list has no line to run out of and ignores it.
+   */
+  overflow?: 'menu' | 'wrap';
+  /**
+   * The tab list (`.reqore-tabs-list`), for a host that measures it or brings a tab's content into
+   * view below it. `null` while the list is not drawn (`hideTabsList`).
+   */
+  listRef?: React.Ref<HTMLDivElement>;
+  /**
    * When true the tab strip is not rendered at all — the tabs component
    * behaves as a bare content switcher driven only by `activeTab`. Use this
    * for preview / read-only surfaces that reuse a full ReqoreTabs
@@ -185,6 +197,8 @@ const ReqoreTabs = ({
   overflowMenuProps,
   overflowPopoverProps,
   overflowLabel,
+  overflow,
+  listRef,
   hideTabsList,
   tabRow,
   errorBoundaryOptions,
@@ -247,6 +261,8 @@ const ReqoreTabs = ({
       overflowMenuProps={overflowMenuProps}
       overflowPopoverProps={overflowPopoverProps}
       overflowLabel={overflowLabel}
+      overflow={overflow}
+      listRef={listRef}
     />
   );
 

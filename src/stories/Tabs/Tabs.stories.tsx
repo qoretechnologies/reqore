@@ -1,6 +1,6 @@
 import { expect, fireEvent, waitFor, within } from 'storybook/test';
 import { StoryFn, StoryObj } from '@storybook/react';
-import { Suspense } from 'react';
+import { Suspense, useCallback, useRef } from 'react';
 import { _testsWaitForText } from '../../../__tests__/utils';
 import { IReqoreTabsProps } from '../../components/Tabs';
 import { ReqoreH3, ReqoreP, ReqoreTabs, ReqoreTabsContent } from '../../index';
@@ -1078,5 +1078,144 @@ export const LongerSecondaryList: Story = {
         Math.abs(primary.getBoundingClientRect().bottom - secondary.getBoundingClientRect().bottom)
       ).toBeLessThan(2);
     });
+  },
+};
+
+const WORKSPACE_TABS = [
+  'Overview',
+  'Documents',
+  'Sources',
+  'Retrieval',
+  'Evaluation',
+  'Access',
+  'History',
+  'Retrieval and evaluation settings for every source',
+].map((label, index) => ({ id: `workspace-${index}`, label }));
+
+export const TabsWrapOntoMoreLines: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders eight tabs in a 360px box that keeps every tab on screen ' +
+          "(`overflow='wrap'`): nothing folds into \"More\", the row wraps onto as many lines " +
+          'as the tabs take, and the one tab wider than the row shrinks to it, its label cut ' +
+          'by an ellipsis. A tab on a later line opens its content.',
+      },
+    },
+  },
+  render: () => (
+    <div style={{ width: 360 }}>
+      <ReqoreTabs tabs={WORKSPACE_TABS} overflow='wrap' activeTab='workspace-0'>
+        {WORKSPACE_TABS.map(({ id, label }) => (
+          <ReqoreTabsContent key={id} tabId={id}>
+            <ReqoreP>{label}, as the workspace shows it</ReqoreP>
+          </ReqoreTabsContent>
+        ))}
+      </ReqoreTabs>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const list = await waitFor(() => {
+      const found = canvasElement.querySelector<HTMLElement>('.reqore-tabs-list');
+      const drawn = found?.querySelectorAll('.reqore-tabs-list-item');
+      expect(drawn).toHaveLength(WORKSPACE_TABS.length);
+      return found!;
+    });
+    await expect(list.querySelector('.reqore-tabs-list-item-menu')).toBeNull();
+    const items = Array.from(list.querySelectorAll<HTMLElement>('.reqore-tabs-list-item'));
+    const edge = list.getBoundingClientRect().right + 1;
+    for (const item of items) {
+      await expect(item.getBoundingClientRect().right).toBeLessThanOrEqual(edge);
+    }
+    // more than one line
+    const topOf = (item: HTMLElement) => Math.round(item.getBoundingClientRect().top);
+    await expect(new Set(items.map(topOf)).size).toBeGreaterThan(1);
+    // the long one is cut, not run past the row
+    const longLabel = Array.from(
+      items[items.length - 1].querySelectorAll<HTMLElement>('.reqore-button-text-content')
+    ).find((label) => getComputedStyle(label).opacity !== '0')!;
+    await expect(longLabel.scrollWidth).toBeGreaterThan(longLabel.clientWidth);
+    // a tab on a later line opens its content
+    const later = items.findIndex((item) => topOf(item) !== topOf(items[0]));
+    await expect(later).toBeGreaterThan(0);
+    await fireEvent.click(items[later]);
+    await _testsWaitForText(`${WORKSPACE_TABS[later].label}, as the workspace shows it`);
+  },
+};
+
+const INTRO = [
+  'A workspace keeps its profile, its documents and its settings under one set of tabs.',
+  'Each tab opens below the row of tabs, so the row stays where the reader left it.',
+  'Choosing a tab brings the row to the top of the page, with the tab it opened under it.',
+];
+
+/** Tabs below an introduction in a scrolling box, brought to its top when a tab is chosen. */
+const TabsBroughtIntoView = () => {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const bringIntoView = useCallback(() => {
+    const box = boxRef.current;
+    const list = listRef.current;
+    if (!box || !list) return;
+    box.scrollTop += list.getBoundingClientRect().top - box.getBoundingClientRect().top;
+  }, []);
+  return (
+    <div
+      ref={boxRef}
+      className='tabs-scroll-box'
+      style={{ width: 420, height: 320, overflowY: 'auto' }}
+    >
+      {INTRO.map((line) => (
+        <ReqoreP key={line} style={{ marginBottom: 24 }}>
+          {line}
+        </ReqoreP>
+      ))}
+      <ReqoreTabs
+        tabs={[
+          { id: 'profile', label: 'Profile' },
+          { id: 'documents', label: 'Documents' },
+        ]}
+        listRef={listRef}
+        onTabChange={bringIntoView}
+      >
+        {['profile', 'documents'].map((id) => (
+          <ReqoreTabsContent key={id} tabId={id}>
+            {Array.from({ length: 30 }, (_, index) => (
+              <ReqoreP key={index}>{`The ${id}, line ${index + 1}`}</ReqoreP>
+            ))}
+          </ReqoreTabsContent>
+        ))}
+      </ReqoreTabs>
+    </div>
+  );
+};
+
+export const ATabsContentComesIntoViewBelowItsList: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders tabs below an introduction in a scrolling box, which reads the tab list ' +
+          '(`listRef`): choosing Documents brings the list to the top of the box, with the ' +
+          'documents under it.',
+      },
+    },
+  },
+  render: () => <TabsBroughtIntoView />,
+  play: async ({ canvasElement }) => {
+    const box = await waitFor(() => {
+      const found = canvasElement.querySelector<HTMLElement>('.tabs-scroll-box');
+      expect(found?.querySelector('.reqore-tabs-list')).toBeTruthy();
+      return found!;
+    });
+    const list = box.querySelector<HTMLElement>('.reqore-tabs-list')!;
+    const offset = () => list.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    // below the introduction to begin with, with room to scroll it to the top of the box
+    await expect(offset()).toBeGreaterThan(40);
+    await expect(box.scrollHeight - box.clientHeight).toBeGreaterThan(offset());
+    await fireEvent.click(within(list).getAllByText('Documents')[0]);
+    await _testsWaitForText('The documents, line 1');
+    await waitFor(() => expect(Math.abs(offset())).toBeLessThanOrEqual(1));
   },
 };
