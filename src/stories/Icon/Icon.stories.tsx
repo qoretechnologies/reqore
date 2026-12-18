@@ -343,3 +343,89 @@ export const Heartbeat: Story = {
     </ReqorePanel>
   ),
 };
+
+/** The keyframes an element's animation names, read from the page's style sheets. */
+const keyframesOf = (element: Element): CSSKeyframesRule | undefined => {
+  const name = getComputedStyle(element).animationName;
+
+  for (const sheet of Array.from(document.styleSheets)) {
+    for (const rule of Array.from(sheet.cssRules)) {
+      if (rule instanceof CSSKeyframesRule && rule.name === name) {
+        return rule;
+      }
+    }
+  }
+
+  return undefined;
+};
+
+export const Breath: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders status icons with the breath animation: a slow fade to 45% and back, the size unchanged, for something waiting or quietly at work, beside one with the heartbeat for comparison. It holds still under prefers-reduced-motion.',
+      },
+    },
+  },
+  render: () => (
+    <ReqorePanel padded>
+      <ReqoreControlGroup gapSize='huge' verticalAlign='center'>
+        <ReqoreIcon icon='CircleFill' size='small' animation='breath' className='breathing' />
+        <ReqoreIcon
+          icon='CircleFill'
+          size='small'
+          intent='info'
+          animation='breath'
+          glow
+          className='breathing'
+        />
+        <ReqoreIcon
+          icon='TimeLine'
+          size='huge'
+          intent='muted'
+          animation='breath'
+          className='breathing'
+        />
+        <ReqoreIcon icon='CircleFill' size='small' intent='danger' animation='heartbeat' />
+      </ReqoreControlGroup>
+    </ReqorePanel>
+  ),
+  play: async ({ canvasElement }) => {
+    const breathing = await waitFor(() => {
+      const found = canvasElement.querySelectorAll('.breathing');
+      expect(found).toHaveLength(3);
+      return Array.from(found);
+    });
+
+    /* The screenshot tool stops every animation for its capture and leaves that sheet on the page,
+       so a story played after a captured one reads none. This one checks the icon's own animation:
+       it takes the sheet out for the check and puts it back for the capture. */
+    const captureOverrides = document.getElementById('__qlip-capture-style-overrides');
+    const captureOverridesHost = captureOverrides?.parentNode;
+    captureOverrides?.remove();
+    try {
+      for (const icon of breathing) {
+        const style = getComputedStyle(icon);
+        await expect(style.animationDuration).toBe('2.4s');
+        await expect(style.animationIterationCount).toBe('infinite');
+        await expect(style.animationTimingFunction).toBe('ease-in-out');
+
+        // it fades to 45% and back, and nothing else: no scale, no transform
+        const frames = keyframesOf(icon);
+        await expect(frames).toBeDefined();
+        const steps = Array.from(frames!.cssRules) as CSSKeyframeRule[];
+        const half = steps.find((step) => step.keyText === '50%')!;
+        await expect(half.style.opacity).toBe('0.45');
+        for (const step of steps) {
+          await expect(step.style.getPropertyValue('scale')).toBe('');
+          await expect(step.style.getPropertyValue('transform')).toBe('');
+        }
+      }
+    } finally {
+      if (captureOverrides && captureOverridesHost) {
+        captureOverridesHost.appendChild(captureOverrides);
+      }
+    }
+  },
+};
