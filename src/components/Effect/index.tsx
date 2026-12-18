@@ -421,8 +421,8 @@ export const withGlow = (theme: IReqoreTheme, effect: IReqoreEffect | undefined,
  * row's cells, from the row's `_effect`), from this one place.
  */
 /**
- * The line an effect draws through or under its words (\`lineThrough\`, else \`underline\`; a string
- * is the whole \`text-decoration\`), or \`undefined\` where it asks for none.
+ * The line an effect draws through or under its words (`lineThrough`, else `underline`; a string
+ * is the whole `text-decoration`), or `undefined` where it asks for none.
  */
 export const getEffectTextDecoration = (effect?: IReqoreEffect): string | undefined => {
   if (effect?.lineThrough) {

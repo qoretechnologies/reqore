@@ -41,16 +41,16 @@ export interface IReqoreFadeScrollerProps
    */
   gapSize?: TSizes;
   /**
-   * Gap between children in px, in place of \`gapSize\`: for a row whose item widths are worked
+   * Gap between children in px, in place of `gapSize`: for a row whose item widths are worked
    * out from its gap (as many whole cards as fit, then the next one's edge), at a gap the size
    * scale has no step for. A marquee's loop keeps it too.
    */
   gap?: number;
   /**
-   * Fills its host's height, as a panel's \`fill\` does (\`height: 100%\` and \`flex: 1\`), and its
+   * Fills its host's height, as a panel's `fill` does (`height: 100%` and `flex: 1`), and its
    * row takes that height: a sideways scroller that is the body of a column (a wide editor scrolled
    * sideways in a narrow panel, its header and its lists moving together). Its children keep
-   * \`verticalAlign\`; \`'stretch'\` gives them the height too. Default \`false\`.
+   * `verticalAlign`; `'stretch'` gives them the height too. Default `false`.
    */
   fill?: boolean;
   /**
@@ -535,7 +535,7 @@ export const ReqoreFadeScroller = memo(
         () => fadeColor ?? (intent ? theme.intents[intent] : getMainBackgroundColor(theme)),
         [fadeColor, intent, theme]
       );
-      // A gap in px wins over the size scale's (\`gap\`); a negative one is none.
+      // A gap in px wins over the size scale's (`gap`); a negative one is none.
       const resolvedGap = gap !== undefined ? Math.max(0, gap) : GAP_FROM_SIZE[gapSize];
 
       return (

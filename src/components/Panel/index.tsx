@@ -3113,7 +3113,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
         if (CustomElement) {
           return (
             <CustomElement
-              // A bar that stacks its actions draws each as wide as the bar (\`fluid\`, not \`fixed\`),
+              // A bar that stacks its actions draws each as wide as the bar (`fluid`, not `fixed`),
               // and a control the caller draws is told so as Reqore's own buttons are.
               fixed={rest.fixed ?? true}
               {...(rest.fluid !== undefined ? { fluid: rest.fluid } : {})}
