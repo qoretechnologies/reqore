@@ -1430,3 +1430,40 @@ export const SelectAllAndDeleteEmptiesTheField: Story = {
   args: { value: textOnly(SHOP_DOMAIN) as never, onChange: fn() },
   play: selectAllThenDelete('{Delete}'),
 };
+
+
+export const AnIconAtTheLeadingEdge: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders an empty 320px rich-text editor with a search icon at its leading edge and a placeholder. The icon sits on the first line, and the placeholder and the text start past it.',
+      },
+    },
+  },
+  args: {
+    icon: 'Search2Line',
+    placeholder: 'Search templates',
+    width: 320,
+  },
+  play: async ({ canvasElement }) => {
+    const editor = await waitFor(() => {
+      const found = canvasElement.querySelector<HTMLElement>('[contenteditable="true"]');
+      expect(found?.querySelector('[contenteditable="false"]')).toBeTruthy();
+      return found!;
+    });
+    const glyph = canvasElement.querySelector<HTMLElement>('.reqore-textarea-icon .reqore-icon');
+    const placeholder = editor.querySelector<HTMLElement>('[contenteditable="false"]')!;
+
+    expect(glyph).toBeTruthy();
+
+    const icon = glyph!.getBoundingClientRect();
+    const words = placeholder.getBoundingClientRect();
+
+    expect(words.left).toBeGreaterThanOrEqual(icon.right);
+    // on the placeholder's line
+    expect(Math.abs((icon.top + icon.bottom) / 2 - (words.top + words.bottom) / 2)).toBeLessThan(
+      1
+    );
+  },
+};

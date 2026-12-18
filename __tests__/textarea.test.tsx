@@ -1,7 +1,14 @@
 import { fireEvent, render } from '@testing-library/react';
 import { noop } from 'lodash';
 import { mockAllIsIntersecting } from 'react-intersection-observer/test-utils';
-import { ReqoreContent, ReqoreLayoutContent, ReqoreTextarea, ReqoreUIProvider } from '../src';
+import {
+  ReqoreContent,
+  ReqoreLayoutContent,
+  ReqoreRichTextEditor,
+  ReqoreTextarea,
+  ReqoreUIProvider,
+} from '../src';
+import { SIZE_TO_PX } from '../src/constants/sizes';
 
 test('Renders <TextArea /> properly', () => {
   render(
@@ -493,4 +500,68 @@ test('<TextArea /> resizes only vertically, whatever wraps it', () => {
   const textareas = Array.from(document.querySelectorAll('textarea'));
   expect(textareas).toHaveLength(2);
   textareas.forEach((textarea) => expect(getComputedStyle(textarea).resize).toBe('vertical'));
+});
+
+
+describe('An icon at the leading edge', () => {
+  const draw = (node: React.ReactNode) =>
+    render(
+      <ReqoreUIProvider>
+        <ReqoreLayoutContent>
+          <ReqoreContent>{node}</ReqoreContent>
+        </ReqoreLayoutContent>
+      </ReqoreUIProvider>
+    );
+
+  test('is drawn in the field, and its text and placeholder start past it', () => {
+    draw(<ReqoreTextarea icon='Search2Line' size='small' placeholder='Search templates' />);
+
+    const field = document.querySelector('.reqore-textarea') as HTMLElement;
+    const icon = document.querySelector('.reqore-control-wrapper .reqore-textarea-icon');
+
+    expect(icon?.querySelector('.reqore-icon')).toBeTruthy();
+    expect(getComputedStyle(field).paddingLeft).toBe(`${SIZE_TO_PX.small}px`);
+    // centred on the first line: its border (1) and padding (5.5) twice, and its line (32 - 12)
+    expect(getComputedStyle(icon!).height).toBe('33px');
+    // after the field, so it is above a positioned one, and a press goes through it
+    expect(field.compareDocumentPosition(icon!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(getComputedStyle(icon!).pointerEvents).toBe('none');
+    // a prop of its own, never an attribute on the field
+    ['icon', 'iconcolor', 'iconprops'].forEach((name) => expect(field).not.toHaveAttribute(name));
+  });
+
+  test('takes its icon from iconProps where icon is not given', () => {
+    draw(<ReqoreTextarea iconProps={{ icon: 'Search2Line' }} />);
+
+    expect(document.querySelector('.reqore-textarea-icon .reqore-icon')).toBeTruthy();
+    expect(getComputedStyle(document.querySelector('.reqore-textarea')!).paddingLeft).toBe(
+      `${SIZE_TO_PX.normal}px`
+    );
+  });
+
+  test('is not drawn, and the text keeps its padding, without one', () => {
+    draw(<ReqoreTextarea />);
+
+    expect(document.querySelector('.reqore-textarea-icon')).toBeNull();
+    expect(getComputedStyle(document.querySelector('.reqore-textarea')!).paddingLeft).not.toBe(
+      `${SIZE_TO_PX.normal}px`
+    );
+  });
+
+  test('reaches a rich-text editor', () => {
+    draw(
+      <ReqoreRichTextEditor
+        icon='Search2Line'
+        value={[{ type: 'paragraph', children: [{ text: '' }] }]}
+        onChange={noop}
+        placeholder='Search templates'
+      />
+    );
+
+    const editor = document.querySelector('[contenteditable="true"]') as HTMLElement;
+
+    expect(document.querySelector('.reqore-textarea-icon .reqore-icon')).toBeTruthy();
+    expect(getComputedStyle(editor).paddingLeft).toBe(`${SIZE_TO_PX.normal}px`);
+    expect(editor).not.toHaveAttribute('icon');
+  });
 });
