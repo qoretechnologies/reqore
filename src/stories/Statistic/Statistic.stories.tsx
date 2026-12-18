@@ -1066,6 +1066,90 @@ export const WithDescription: Story = {
   },
 };
 
+/** The lines an element's words are drawn on, each as its own box. */
+const linesOf = (element: HTMLElement) => {
+  const words = document.createRange();
+  words.selectNodeContents(element);
+
+  return Array.from(words.getClientRects()).filter((line) => line.width > 0);
+};
+
+const WRAPPING_ALIGNS = ['left', 'center', 'right'] as const;
+
+export const WrappedWordsFollowTheAlignment: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders three 200px tiles, aligned left, centred and right, each with a description and a trend too long for one line. Every line of the label, the description and the trend sits where its tile is aligned: a wrapped description in a centred tile is centred under its figure, line by line.',
+      },
+    },
+  },
+  render: () => (
+    <div className='wrapping-tiles' style={{ display: 'flex', gap: 16 }}>
+      {WRAPPING_ALIGNS.map((align) => (
+        <div key={align} style={{ width: 200 }}>
+          <ReqoreStatistic
+            className={`tile-${align}`}
+            align={align}
+            fluid
+            flat={false}
+            label='Orders shipped this month'
+            value='1,204'
+            description='Shipped from both warehouses since the start of the month'
+            trend={{ direction: 'up', value: 'Up 4% against the month before' }}
+          />
+        </div>
+      ))}
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const root = canvasElement.querySelector('.wrapping-tiles') as HTMLElement;
+
+    await waitFor(() => {
+      for (const align of WRAPPING_ALIGNS) {
+        const tile = root.querySelector<HTMLElement>(`.tile-${align}`)!;
+        const description = tile.querySelector<HTMLElement>('.reqore-statistic-description')!;
+        // the story is about words that wrap: the description takes more than one line
+        expect(linesOf(description).length).toBeGreaterThan(1);
+
+        for (const selector of [
+          '.reqore-statistic-label',
+          '.reqore-statistic-description',
+          '.reqore-statistic-trend > span',
+        ]) {
+          const element = tile.querySelector<HTMLElement>(selector)!;
+          const box = element.getBoundingClientRect();
+          for (const line of linesOf(element)) {
+            const at =
+              align === 'left'
+                ? line.left - box.left
+                : align === 'right'
+                ? box.right - line.right
+                : line.left + line.width / 2 - (box.left + box.width / 2);
+            // within a space's width: a line that wraps may keep the space it broke at
+            expect([align, selector, Math.abs(at) <= 4 ? 'aligned' : at]).toEqual([
+              align,
+              selector,
+              'aligned',
+            ]);
+          }
+        }
+
+        // and the description's box is where its tile puts it: under the figure, centred with it
+        if (align === 'center') {
+          const figure = tile.querySelector<HTMLElement>('.reqore-statistic-value-row')!;
+          const middleOf = (element: HTMLElement) => {
+            const rect = element.getBoundingClientRect();
+            return rect.left + rect.width / 2;
+          };
+          expect(Math.abs(middleOf(description) - middleOf(figure))).toBeLessThanOrEqual(1);
+        }
+      }
+    });
+  },
+};
+
 /** One line: each part of the figure draws one line box, and the row is no taller than its tallest part. */
 const expectFigureOnOneLine = (tile: HTMLElement) => {
   const row = tile.querySelector<HTMLElement>('.reqore-statistic-value-row')!;

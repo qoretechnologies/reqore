@@ -309,14 +309,20 @@ const StyledStatisticWrapper = styled(StyledEffect)<IStyledStatisticWrapper>`
      alone is wider than the tile (break-word; anywhere, or
      word-break: break-all, broke words that had room - "DEPEND / ENCI /
      ES" on a 120px tile). */
-  /* A label that wraps is aligned as its tile is (centred by default): its box is centred by
-     align-items, but its lines were left-aligned inside it, so a broken label sat to the left of
-     its value and of the tiles beside it whose labels fit on one line. */
-  & .reqore-statistic-label {
+  /* A description is words as a label is, and wraps the same way. */
+  & .reqore-statistic-label,
+  & .reqore-statistic-description {
     white-space: normal;
     overflow-wrap: break-word;
     word-break: normal;
     max-width: 100%;
+  }
+  /* Words that wrap are aligned as their tile is (centred by default): a box is centred by
+     align-items, but its lines were left-aligned inside it, so a broken label, description or
+     trend sat to the left of its value and of the tiles beside it whose words fit on one line. */
+  & .reqore-statistic-label,
+  & .reqore-statistic-description,
+  & .reqore-statistic-trend > span {
     text-align: ${({ $align }) =>
       $align === 'center' ? 'center' : $align === 'flex-end' ? 'right' : 'left'};
   }
