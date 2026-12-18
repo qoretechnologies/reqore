@@ -1,11 +1,13 @@
 import { StoryFn, StoryObj } from '@storybook/react';
 import { noop } from 'lodash';
-import { useState } from 'react';
+import { forwardRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import styled from 'styled-components';
 import { expect, fireEvent, userEvent, waitFor } from 'storybook/test';
 import { _testsWaitForText } from '../../../__tests__/utils';
 import ReqoreButton from '../../components/Button';
 import {
+  ReqoreCardStack,
   ReqoreControlGroup,
   ReqoreDropdown,
   ReqoreKeyboardShortcut,
@@ -1090,6 +1092,109 @@ export const AsLink: Story = {
     expect(links[2].hasAttribute('href')).toBe(false);
     expect(links[2].getAttribute('aria-disabled')).toBe('true');
     expect(getComputedStyle(links[2]).pointerEvents).toBe('none');
+  },
+};
+
+/** A router's link, as a host gives one to a button's `as`: an `<a>` of its own making. */
+const StoryRouterLink = forwardRef<
+  HTMLAnchorElement,
+  React.AnchorHTMLAttributes<HTMLAnchorElement>
+>((props, ref) => <a ref={ref} {...props} />);
+
+/** A box drawn outside the app's layout, as a popover's is: the browser's link style applies. */
+const StoryOutsideTheLayout = styled.div`
+  position: fixed;
+  top: 20px;
+  left: 20px;
+  padding: 12px;
+  border: 1px dashed #777;
+`;
+
+export const LinksAreNeverUnderlined: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders three buttons drawn as links in a box outside the app's layout, as a menu in a popover is, where the browser underlines links: one given an `href`, and one drawn by a router's link component given as `as`. Neither is underlined. The third asks for an underline with `effect.underline` and draws it.",
+      },
+    },
+  },
+  render: () =>
+    createPortal(
+      <StoryOutsideTheLayout>
+        <ReqoreControlGroup vertical fluid={false}>
+          <ReqoreButton href='#orders' icon='FileListLine' className='story-page-link'>
+            Orders
+          </ReqoreButton>
+          <ReqoreButton
+            as={StoryRouterLink}
+            href='#invoices'
+            icon='BillLine'
+            className='story-page-link'
+          >
+            Invoices
+          </ReqoreButton>
+          <ReqoreButton
+            href='#terms'
+            icon='FileTextLine'
+            effect={{ underline: true }}
+            className='story-page-link'
+          >
+            Terms
+          </ReqoreButton>
+        </ReqoreControlGroup>
+      </StoryOutsideTheLayout>,
+      document.body
+    ),
+  play: async () => {
+    const links = await waitFor(() => {
+      const found = Array.from(document.querySelectorAll<HTMLElement>('.story-page-link'));
+      expect(found).toHaveLength(3);
+      return found;
+    });
+
+    expect(links.map((link) => link.tagName)).toEqual(['A', 'A', 'A']);
+    expect(links.map((link) => getComputedStyle(link).textDecorationLine)).toEqual([
+      'none',
+      'none',
+      'underline',
+    ]);
+  },
+};
+
+export const KeepsTheAppsThemeInAThemedCardStack: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders a button on its own, and a 360px card stack with a theme of its own (purple), which its cards and what they hold take, holding a card with two buttons, one under the other: the first takes the stack's theme, the second keeps the app's (`inheritCustomTheme={false}`) and is drawn as the one on its own.",
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical fluid={false}>
+      <ReqoreButton className='story-outside'>On its own</ReqoreButton>
+      <div style={{ width: 360, maxWidth: '100%' }}>
+        <ReqoreCardStack itemNames={['Billing']} customTheme={{ main: '#6b2a8a' }}>
+          <ReqorePanel label='Billing' padded>
+            <ReqoreControlGroup vertical>
+              <ReqoreButton className='story-inherits'>Takes the stack's theme</ReqoreButton>
+              <ReqoreButton className='story-apart' inheritCustomTheme={false}>
+                Keeps the app's theme
+              </ReqoreButton>
+            </ReqoreControlGroup>
+          </ReqorePanel>
+        </ReqoreCardStack>
+      </div>
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    const fill = (selector: string) =>
+      getComputedStyle(requiredElement(selector, selector, canvasElement)).backgroundColor;
+
+    await waitFor(() => expect(canvasElement.querySelector('.story-apart')).toBeTruthy());
+    expect(fill('.story-inherits')).not.toBe(fill('.story-outside'));
+    expect(fill('.story-apart')).toBe(fill('.story-outside'));
   },
 };
 

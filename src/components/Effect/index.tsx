@@ -420,6 +420,22 @@ export const withGlow = (theme: IReqoreTheme, effect: IReqoreEffect | undefined,
  * filters and opacity. `StyledEffect` draws it, and so does a box that is no effect element (a table
  * row's cells, from the row's `_effect`), from this one place.
  */
+/**
+ * The line an effect draws through or under its words (\`lineThrough\`, else \`underline\`; a string
+ * is the whole \`text-decoration\`), or \`undefined\` where it asks for none.
+ */
+export const getEffectTextDecoration = (effect?: IReqoreEffect): string | undefined => {
+  if (effect?.lineThrough) {
+    return typeof effect.lineThrough === 'string' ? effect.lineThrough : '2px solid line-through';
+  }
+
+  if (effect?.underline) {
+    return typeof effect.underline === 'string' ? effect.underline : 'underline';
+  }
+
+  return undefined;
+};
+
 export const getEffectWordsCss = (effect: IReqoreEffect, theme: IReqoreTheme) => {
   const weight = !effect.weight
     ? undefined
@@ -452,17 +468,9 @@ export const getEffectWordsCss = (effect: IReqoreEffect, theme: IReqoreTheme) =>
         `
       : undefined}
 
-    ${effect.underline
+    ${getEffectTextDecoration(effect)
       ? css`
-          text-decoration: ${typeof effect.underline === 'string' ? effect.underline : 'underline'};
-        `
-      : undefined}
-
-    ${effect.lineThrough
-      ? css`
-          text-decoration: ${typeof effect.lineThrough === 'string'
-            ? effect.lineThrough
-            : '2px solid line-through'};
+          text-decoration: ${getEffectTextDecoration(effect)};
         `
       : undefined}
 

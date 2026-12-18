@@ -20,7 +20,7 @@ import {
   TSizes,
 } from '../../constants/sizes';
 import { getControlTextSize } from '../../helpers/typeScale';
-import { IReqoreCustomTheme, IReqoreTheme, TReqoreIntent } from '../../constants/theme';
+import { IReqoreTheme, TReqoreIntent } from '../../constants/theme';
 import {
   changeLightness,
   getColorFromMaybeString,
@@ -64,6 +64,7 @@ import {
   IReqoreDisabled,
   IReqoreIntent,
   IReqoreReadOnly,
+  IWithReqoreCustomTheme,
   IWithReqoreEffect,
   IWithReqoreLoading,
   IWithReqoreSize,
@@ -71,6 +72,7 @@ import {
 } from '../../types/global';
 import { IReqoreIconName } from '../../types/icons';
 import {
+  getEffectTextDecoration,
   getPrimaryGradient,
   IReqoreEffect,
   ReqoreTextEffect,
@@ -204,7 +206,8 @@ export interface IReqoreButtonProps
     IReqoreIntent,
     IReqoreReadOnly,
     IWithReqoreLoading,
-    IWithReqoreEffect {
+    IWithReqoreEffect,
+    IWithReqoreCustomTheme {
   icon?: IReqoreIconName;
   size?: TSizes;
   minimal?: boolean;
@@ -227,7 +230,6 @@ export interface IReqoreButtonProps
   verticalPadding?: TSizes;
 
   rightIcon?: IReqoreIconName;
-  customTheme?: IReqoreCustomTheme;
   wrap?: boolean;
   badge?: TReqoreBadge | TReqoreBadge[];
 
@@ -343,7 +345,7 @@ export interface IReqoreButtonStyle extends IReqoreButtonProps {
   theme: IReqoreTheme;
   animate?: boolean;
   color?: TReqoreHexColor;
-  /** Rendered as an `<a>`: no underline from the browser's link style. */
+  /** Rendered as an `<a>`: a disabled one says so with `aria-disabled`. */
   $isLink?: boolean;
 }
 
@@ -464,6 +466,7 @@ export const REQORE_BUTTON_STYLE_PROPS = listReqoreStyleProps<
   circle: true,
   compact: true,
   customTheme: true,
+  inheritCustomTheme: true,
   description: true,
   descriptionEffect: true,
   descriptionUnderLabel: true,
@@ -769,11 +772,27 @@ export const StyledButton = styled(StyledEffect).withConfig({
     ${DisabledElement};
   }
 
+  /* Never underlined by a link style, whatever element it is drawn as: an \`href\`, or a router's
+     link given as \`as\`, drawn where the browser's own link style applies (in a popover, outside
+     the layout). A line its effect asks for (\`underline\`, \`lineThrough\`) is drawn over the
+     layout's reset of every link's (\`&&\`), which beat it there. */
+  ${({ effect }) => {
+    const decoration = getEffectTextDecoration(effect);
+
+    return decoration
+      ? css`
+          && {
+            text-decoration: ${decoration};
+          }
+        `
+      : css`
+          text-decoration: none;
+        `;
+  }}
+
   ${({ $isLink }) =>
     $isLink
       ? css`
-          text-decoration: none;
-
           /* A link has no :disabled; a disabled one says so with aria-disabled. */
           &[aria-disabled='true'] {
             ${DisabledElement};
@@ -1061,6 +1080,7 @@ const ReqoreButton = memo(
         flat,
         rightIcon,
         customTheme,
+        inheritCustomTheme,
         wrap,
         readOnly,
         badge,
@@ -1099,14 +1119,26 @@ const ReqoreButton = memo(
       const shortcutHintsEnabled = useReqoreProperty('shortcutHints');
       /* `theme.buttons.intentLook`: an intent the theme draws as TEXT is not a fill. The button is
          then the ordinary button (no intent below this point) and the intent is its foreground. */
-      const baseTheme = useReqoreTheme('main', customTheme);
+      const baseTheme = useReqoreTheme(
+        'main',
+        customTheme,
+        undefined,
+        undefined,
+        inheritCustomTheme
+      );
       const intentLook = intent ? baseTheme.buttons?.intentLook?.[intent] : undefined;
       const intentAsOutline = intentLook === 'outline';
       const intentAsText = intentLook === 'text' || intentAsOutline;
       const fillIntent = intentAsText ? undefined : intent;
       /* An icon-only button whose intent is an outline is its icon in the intent: no surface. */
       const intentOnIconOnly = intentAsOutline && !(label || children);
-      const theme = useReqoreTheme('main', customTheme, fillIntent);
+      const theme = useReqoreTheme(
+        'main',
+        customTheme,
+        fillIntent,
+        undefined,
+        inheritCustomTheme
+      );
       const fixedEffect = useReqoreEffect('buttons', theme, effect);
       const { targetRef, setRef } = useCombinedRefs(ref);
 
