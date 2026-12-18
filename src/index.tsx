@@ -297,7 +297,11 @@ export { ReqoreTypeScaleScope } from './containers/ThemeProvider';
 export type { IReqoreTypeScaleScopeProps } from './containers/ThemeProvider';
 export { default as ReqoreContext } from './context/ReqoreContext';
 export { NARROW_DIALOG_WIDTHS } from './context/ReqoreContext';
-export type { IReqoreDialogWidths, IReqorePanelDefaults } from './context/ReqoreContext';
+export type {
+  IReqoreDialogWidths,
+  IReqoreDrawerDefaults,
+  IReqorePanelDefaults,
+} from './context/ReqoreContext';
 export { default as ReqoreThemeContext } from './context/ThemeContext';
 export { ReqoreSurfaceContext } from './context/SurfaceContext';
 export type { IReqoreSurface } from './context/SurfaceContext';

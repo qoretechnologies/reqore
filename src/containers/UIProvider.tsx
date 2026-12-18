@@ -32,6 +32,7 @@ export interface IReqoreOptions
     | 'dialogWidth'
     | 'dialogBlur'
     | 'panel'
+    | 'drawers'
     | 'schedule'
   > {
   withSidebar?: boolean;
