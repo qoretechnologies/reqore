@@ -4,7 +4,12 @@ import { useState } from 'react';
 import { expect, fireEvent, userEvent, waitFor } from 'storybook/test';
 import { _testsWaitForText } from '../../../__tests__/utils';
 import ReqoreButton from '../../components/Button';
-import { ReqoreControlGroup, ReqoreMessage, ReqoreVerticalSpacer } from '../../index';
+import {
+  ReqoreControlGroup,
+  ReqoreKeyboardShortcut,
+  ReqoreMessage,
+  ReqoreVerticalSpacer,
+} from '../../index';
 import { StoryMeta } from '../utils';
 import { StoryForm, storyFormText } from '../utils/formPreview';
 import { ALL_SIZES, IconArg, RadiusSizeArg, SizeArg } from '../utils/args';
@@ -1298,7 +1303,8 @@ const CHOICES: {
   },
 ];
 
-const Choices = () => (
+/** The choices, each led by its number: an icon, or (`keyed`) the key that picks it. */
+const Choices = ({ keyed = false }: { keyed?: boolean }) => (
   <ReqoreControlGroup vertical fluid>
     {CHOICES.map((choice, index) => (
       <ReqoreButton
@@ -1307,11 +1313,17 @@ const Choices = () => (
         wrap
         fluid
         textAlign='left'
-        icon={`Number${index + 1}` as IReqoreIconName}
+        icon={keyed ? undefined : (`Number${index + 1}` as IReqoreIconName)}
+        leading={keyed ? <ReqoreKeyboardShortcut shortcut={String(index + 1)} /> : undefined}
         description={choice.description}
-        badge={choice.recommended ? { label: 'Recommended', intent: 'success' } : undefined}
+        badge={
+          choice.recommended
+            ? { label: keyed ? 'Suggested' : 'Recommended', intent: 'success' }
+            : undefined
+        }
         badgeBesideLabel
-        descriptionUnderLabel
+        // a leading node puts the description at the label of itself
+        descriptionUnderLabel={keyed ? undefined : true}
         animated={choice.animated}
       >
         {choice.label}
@@ -1366,6 +1378,14 @@ const expectChoicesByTheirLabel = async (root: HTMLElement) => {
     }
     const description = linesOf(choice.querySelector('.reqore-button-description')!)[0];
     await expect(Math.abs(description.left - first.left)).toBeLessThanOrEqual(1);
+    // a key that leads the choice comes before its label, on the label's lines
+    const key = choice.querySelector('.reqore-button-leading');
+    if (key) {
+      const keyBox = key.getBoundingClientRect();
+      await expect(keyBox.right).toBeLessThan(first.left);
+      await expect(keyBox.bottom).toBeGreaterThan(first.top);
+      await expect(keyBox.top).toBeLessThan(last.bottom);
+    }
   }
   await expect(besideALabel).toBeGreaterThan(0);
   // the long label wraps, so a description under a label of more than one line is checked too
@@ -1414,5 +1434,50 @@ export const ChoicesKeepTheirBadgeAndDescriptionByTheLabelOnAPhone: Story = {
   ),
   play: async ({ canvasElement }) => {
     await expectChoicesByTheirLabel(canvasElement.querySelector<HTMLElement>('.choices-page')!);
+  },
+};
+
+export const AnswersLedByTheirKey: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders the same three choices in a 560px panel, each led by the key that picks it (`leading`, a keyboard key 1, 2 or 3) instead of a number icon, the first two with a Suggested badge. The key sits before the label, each badge follows its label on the line it ends, and each description starts where its label does, not under the key.',
+      },
+    },
+  },
+  render: () => (
+    <StoryRowBox className='keyed-choices-box' width={560} caption='A 560px panel'>
+      <Choices keyed />
+    </StoryRowBox>
+  ),
+  play: async ({ canvasElement }) => {
+    const box = canvasElement.querySelector<HTMLElement>('.keyed-choices-box .story-row-box-frame')!;
+    await expect(box.querySelectorAll('.reqore-button-leading')).toHaveLength(CHOICES.length);
+    await expectChoicesByTheirLabel(box);
+  },
+};
+
+export const AnswersLedByTheirKeyOnAPhone: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          'The same keyed choices on a phone (390px): the long label takes more lines beside its key, each badge still follows its label on the line it ends, and each description starts where its label does.',
+      },
+    },
+  },
+  render: () => (
+    <div className='keyed-choices-page'>
+      <Choices keyed />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const page = canvasElement.querySelector<HTMLElement>('.keyed-choices-page')!;
+    await expect(page.querySelectorAll('.reqore-button-leading')).toHaveLength(CHOICES.length);
+    await expectChoicesByTheirLabel(page);
   },
 };

@@ -274,9 +274,16 @@ export interface IReqoreButtonProps
   /**
    * The description starts where the label does, under the label rather than under the icon: a
    * list of choices whose icon (a number, a mark) stands apart from their words. For a
-   * left-aligned label.
+   * left-aligned label. On by default for a button with a `leading` node.
    */
   descriptionUnderLabel?: boolean;
+  /**
+   * A node drawn before the label, in front of the icon where there is one: what an icon name
+   * cannot say, such as a keyboard key (`<ReqoreKeyboardShortcut shortcut='1' />`) for a list of
+   * answers chosen by their number. It is the caller's to size. With `descriptionUnderLabel` the
+   * description starts where the label does, past this node.
+   */
+  leading?: React.ReactNode;
   maxWidth?: string;
   textAlign?: 'left' | 'center' | 'right';
   iconsAlign?: 'center' | 'sides';
@@ -390,6 +397,26 @@ const StyledBadgeBesideLabel = styled.span`
   max-width: 100%;
 `;
 
+/** What a button draws before its label (`leading`): a node of the caller's, at its own size,
+    centred on the label's line as the icon is. */
+const StyledButtonLeading = styled.span`
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+`;
+
+/* Out of reach and out of the tab order: React 18 has no `inert` prop, so it is set on the node. */
+const makeInert = (node: HTMLElement | null) => node?.setAttribute('inert', '');
+const LEADING_ROOM_STYLE: React.CSSProperties = { visibility: 'hidden', height: 0, overflow: 'hidden' };
+
+/** The leading node's room in the description's row: the node drawn again, unseen, no taller than
+    nothing and out of reach, so the description starts where the label does whatever its width. */
+const LeadingRoom = ({ children }: { children: React.ReactNode }) => (
+  <StyledButtonLeading aria-hidden='true' ref={makeInert} style={LEADING_ROOM_STYLE}>
+    {children}
+  </StyledButtonLeading>
+);
+
 /** A description under the label (descriptionUnderLabel): a copy of the icon's room, then the
     words, so they start where the label does whatever the icon's size. */
 const StyledDescriptionUnderLabel = styled.div`
@@ -440,6 +467,7 @@ export const REQORE_BUTTON_STYLE_PROPS = listReqoreStyleProps<
   intent: true,
   label: true,
   labelEffect: true,
+  leading: true,
   leftIconColor: true,
   leftIconProps: true,
   loading: true,
@@ -1021,6 +1049,7 @@ const ReqoreButton = memo(
         description,
         badgeBesideLabel,
         descriptionUnderLabel,
+        leading,
         maxWidth,
         textAlign: textAlignProp,
         effect,
@@ -1156,13 +1185,14 @@ const ReqoreButton = memo(
       const _compact = compact ?? theme.buttons?.compact ?? !children;
       const hasLeftIcon = icon || leftIconProps?.image;
       const hasRightIcon = rightIcon || rightIconProps?.image;
+      const hasLeading = leading !== undefined && leading !== null && leading !== false;
       const hasBadge = !!badge || badge === 0;
       /* The badge flows after a wrapping label's last word (badgeBesideLabel). */
       const badgeInLine = !!(wrap && badgeBesideLabel && hasBadge);
       /* The description starts where the label does (descriptionUnderLabel): a left-aligned label,
          after the icon at the left edge. */
       const descriptionAtLabel =
-        !!descriptionUnderLabel && textAlign === 'left' && iconsAlign !== 'center';
+        (descriptionUnderLabel ?? hasLeading) && textAlign === 'left' && iconsAlign !== 'center';
 
       const hasRightAlignedBadge = useMemo(() => {
         if (Array.isArray(badge)) {
@@ -1328,6 +1358,14 @@ const ReqoreButton = memo(
             flat={_flat}
             verticalContentAlign={verticalContentAlign}
           >
+            {hasLeading ? (
+              <>
+                <StyledButtonLeading className='reqore-button-leading'>{leading}</StyledButtonLeading>
+                {hasLeftIcon || _children || hasRightIcon ? (
+                  <ReqoreSpacer width={PADDING_FROM_SIZE[size] / 2} />
+                ) : null}
+              </>
+            ) : null}
             {hasLeftIcon ? (
               <>
                 <ReqoreIcon
@@ -1353,7 +1391,7 @@ const ReqoreButton = memo(
                   <ReqoreSpacer width={PADDING_FROM_SIZE[size] / 2} />
                 ) : null}
               </>
-            ) : _children ? (
+            ) : _children && !(hasLeading && textAlign === 'left') ? (
               <ReqoreHorizontalSpacer
                 width={1}
                 style={textAlign !== 'left' ? { marginRight: 'auto' } : undefined}
@@ -1496,6 +1534,14 @@ const ReqoreButton = memo(
 
           {description && descriptionAtLabel ? (
             <StyledDescriptionUnderLabel className='reqore-button-description-row'>
+              {hasLeading ? (
+                <>
+                  <LeadingRoom>{leading}</LeadingRoom>
+                  {hasLeftIcon || _children || hasRightIcon ? (
+                    <ReqoreSpacer width={PADDING_FROM_SIZE[size] / 2} />
+                  ) : null}
+                </>
+              ) : null}
               {hasLeftIcon ? (
                 <>
                   {/* The icon's room, drawn as the icon is but unseen and no taller than nothing. */}
@@ -1510,7 +1556,7 @@ const ReqoreButton = memo(
                     <ReqoreSpacer width={PADDING_FROM_SIZE[size] / 2} />
                   ) : null}
                 </>
-              ) : (
+              ) : hasLeading ? null : (
                 <ReqoreHorizontalSpacer width={1} />
               )}
               {descriptionText}
