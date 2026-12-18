@@ -434,7 +434,10 @@ const StyledDescriptionUnderLabel = styled.div`
   flex-shrink: 0;
   max-width: 100%;
 
-  > .reqore-button-description {
+  /* The row's rule outweighs the button's own for a description (never shrunk, as wide as the
+     button), which is written later at the same weight: under that one a description beside a
+     leading node's or an icon's room took the whole row and ran past the button's edge. */
+  && > .reqore-button-description {
     flex: 1 1 auto;
     min-width: 0;
   }
@@ -798,6 +801,9 @@ export const StyledButton = styled(StyledEffect).withConfig({
        line with overflow: hidden in half vertically. */
     flex-shrink: 0;
     max-width: 100%;
+    /* a word longer than the line (an identifier, a path) breaks at the edge instead of running
+       past it; a one-line description still ellipsises */
+    overflow-wrap: break-word;
     color: ${({ theme, color, minimal, transparent }) =>
       rgba(getButtonTextColor({ minimal, transparent, color, theme }), 0.7)};
   }

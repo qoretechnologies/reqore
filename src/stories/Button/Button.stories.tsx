@@ -1,6 +1,7 @@
 import { StoryFn, StoryObj } from '@storybook/react';
 import { noop } from 'lodash';
 import { useState } from 'react';
+import styled from 'styled-components';
 import { expect, fireEvent, userEvent, waitFor } from 'storybook/test';
 import { _testsWaitForText } from '../../../__tests__/utils';
 import ReqoreButton from '../../components/Button';
@@ -17,6 +18,7 @@ import { StoryForm, storyFormText } from '../utils/formPreview';
 import { ALL_SIZES, IconArg, RadiusSizeArg, SizeArg } from '../utils/args';
 import { expectControlsInside, expectWordsWhole } from '../utils/controlsInside';
 import { StoryRowBox } from '../utils/rowBoxes';
+import { requiredElement } from '../utils/required';
 import { expectTapAreaBeside, tapBesideReaches } from '../utils/tapArea';
 import { PHONE_STORY, withTouchScreen } from '../utils/touchScreen';
 import { IReqoreIconName } from '../../types/icons';
@@ -1347,7 +1349,11 @@ const linesOf = (element: Element) => {
  * room left for it, and then it starts the next line where the label does; every description
  * starts where its label does.
  */
-const expectChoicesByTheirLabel = async (root: HTMLElement) => {
+const expectChoicesByTheirLabel = async (
+  root: HTMLElement,
+  // in a box too narrow for any badge beside its label's last word, every badge starts a line
+  { aBadgeBesideItsLabel = true }: { aBadgeBesideItsLabel?: boolean } = {}
+) => {
   const choices = Array.from(root.querySelectorAll<HTMLElement>('.story-choice'));
   await expect(choices).toHaveLength(CHOICES.length);
   let besideALabel = 0;
@@ -1374,13 +1380,26 @@ const expectChoicesByTheirLabel = async (root: HTMLElement) => {
           choice.getBoundingClientRect().right -
           parseFloat(style.paddingRight) -
           parseFloat(style.borderRightWidth);
+        // the room after the last word could not hold the badge and the gap before it
+        const gap = choice.querySelector('.reqore-button-badge-beside-label')?.previousElementSibling;
+        const gapWidth = gap?.getBoundingClientRect().width ?? 0;
         await expect(box.top).toBeGreaterThanOrEqual(last.bottom - 1);
-        await expect(contentRight - last.right).toBeLessThan(box.width);
+        await expect(contentRight - last.right).toBeLessThan(gapWidth + box.width);
         await expect(Math.abs(box.left - first.left)).toBeLessThanOrEqual(1);
       }
     }
-    const description = linesOf(choice.querySelector('.reqore-button-description')!)[0];
+    const descriptionLines = linesOf(choice.querySelector('.reqore-button-description')!);
+    const description = descriptionLines[0];
     await expect(Math.abs(description.left - first.left)).toBeLessThanOrEqual(1);
+    // and ends inside the button: beside a key's room it takes what is left of the row, not all of it
+    const choiceStyle = getComputedStyle(choice);
+    const insideRight =
+      choice.getBoundingClientRect().right -
+      parseFloat(choiceStyle.paddingRight) -
+      parseFloat(choiceStyle.borderRightWidth);
+    for (const line of descriptionLines) {
+      await expect(line.right).toBeLessThanOrEqual(insideRight + 0.5);
+    }
     // a key that leads the choice comes before its label, on the label's lines
     const key = choice.querySelector('.reqore-button-leading');
     if (key) {
@@ -1390,7 +1409,9 @@ const expectChoicesByTheirLabel = async (root: HTMLElement) => {
       await expect(keyBox.top).toBeLessThan(last.bottom);
     }
   }
-  await expect(besideALabel).toBeGreaterThan(0);
+  if (aBadgeBesideItsLabel) {
+    await expect(besideALabel).toBeGreaterThan(0);
+  }
   // the long label wraps, so a description under a label of more than one line is checked too
   await expect(
     linesOf(choices[1].querySelector('.reqore-button-text-content:not(.reqore-active)')!).length
@@ -1482,6 +1503,114 @@ export const AnswersLedByTheirKeyOnAPhone: Story = {
     const page = canvasElement.querySelector<HTMLElement>('.keyed-choices-page')!;
     await expect(page.querySelectorAll('.reqore-button-leading')).toHaveLength(CHOICES.length);
     await expectChoicesByTheirLabel(page);
+  },
+};
+
+export const KeyedAnswersInANarrowBox: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders the keyed choices in a 260px box, where each description takes several lines beside the room its key keeps and each Suggested badge starts the line under its label. Every line of every description ends inside its button.',
+      },
+    },
+  },
+  render: () => (
+    <StoryRowBox className='narrow-keyed-choices-box' width={260} caption='A 260px box'>
+      <Choices keyed />
+    </StoryRowBox>
+  ),
+  play: async ({ canvasElement }) => {
+    const box = await waitFor(() =>
+      requiredElement('.narrow-keyed-choices-box .story-row-box-frame', 'the box', canvasElement)
+    );
+    await expect(box.querySelectorAll('.reqore-button-leading')).toHaveLength(CHOICES.length);
+    // the descriptions are long enough here to fill their row
+    for (const description of Array.from(
+      box.querySelectorAll<HTMLElement>('.reqore-button-description')
+    )) {
+      await expect(linesOf(description).length).toBeGreaterThan(1);
+    }
+    await expectChoicesByTheirLabel(box, { aBadgeBesideItsLabel: false });
+  },
+};
+
+/** One paragraph of a description that holds more than one: a line of its own, a step below. */
+const StoryParagraph = styled.span`
+  display: block;
+
+  &:not(:first-child) {
+    margin-top: 0.5em;
+  }
+`;
+
+/** An answer to a question, as a chat's question bar draws it: two paragraphs under its label. */
+const KeyedAnswerWithParagraphs = () => (
+  <ReqoreButton
+    className='story-paragraph-answer'
+    wrap
+    flat={false}
+    textAlign='left'
+    leading={<ReqoreKeyboardShortcut shortcut='1' />}
+    badge={{ label: 'Suggested', intent: 'success' }}
+    description={
+      <>
+        <StoryParagraph>
+          The limit and the review hold decide which payments wait; this keeps the same-day release
+          wherever the two agree.
+        </StoryParagraph>
+        <StoryParagraph>
+          Same-day release then applies only to payments within the limit, and the rule
+          releaseEveryPaymentWithinItsPayersLimitOnTheDayItArrives replaces the old one.
+        </StoryParagraph>
+      </>
+    }
+  >
+    Release within the limit the same day; hold the rest
+  </ReqoreButton>
+);
+
+export const AKeyedAnswerWithTwoParagraphsOnAPhone: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          'Renders an answer led by its key on a phone (390px): a label of two lines with a Suggested badge, and a description of two paragraphs, one holding a long unbroken word. The description starts where the label does and every line of it, the long word broken where it must be, ends inside the button.',
+      },
+    },
+  },
+  render: () => (
+    <div className='paragraph-answer-page'>
+      <KeyedAnswerWithParagraphs />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const answer = await waitFor(() =>
+      requiredElement('.story-paragraph-answer', 'the answer', canvasElement)
+    );
+    const style = getComputedStyle(answer);
+    const box = answer.getBoundingClientRect();
+    const insideRight =
+      box.right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth);
+    const label = answer.querySelector(
+      '.reqore-button-text-content:not(.reqore-active):not(.reqore-invisible)'
+    )!;
+    const labelLines = linesOf(label);
+    const description = answer.querySelector('.reqore-button-description')!;
+    const descriptionLines = linesOf(description);
+
+    // the label and the description each take more than one line at this width
+    await expect(labelLines.length).toBeGreaterThan(1);
+    await expect(descriptionLines.length).toBeGreaterThan(3);
+    await expect(Math.abs(descriptionLines[0].left - labelLines[0].left)).toBeLessThanOrEqual(1);
+    for (const line of [...labelLines, ...descriptionLines]) {
+      await expect(line.right).toBeLessThanOrEqual(insideRight + 0.5);
+    }
+    // nothing it holds is wider than the button lets it be
+    await expect(description.getBoundingClientRect().right).toBeLessThanOrEqual(insideRight + 0.5);
   },
 };
 
