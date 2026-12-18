@@ -1,5 +1,6 @@
 import { StoryObj } from '@storybook/react';
-import { ReactNode } from 'react';
+import { ReactNode, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { expect, waitFor } from 'storybook/test';
 import {
   CONTROL_TEXT_FROM_SIZE,
@@ -25,6 +26,7 @@ import {
   ReqoreTable,
   ReqoreTabs,
   ReqoreTag,
+  ReqoreTypeScaleScope,
 } from '../../index';
 import { StoryMeta } from '../utils';
 
@@ -479,6 +481,87 @@ export const AFormGivenItsTextSizes: Story = {
       );
       await expect(Math.round(find(form, '.form-save').getBoundingClientRect().height)).toBe(
         SIZE_TO_PX.small
+      );
+    }
+  },
+};
+
+/** The rows a form draws in a tree of its own and puts in a slot of the panel with a portal. */
+const RowsFromElsewhere = ({ slot, scoped }: { slot: HTMLElement | null; scoped: boolean }) => {
+  if (!slot) {
+    return null;
+  }
+
+  const rows = (
+    <ReqoreControlGroup vertical fluid>
+      <ReqoreInput size='small' value='Order 48213' onChange={() => {}} fluid />
+      <ReqoreSpan size='small' className='form-words'>
+        Saved a minute ago
+      </ReqoreSpan>
+    </ReqoreControlGroup>
+  );
+
+  return createPortal(
+    scoped ? <ReqoreTypeScaleScope typeScale={FORM_TYPE_SCALE}>{rows}</ReqoreTypeScaleScope> : rows,
+    slot
+  );
+};
+
+/** A panel with a type scale and an empty slot, and beside it in the tree the rows put into it. */
+const PanelFilledFromElsewhere = ({
+  label,
+  className,
+  scoped,
+}: {
+  label: string;
+  className: string;
+  scoped: boolean;
+}) => {
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+
+  return (
+    <div style={{ flex: '1 1 320px', minWidth: 0 }}>
+      <ReqorePanel
+        label={label}
+        className={className}
+        flat={false}
+        customTheme={{ typeScale: FORM_TYPE_SCALE }}
+      >
+        <div ref={setSlot} />
+      </ReqorePanel>
+      <RowsFromElsewhere slot={slot} scoped={scoped} />
+    </div>
+  );
+};
+
+export const RowsPutInPlaceTakeTheirScopesSizes: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders two panels whose `customTheme` carries a 14px type scale for small controls and text. The rows inside each (an input and a line of words, at size `small`) are drawn in a tree of their own and put into the panel with a portal, so they take nothing from it: the left rows keep the theme's 12px. The right rows are wrapped in `ReqoreTypeScaleScope` with the panel's type scale and draw their words at 14px.",
+      },
+    },
+  },
+  render: () => (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, maxWidth: 960 }}>
+      <PanelFilledFromElsewhere label='Rows put in place' className='rows-plain' scoped={false} />
+      <PanelFilledFromElsewhere label='Rows in a scope' className='rows-scoped' scoped />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const [name, px] of [
+      ['.rows-plain', false],
+      ['.rows-scoped', true],
+    ] as const) {
+      const panel = await waitFor(() => find(canvasElement, name));
+      // drawn inside the panel on the page
+      const input = await waitFor(() => find(panel, 'input'));
+      await expect(getComputedStyle(input).fontSize).toBe(
+        `${px ? 14 : CONTROL_TEXT_FROM_SIZE.small}px`
+      );
+      await expect(getComputedStyle(find(panel, '.form-words')).fontSize).toBe(
+        `${px ? 14 : TEXT_FROM_SIZE.small}px`
       );
     }
   },

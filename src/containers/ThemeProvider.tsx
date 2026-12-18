@@ -33,18 +33,24 @@ const ReqoreThemeProvider = ({
   );
 };
 
+export interface IReqoreTypeScaleScopeProps {
+  /** The text sizes what it holds is drawn at (`IReqoreTypeScale`); none: its children as they are. */
+  typeScale?: IReqoreTypeScale;
+  children: ReactNode;
+}
+
 /**
  * Passes a container's type scale (its `customTheme.typeScale`) down to what it holds, and
  * nothing else of its custom theme: a panel or a control group whose colours stay its own still
  * gives the form inside it its text sizes. Without a type scale it draws its children as they are.
+ *
+ * Exported for what is drawn into a container from outside its React tree: rows a form draws in
+ * a tree of its own and puts in place with a portal sit inside the panel on the page but take
+ * nothing from it, so the form wraps what it draws in a scope with the panel's type scale. Import
+ * it from the package's index, never from a path inside it: a second copy of the module is a
+ * second context, which nothing reads.
  */
-export const ReqoreTypeScaleScope = ({
-  typeScale,
-  children,
-}: {
-  typeScale?: IReqoreTypeScale;
-  children: ReactNode;
-}) => {
+export const ReqoreTypeScaleScope = ({ typeScale, children }: IReqoreTypeScaleScopeProps) => {
   const parentCustomTheme = useContext(CustomThemeContext);
   // Always the provider, so giving a container a type scale later does not remount what it holds.
   const scoped = useMemo(

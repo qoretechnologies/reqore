@@ -287,6 +287,8 @@ export type {
   IReqoreConfirmationModal,
 } from './containers/ReqoreProvider';
 export { default as ReqoreUIProvider } from './containers/UIProvider';
+export { ReqoreTypeScaleScope } from './containers/ThemeProvider';
+export type { IReqoreTypeScaleScopeProps } from './containers/ThemeProvider';
 export { default as ReqoreContext } from './context/ReqoreContext';
 export { NARROW_DIALOG_WIDTHS } from './context/ReqoreContext';
 export type { IReqoreDialogWidths, IReqorePanelDefaults } from './context/ReqoreContext';
