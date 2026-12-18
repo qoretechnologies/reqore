@@ -54,7 +54,8 @@ import { ReqoreTooltipComponent } from '../TooltipComponent';
 export interface IReqoreAccordionItem {
   /**
    * Unique identifier for the item. It holds the item's open state, so an item that appears or goes
-   * away before it moves no other item's; an item without one is held by its index.
+   * away before it moves no other item's; an item without one is held by its index. It is also
+   * the item's `data-reqore-accordion-item-id`, so a host can find the item, or scroll to it.
    */
   id?: string;
   /** Title displayed in the header */
@@ -395,6 +396,7 @@ const AccordionItemRenderer = memo(
         rounded={rounded}
         opacity={effectiveOpacity}
         className='reqore-accordion-item'
+        data-reqore-accordion-item-id={item.id}
       >
         <StyledAccordionHeader
           theme={itemTheme}

@@ -222,6 +222,13 @@ export interface IReqoreCustomTagProps
    * than reaching for a single text node.
    */
   truncate?: 'end' | 'middle';
+  /**
+   * A ref to the element that cuts the label: `.reqore-tag-label` when the tag drops the
+   * label's end, the label's first part (`.reqore-tag-label-head`) when it drops the middle,
+   * and the label's own box otherwise. Its `scrollWidth` past its `clientWidth` says the label
+   * is cut, so a host can fade it, or offer the whole label, without reaching into the tag.
+   */
+  labelRef?: React.Ref<HTMLSpanElement>;
   asBadge?: boolean;
   intent?: TReqoreIntent;
   wrap?: boolean;
@@ -352,6 +359,7 @@ export const REQORE_TAG_STYLE_PROPS = listReqoreStyleProps<
   labelKey: true,
   labelKeyAlign: true,
   labelKeyEffect: true,
+  labelRef: true,
   leftIconColor: true,
   leftIconProps: true,
   loading: true,
@@ -1117,6 +1125,7 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
       labelAlign,
       labelEffect,
       labelKeyEffect,
+      labelRef,
       leftIconProps,
       rightIconProps,
       loading,
@@ -1341,6 +1350,7 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
                 $gapBefore={hasLeftIcon || !!labelKey}
                 labelAlign={labelAlign || (labelKey ? 'left' : 'center')}
                 compact={compact}
+                ref={!capped && !truncates ? labelRef : undefined}
                 effect={
                   {
                     weight: 'bold',
@@ -1352,7 +1362,7 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
                   label
                 ) : middleParts ? (
                   <StyledMiddleTruncatedLabel className='reqore-tag-label'>
-                    <StyledTruncatedLabelHead className='reqore-tag-label-head'>
+                    <StyledTruncatedLabelHead className='reqore-tag-label-head' ref={labelRef}>
                       {middleParts[0]}
                     </StyledTruncatedLabelHead>
                     <StyledTruncatedLabelTail className='reqore-tag-label-tail'>
@@ -1360,7 +1370,9 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
                     </StyledTruncatedLabelTail>
                   </StyledMiddleTruncatedLabel>
                 ) : (
-                  <StyledTruncatedLabel className='reqore-tag-label'>{label}</StyledTruncatedLabel>
+                  <StyledTruncatedLabel className='reqore-tag-label' ref={labelRef}>
+                    {label}
+                  </StyledTruncatedLabel>
                 )}
               </StyledTagContent>
             ) : null}

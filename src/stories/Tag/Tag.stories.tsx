@@ -1,6 +1,7 @@
 import { StoryFn, StoryObj } from '@storybook/react';
 import { expect, waitFor } from 'storybook/test';
 import { noop } from 'lodash';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { IReqoreTagProps } from '../../components/Tag';
 import { IReqoreTagGroup } from '../../components/Tag/group';
 import {
@@ -1584,5 +1585,69 @@ export const FlushTextOnAPhone: Story = {
     await expect(
       Math.round(list.querySelector('.state-tag')!.getBoundingClientRect().left)
     ).toBe(Math.round(label.left));
+  },
+};
+
+const CUT_EXAMPLE = 'https://host/webhooks/payment-notifications';
+
+/* A host that tells a cut label from a whole one: it measures the element labelRef gives it and,
+   where the label is cut, says so beside the tag and offers the whole label in its tooltip. */
+const MeasuredTag = ({
+  label,
+  truncate,
+}: Pick<IReqoreTagProps, 'truncate'> & { label: string }) => {
+  const labelRef = useRef<HTMLSpanElement>(null);
+  const [cut, setCut] = useState<boolean>();
+
+  // measured once a label is drawn: what it decides changes no width, so nothing measures again
+  useLayoutEffect(() => {
+    const element = labelRef.current;
+
+    setCut(element ? element.scrollWidth > element.clientWidth + 1 : undefined);
+  }, [label, truncate]);
+
+  return (
+    <ReqoreControlGroup className='story-measured' verticalAlign='center'>
+      <ReqoreTag
+        label={label}
+        maxWidth='180px'
+        truncate={truncate}
+        labelRef={labelRef}
+        tooltip={cut ? label : undefined}
+      />
+      <ReqoreP size='small' className='story-verdict'>
+        {cut === undefined ? '' : cut ? 'Cut: the whole label is in its tooltip' : 'Whole'}
+      </ReqoreP>
+    </ReqoreControlGroup>
+  );
+};
+
+export const AHostKnowsWhenALabelIsCut: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders three tags capped at 180px: a short label, a long one cut at its end and the same cut in its middle. The page measures each through `labelRef` and writes beside it whether the label is whole or cut; a cut label offers the whole one in its tooltip.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical>
+      <MeasuredTag label='Orders' />
+      <MeasuredTag label={CUT_EXAMPLE} />
+      <MeasuredTag label={CUT_EXAMPLE} truncate='middle' />
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    const verdicts = () =>
+      Array.from(canvasElement.querySelectorAll('.story-verdict')).map((p) => p.textContent);
+
+    await waitFor(() =>
+      expect(verdicts()).toEqual([
+        'Whole',
+        'Cut: the whole label is in its tooltip',
+        'Cut: the whole label is in its tooltip',
+      ])
+    );
   },
 };
