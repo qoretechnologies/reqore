@@ -6,8 +6,10 @@ import { _testsWaitForText } from '../../../__tests__/utils';
 import ReqoreButton from '../../components/Button';
 import {
   ReqoreControlGroup,
+  ReqoreDropdown,
   ReqoreKeyboardShortcut,
   ReqoreMessage,
+  ReqorePanel,
   ReqoreVerticalSpacer,
 } from '../../index';
 import { StoryMeta } from '../utils';
@@ -15,7 +17,8 @@ import { StoryForm, storyFormText } from '../utils/formPreview';
 import { ALL_SIZES, IconArg, RadiusSizeArg, SizeArg } from '../utils/args';
 import { expectControlsInside, expectWordsWhole } from '../utils/controlsInside';
 import { StoryRowBox } from '../utils/rowBoxes';
-import { PHONE_STORY } from '../utils/touchScreen';
+import { expectTapAreaBeside, tapBesideReaches } from '../utils/tapArea';
+import { PHONE_STORY, withTouchScreen } from '../utils/touchScreen';
 import { IReqoreIconName } from '../../types/icons';
 
 import { ThemedSurfaceComparison } from '../utils/themedSurface';
@@ -1479,5 +1482,113 @@ export const AnswersLedByTheirKeyOnAPhone: Story = {
     const page = canvasElement.querySelector<HTMLElement>('.keyed-choices-page')!;
     await expect(page.querySelectorAll('.reqore-button-leading')).toHaveLength(CHOICES.length);
     await expectChoicesByTheirLabel(page);
+  },
+};
+
+const TAP_TOOLS: { icon: IReqoreIconName; label: string }[] = [
+  { icon: 'RefreshLine', label: 'Refresh' },
+  { icon: 'DownloadLine', label: 'Download' },
+  { icon: 'Settings3Line', label: 'Settings' },
+];
+
+/** A toolbar of small icon buttons and a menu, with a finger's area (`tapArea`) or without one. */
+const SmallTools = ({ withArea }: { withArea: boolean }) => (
+  <ReqoreControlGroup
+    className={withArea ? 'tools-with-area' : 'tools-without-area'}
+    gapSize='big'
+  >
+    {TAP_TOOLS.map(({ icon, label }) => (
+      <ReqoreButton
+        key={label}
+        size='small'
+        icon={icon}
+        tooltip={label}
+        aria-label={label}
+        tapArea={withArea || undefined}
+      />
+    ))}
+    <ReqoreDropdown
+      size='small'
+      icon='MoreLine'
+      showCaret={false}
+      aria-label='More'
+      items={[{ label: 'Rename' }, { label: 'Duplicate' }]}
+      tapArea={withArea || undefined}
+    />
+  </ReqoreControlGroup>
+);
+
+export const SmallControlsTakeAFingersTap: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          'Renders, on a phone (390px), a toolbar of small icon buttons and a menu with a tap area (`tapArea`, 44px each way), the same toolbar without one, and a small panel whose collapse button has one (`collapseButtonProps`). Each is drawn at its own size; a finger that lands just outside one of the first toolbar\'s buttons still reaches it, past the area it does not, and a tap beside the collapse button folds the panel.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical gapSize='huge'>
+      <StoryRowBox className='tap-area-box' width={340} caption='With a tap area'>
+        <SmallTools withArea />
+      </StoryRowBox>
+      <StoryRowBox className='no-tap-area-box' width={340} caption='Without'>
+        <SmallTools withArea={false} />
+      </StoryRowBox>
+      <ReqorePanel
+        className='rules-panel'
+        label='Rules'
+        size='small'
+        collapsible
+        collapseButtonProps={{ tapArea: true }}
+      >
+        Three rules apply to this queue.
+      </ReqorePanel>
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    await withTouchScreen(async (touch) => {
+      const withArea = await waitFor(() => {
+        const found = canvasElement.querySelectorAll<HTMLElement>('.tools-with-area .reqore-button');
+        expect(found).toHaveLength(TAP_TOOLS.length + 1);
+        return found;
+      });
+      const without = canvasElement.querySelectorAll<HTMLElement>(
+        '.tools-without-area .reqore-button'
+      );
+      await expect(without).toHaveLength(withArea.length);
+
+      for (const [index, button] of Array.from(withArea).entries()) {
+        // drawn as its twin without the area: the area is not drawn, nor does it take room
+        const box = button.getBoundingClientRect();
+        const twin = without[index].getBoundingClientRect();
+        await expect(Math.abs(box.width - twin.width)).toBeLessThan(0.5);
+        await expect(Math.abs(box.height - twin.height)).toBeLessThan(0.5);
+      }
+
+      // the area is a touch screen's: where the browser is not one, there is nothing to reach
+      if (!touch.real) {
+        return;
+      }
+
+      for (const [index, button] of Array.from(withArea).entries()) {
+        await expectTapAreaBeside(button, 'top');
+        await expectTapAreaBeside(button, 'bottom');
+        await expect(tapBesideReaches(without[index], 'top', 4)).toBe(false);
+      }
+
+      const collapse = canvasElement
+        .querySelector('.rules-panel [aria-label="Hide"]')!
+        .closest<HTMLElement>('.reqore-button')!;
+      await expectTapAreaBeside(collapse, 'left');
+      const box = collapse.getBoundingClientRect();
+      await touch.tap({ x: box.left - 4, y: box.top + box.height / 2 });
+      await waitFor(() =>
+        expect(canvasElement.querySelector('.rules-panel .reqore-panel-content')).toBeNull()
+      );
+    });
   },
 };

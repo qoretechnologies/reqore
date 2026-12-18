@@ -5,6 +5,7 @@ import { settledTransition, SPRING_CONFIG } from '../../constants/animations';
 import { SIZE_TO_PX } from '../../constants/sizes';
 import styled, { omitStyleProps } from '../../helpers/styled';
 import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
+import { TapArea, TReqoreTapArea } from '../../styles';
 import { IReqoreButtonProps } from '../Button';
 import ReqoreIcon from '../Icon';
 
@@ -26,8 +27,8 @@ const CLEAR_BUTTON_TRANSITION = {
 };
 
 export const StyledInputClearButton = styled(ReqoreIcon).withConfig({
-  shouldForwardProp: omitStyleProps('hasRightIcon', 'show', 'rightOffset'),
-})<{ hasRightIcon?: boolean; show?: boolean; rightOffset?: number }>`
+  shouldForwardProp: omitStyleProps('hasRightIcon', 'show', 'rightOffset', '$tapArea'),
+})<{ hasRightIcon?: boolean; show?: boolean; rightOffset?: number; $tapArea?: TReqoreTapArea }>`
   position: absolute;
   right: ${({ size, hasRightIcon, rightOffset = 0 }) =>
     (hasRightIcon ? SIZE_TO_PX[size] : 0) + rightOffset}px;
@@ -42,6 +43,9 @@ export const StyledInputClearButton = styled(ReqoreIcon).withConfig({
       opacity: 1 !important;
     }
   }
+
+  /* A finger's area past the cross (\`tapArea\`), under a coarse pointer only. */
+  ${({ $tapArea }) => TapArea($tapArea)}
 `;
 
 const ReqoreInputClearButton = ({
@@ -49,6 +53,7 @@ const ReqoreInputClearButton = ({
   enabled,
   size = 'normal',
   label = 'Clear',
+  tapArea,
   ...rest
 }: IReqoreInputClearButtonProps) => {
   // Under reduced motion the button is where it rests from its first frame, and goes at once.
@@ -71,6 +76,7 @@ const ReqoreInputClearButton = ({
         size={size}
         wrapperSize={SIZE_TO_PX[size]}
         show={show}
+        $tapArea={tapArea}
         style={{
           opacity: styles.opacity,
         }}

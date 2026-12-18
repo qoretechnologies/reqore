@@ -23,7 +23,7 @@ import { IReqoreAutoFocusRules, useAutoFocus } from '../../hooks/useAutoFocus';
 import { useCombinedRefs } from '../../hooks/useCombinedRefs';
 import { useReqoreProperty } from '../../hooks/useReqoreContext';
 import useAutosizeTextArea from '../../hooks/useTextareaAutoSize';
-import { DisabledElement, ReadOnlyElement } from '../../styles';
+import { DisabledElement, ReadOnlyElement, TapAreaRoom, TReqoreTapArea } from '../../styles';
 import {
   IReqoreDisabled,
   IReqoreIntent,
@@ -79,6 +79,12 @@ export interface IReqoreTextareaProps
   onClearClick?: () => any;
   /** What the clear button is called, for a screen reader and a test (`Clear` unless given): a host's own words. */
   clearLabel?: string;
+  /**
+   * The clear button's area for a finger, where the primary pointer is coarse (its `tapArea`:
+   * `true` for 44px each way, or px of its own). The field stops clipping there, so the area
+   * reaches past its edge; with a mouse nothing changes.
+   */
+  clearButtonTapArea?: TReqoreTapArea;
   wrapperStyle?: React.CSSProperties;
   focusRules?: IReqoreAutoFocusRules;
   /**
@@ -105,6 +111,8 @@ export interface IReqoreTextareaStyle extends IReqoreTextareaProps {
   theme: IReqoreTheme;
   hasClearButton?: boolean;
   _size?: TSizes;
+  /** Room past the field's edge for its clear button's tap area. */
+  $tapArea?: TReqoreTapArea;
 }
 
 // `width` and `height` size the wrapper through its styles; a `div` has neither attribute.
@@ -133,6 +141,8 @@ export const StyledTextareaWrapper = styled.div.withConfig({
     outline: 2px solid ${({ theme }) => getFocusRingColor(theme)};
     outline-offset: -2px;
   }
+
+  ${({ $tapArea }) => TapAreaRoom($tapArea)}
 `;
 
 /**
@@ -146,6 +156,7 @@ export const StyledTextareaWrapper = styled.div.withConfig({
 export const REQORE_TEXTAREA_STYLE_PROPS = listReqoreStyleProps<
   TReqoreStylePropKeys<IReqoreTextareaStyle, React.TextareaHTMLAttributes<HTMLTextAreaElement>>
 >({
+  clearButtonTapArea: true,
   clearLabel: true,
   customTheme: true,
   effect: true,
@@ -277,6 +288,7 @@ function Textarea<T>(
     className,
     onClearClick,
     clearLabel,
+    clearButtonTapArea,
     fluid,
     tooltip,
     customTheme,
@@ -564,6 +576,7 @@ function Textarea<T>(
           onClick={onClearClick}
           label={clearLabel}
           size={size}
+          tapArea={clearButtonTapArea}
         />
         {showShortcutHint && (
           <StyledTextareaShortcutWrapper>
@@ -622,6 +635,7 @@ function Textarea<T>(
       _size={size}
       radiusSize={radiusSize}
       rounded={rounded}
+      $tapArea={clearButtonTapArea}
       theme={theme}
       style={wrapperStyle}
       ref={setRef}

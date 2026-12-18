@@ -90,6 +90,11 @@ export const reqoreMedia = {
    * the pointer is hidden only inside it, and stays visible everywhere else.
    */
   hoverCapable: '(hover: hover) and (pointer: fine)',
+  /**
+   * Where the primary pointer is coarse (a finger). A control's tap area (`tapArea`) grows to what
+   * a fingertip needs here, and only here: a mouse aims at what it sees.
+   */
+  coarsePointer: '(pointer: coarse)',
 };
 
 /**

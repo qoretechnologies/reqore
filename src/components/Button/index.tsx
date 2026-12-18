@@ -57,6 +57,8 @@ import {
   StyledContent,
   StyledInActiveContent,
   StyledInvisibleContent,
+  TapArea,
+  TReqoreTapArea,
 } from '../../styles';
 import {
   IReqoreDisabled,
@@ -284,6 +286,13 @@ export interface IReqoreButtonProps
    * description starts where the label does, past this node.
    */
   leading?: React.ReactNode;
+  /**
+   * The area a finger can hit, centred on the button, where the primary pointer is coarse: `true`
+   * for 44px each way, or px of its own. A small button stays as small as it is drawn, and a tap
+   * just beside it still reaches it; with a mouse nothing changes. An ancestor that clips its
+   * content cuts the area at its edge.
+   */
+  tapArea?: TReqoreTapArea;
   maxWidth?: string;
   textAlign?: 'left' | 'center' | 'right';
   iconsAlign?: 'center' | 'sides';
@@ -488,6 +497,7 @@ export const REQORE_BUTTON_STYLE_PROPS = listReqoreStyleProps<
   size: true,
   skeleton: true,
   square: true,
+  tapArea: true,
   textAlign: true,
   theme: true,
   tooltip: true,
@@ -873,6 +883,9 @@ export const StyledButton = styled(StyledEffect).withConfig({
       ${FaintIntentFill}
     }
   }
+
+  /* A finger's area past a small button (\`tapArea\`), under a coarse pointer only. */
+  ${({ tapArea }) => TapArea(tapArea)}
 `;
 
 export const StyledButtonContent = styled.div.withConfig({
