@@ -39,7 +39,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
 } from 'react';
@@ -47,6 +46,7 @@ import { rgba } from 'polished';
 import { css } from 'styled-components';
 import { reqoreMedia } from '../../constants/breakpoints';
 import styled from '../../helpers/styled';
+import { pressOnEnterOrSpace } from '../../helpers/press';
 import { GAP_FROM_SIZE, PADDING_FROM_SIZE, RADIUS_FROM_SIZE, TSizes } from '../../constants/sizes';
 import { getTextSize } from '../../helpers/typeScale';
 import { MONO_FONT, getFontFamily } from '../../constants/fonts';
@@ -917,15 +917,6 @@ const PreservedDetails = memo(
       [toggle]
     );
 
-    const onSummaryKey = useCallback(
-      (event: KeyboardEvent<HTMLElement>) => {
-        if (event.key !== 'Enter' && event.key !== ' ') return;
-        event.preventDefault();
-        toggle();
-      },
-      [toggle]
-    );
-
     useLayoutEffect(() => {
       const previous = pendingTopRef.current;
       const summary = summaryRef.current;
@@ -946,7 +937,7 @@ const PreservedDetails = memo(
           aria-expanded={open}
           tabIndex={0}
           onClick={onSummaryClick}
-          onKeyDown={onSummaryKey}
+          onKeyDown={pressOnEnterOrSpace}
         >
           {label}
         </SectionSummary>
@@ -1180,12 +1171,7 @@ const EditableScalarCell = memo<IEditableScalarCellProps>(
             e.stopPropagation();
             startEditing();
           }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              startEditing();
-            }
-          }}
+          onKeyDown={pressOnEnterOrSpace}
           role='button'
           tabIndex={0}
           aria-label={ctx.labels.editValue}
@@ -1404,6 +1390,7 @@ const EditableKeyCell = memo<IEditableKeyCellProps>(
             e.stopPropagation();
             start();
           }}
+          onKeyDown={pressOnEnterOrSpace}
           role='button'
           tabIndex={0}
           aria-label={ctx.labels.renameKey}
@@ -1815,15 +1802,7 @@ const renderScalar = (
             ? () => ctx.onItemClick!(value, path)
             : undefined
         }
-        onKeyDown={
-          ctx.onItemClick
-            ? (event) => {
-                if (event.key !== 'Enter' && event.key !== ' ') return;
-                event.preventDefault();
-                ctx.onItemClick!(value, path);
-              }
-            : undefined
-        }
+        onKeyDown={ctx.onItemClick ? pressOnEnterOrSpace : undefined}
       >
         {displayText}
       </MultilineValue>

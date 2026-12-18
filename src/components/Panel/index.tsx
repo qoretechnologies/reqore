@@ -36,6 +36,7 @@ import {
 } from '../../constants/sizes';
 import { getHeadingSize, getTextSize } from '../../helpers/typeScale';
 import { getLayoutScale } from '../../helpers/layout';
+import { pressOnEnterOrSpace } from '../../helpers/press';
 import { IReqoreTheme, TReqoreIntent } from '../../constants/theme';
 import {
   changeLightness,
@@ -3310,12 +3311,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
             role: 'button' as const,
             tabIndex: 0,
             'aria-expanded': isDescriptionExpanded,
-            onKeyDown: (event: React.KeyboardEvent) => {
-              if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault();
-                handleDescriptionClick(event);
-              }
-            },
+            onKeyDown: pressOnEnterOrSpace,
             style: { cursor: 'pointer' },
           }
         : {}),

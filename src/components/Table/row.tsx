@@ -13,6 +13,7 @@ import { ReqoreButton, ReqoreControlGroup, ReqoreIcon } from '../..';
 import { SIZE_TO_PX, TSizes } from '../../constants/sizes';
 import { IReqoreTheme, TReqoreIntent } from '../../constants/theme';
 import { getFocusRingColor } from '../../helpers/colors';
+import { isPressKey } from '../../helpers/press';
 import styled, { omitStyleProps } from '../../helpers/styled';
 import { IReqoreTooltip } from '../../types/global';
 import { IReqoreIconName } from '../../types/icons';
@@ -783,7 +784,8 @@ const ReqoreTableRow = memo(
     const rowActivates = (!!onRowClick || canExpand) && !data[index]._disabled && !isStatic;
     const handleRowKeyDown = useCallback(
       (event: React.KeyboardEvent<HTMLDivElement>) => {
-        if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) {
+        // The cells take the row's click, so the row's keys call it, not a click of the row.
+        if (event.target !== event.currentTarget || !isPressKey(event)) {
           return;
         }
         event.preventDefault();

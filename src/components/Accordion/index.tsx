@@ -11,6 +11,7 @@ import React, {
 import { css } from 'styled-components';
 import { reqoreMedia } from '../../constants/breakpoints';
 import styled from '../../helpers/styled';
+import { pressOnEnterOrSpace } from '../../helpers/press';
 import {
   clearCorner,
   GAP_FROM_SIZE,
@@ -317,7 +318,6 @@ interface IAccordionItemRendererProps {
   cornerInset: number;
   contentInset?: IReqoreAccordionProps['contentInset'];
   onToggle: (index: number) => void;
-  onKeyDown: (event: React.KeyboardEvent, index: number) => void;
 }
 
 /** What an item's open state is kept by: its `id`, or its index when it has none. */
@@ -343,7 +343,6 @@ const AccordionItemRenderer = memo(
     cornerInset,
     contentInset,
     onToggle,
-    onKeyDown,
   }: IAccordionItemRendererProps) => {
     const itemIntent = item.intent || intent;
     const itemTheme = useReqoreTheme('main', customTheme, itemIntent);
@@ -407,7 +406,7 @@ const AccordionItemRenderer = memo(
           opacity={effectiveOpacity}
           $cornerInset={cornerInset}
           onClick={() => onToggle(index)}
-          onKeyDown={(e) => onKeyDown(e, index)}
+          onKeyDown={pressOnEnterOrSpace}
           tabIndex={isItemDisabled ? undefined : 0}
           role='button'
           aria-expanded={isOpen}
@@ -549,16 +548,6 @@ export const ReqoreAccordion = memo(
         [allowMultiple, controlled, disabled, isItemOpen, items, onItemToggle]
       );
 
-      const handleKeyDown = useCallback(
-        (event: React.KeyboardEvent, index: number) => {
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            handleToggle(index);
-          }
-        },
-        [handleToggle]
-      );
-
       const transformedEffect: IReqoreEffect = useMemo(() => {
         if (!effect) return undefined;
 
@@ -618,7 +607,6 @@ export const ReqoreAccordion = memo(
               cornerInset={cornerInset}
               contentInset={contentInset}
               onToggle={handleToggle}
-              onKeyDown={handleKeyDown}
             />
           ))}
         </ReqoreTooltipComponent>
