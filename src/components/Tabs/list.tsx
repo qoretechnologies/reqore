@@ -141,6 +141,20 @@ const getMoreLabel = (
   return overflowLabel;
 };
 
+/** A fold's name when it shows its label in its short form ("+4"): the label in full, what it holds. */
+const getFoldName = (
+  items: IReqoreTabsListItem[],
+  activeTab: string | number | undefined,
+  overflowLabel: TReqoreTabsOverflowLabel | undefined,
+  short: boolean
+) => {
+  const full = getMoreLabel(items, activeTab, overflowLabel);
+
+  return short && full !== getMoreLabel(items, activeTab, overflowLabel, true)
+    ? full?.toString()
+    : undefined;
+};
+
 /** A badge's width as a tab (or a segment) draws it: its text one size down, and its padding. */
 export const getBadgeLength = (
   badge: IReqoreButtonProps['badge'],
@@ -513,6 +527,8 @@ const ReqoreTabsList = ({
                     icon: 'ArrowDownSLine',
                     id: 'showMore',
                     label: getMoreLabel(item, activeTab, overflowLabel, shortOverflow),
+                    // in its short form ("+4") the fold keeps its label in full as its name
+                    'aria-label': getFoldName(item, activeTab, overflowLabel, shortOverflow),
                     active: !!isTabHidden(item, activeTab),
                     activeIntent: activeTabIntent,
                     intent: !!isTabHidden(item, activeTab) ? activeTabData?.intent : undefined,
