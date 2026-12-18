@@ -5272,3 +5272,79 @@ export const StackedStickyTitlesLeaveNoSeam: Story = {
     });
   },
 };
+
+/** A section that says what it holds while collapsed, and opens at a press on what it says. */
+const SummarisedSection = () => {
+  const [collapsed, setCollapsed] = useState(true);
+
+  return (
+    <ReqorePanel
+      className='summarised-rules'
+      label='Alert rules'
+      collapsible
+      isCollapsed={collapsed}
+      onCollapseChange={(value) => setCollapsed(!!value)}
+      collapsedContent={
+        <ReqoreP
+          className='rules-summary'
+          effect={{ opacity: 0.7 }}
+          onClick={() => setCollapsed(false)}
+        >
+          3 rules, 1 paused
+        </ReqoreP>
+      }
+    >
+      <ReqoreP>Notify on-call when a queue backs up for 5 minutes.</ReqoreP>
+      <ReqoreP>Email the team when an export fails twice.</ReqoreP>
+      <ReqoreP>Paused: page someone when a payment is retried.</ReqoreP>
+    </ReqorePanel>
+  );
+};
+
+export const ACollapsedPanelSaysWhatItHolds: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a collapsed section that says what it holds (`collapsedContent`: "3 rules, 1 paused") in its content\'s frame, its title drawn as over content, above an open section for comparison. A press on the line opens the section; collapsed again, the line comes back.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical gapSize='big' style={{ width: 520, maxWidth: '100%' }}>
+      <SummarisedSection />
+      <ReqorePanel className='open-schedules' label='Schedules' collapsible>
+        <ReqoreP>Every night at 2:00, and on the first of each month.</ReqoreP>
+      </ReqorePanel>
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    const rules = await waitFor(() =>
+      requiredElement('.summarised-rules', 'the collapsed section', canvasElement)
+    );
+    const summary = await waitFor(() =>
+      requiredElement('.reqore-panel-collapsed-content', "the collapsed section's line", rules)
+    );
+    await expect(rules.querySelector('.reqore-panel-content')).toBeNull();
+
+    // in the content's frame: its words start where the open section's do
+    const words = summary.querySelector('.rules-summary')!.getBoundingClientRect();
+    const openWords = canvasElement
+      .querySelector('.open-schedules .reqore-panel-content .reqore-paragraph')!
+      .getBoundingClientRect();
+    await expect(Math.abs(words.left - openWords.left)).toBeLessThan(1);
+
+    await userEvent.click(summary.querySelector('.rules-summary')!);
+    await waitFor(() =>
+      expect(rules.querySelector('.reqore-panel-content')?.textContent).toContain('on-call')
+    );
+    await expect(rules.querySelector('.reqore-panel-collapsed-content')).toBeNull();
+
+    await userEvent.click(rules.querySelector('[aria-label="Hide"]')!);
+    await waitFor(() =>
+      expect(rules.querySelector('.reqore-panel-collapsed-content')?.textContent).toBe(
+        '3 rules, 1 paused'
+      )
+    );
+  },
+};

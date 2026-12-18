@@ -221,6 +221,14 @@ export interface IReqorePanelProps
   showActionsWhenCollapsed?: boolean;
 
   unMountContentOnCollapse?: boolean;
+  /**
+   * What a collapsed panel shows where its content goes: a line saying what the section holds
+   * ("3 rules, 1 paused"). It is drawn in the content's frame (its padding and `contentStyle`)
+   * only while the panel is collapsed, and the title bar is drawn as it is over content. A press
+   * on it does what the caller's own `onClick` on it does: to open the panel, set `isCollapsed`
+   * to `false` there, kept in step through `onCollapseChange`.
+   */
+  collapsedContent?: React.ReactNode;
   onCollapseChange?: (isCollapsed?: boolean) => void;
   fill?: boolean;
   padded?: boolean | TSizes;
@@ -1273,6 +1281,7 @@ export const REQORE_PANEL_STYLE_PROPS = listReqoreStyleProps<
   closePopover: true,
   closeTooltip: true,
   collapseButtonProps: true,
+  collapsedContent: true,
   collapseTooltip: true,
   collapsible: true,
   compactTitle: true,
@@ -2115,6 +2124,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
       className,
       flat,
       unMountContentOnCollapse = true,
+      collapsedContent,
       onCollapseChange,
       padded = true,
       wrapperPadding = 'both',
@@ -2179,6 +2189,12 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
     // so they must only ever see a number. Shared with ReqoreCallout.
     const accentSizePx = useMemo(() => resolveAccentSize(accentSize), [accentSize]);
     const [_isCollapsed, setIsCollapsed] = useState(isCollapsed || false);
+    // What a collapsed panel shows in its content's place: the title bar is then drawn over content
+    const showsCollapsedContent =
+      _isCollapsed &&
+      collapsedContent !== undefined &&
+      collapsedContent !== null &&
+      collapsedContent !== false;
     const primaryContentGradient = getPrimaryGradient(contentEffect?.gradient);
     const primaryContentColors: Record<number | string, unknown> | undefined =
       primaryContentGradient && typeof primaryContentGradient.colors === 'object'
@@ -3932,6 +3948,22 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
             </ReqoreTypeScaleScope>
           </StyledPanelContent>
         ) : null}
+        {showsCollapsedContent ? (
+          <StyledPanelContent
+            as={'div'}
+            className='reqore-panel-collapsed-content'
+            hasLabel={!!hasTitleBar}
+            style={contentStyle}
+            padded={padded}
+            minimal={minimal || opacity === 0}
+            size={contentSize || panelSize}
+            noHorizontalPadding={noHorizontalPadding}
+            $cornerInset={cornerInset}
+            stickyHeader={rest.stickyHeader}
+          >
+            {collapsedContent}
+          </StyledPanelContent>
+        ) : null}
         {hasBottomActions && !_isCollapsed ? (
           <StyledPanelBottomActions
             flat={flat}
@@ -4114,7 +4146,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
           {hasTitleBar && (
             <StyledPanelTopBar
               flat={flat || titleAbove}
-              isCollapsed={_isCollapsed}
+              isCollapsed={_isCollapsed && !showsCollapsedContent}
               collapsible={collapsible}
               className='reqore-panel-title'
               onClick={handleTitleBarClick}
@@ -4543,7 +4575,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
             <StyledPanelCard
               className='reqore-panel-card'
               theme={theme}
-              $hidden={_isCollapsed}
+              $hidden={_isCollapsed && !showsCollapsedContent}
               $gap={PADDING_FROM_SIZE[panelSize]}
               rounded={rounded}
               radiusSize={rest.radiusSize}
