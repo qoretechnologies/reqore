@@ -83,7 +83,8 @@ interface IStyledContentProps {
  *  are untouched — `rowPadding` opts into the size scale instead. */
 const DEFAULT_ROW_PADDING = 10;
 
-export interface IReqoreDescriptionListProps extends Omit<IReqorePanelProps, 'children'> {
+export interface IReqoreDescriptionListProps
+  extends Omit<IReqorePanelProps, 'children' | 'labelTextSize'> {
   /** Rows to render top-to-bottom. */
   items: IReqoreDescriptionListRow[];
   /**
@@ -150,7 +151,8 @@ export interface IReqoreDescriptionListProps extends Omit<IReqorePanelProps, 'ch
    *
    * Named `labelTextSize`, not `labelSize`: the panel this extends already has a
    * `labelSize`, and it means the heading LEVEL of the panel's own label. Different
-   * thing, and worth keeping.
+   * thing, and worth keeping. It takes the place of the panel's own `labelTextSize` (the
+   * title's px), which a list's title does without.
    */
   labelTextSize?: TSizes;
   /**

@@ -8,6 +8,7 @@ import {
   ReqoreUIProvider,
 } from '../../index';
 import { StoryMeta } from '../utils';
+import { withTheCaptureSheetLifted } from '../utils/captureSheet';
 import { STORY_LOGO } from '../utils/images';
 
 const meta = {
@@ -398,13 +399,8 @@ export const Breath: Story = {
       return Array.from(found);
     });
 
-    /* The screenshot tool stops every animation for its capture and leaves that sheet on the page,
-       so a story played after a captured one reads none. This one checks the icon's own animation:
-       it takes the sheet out for the check and puts it back for the capture. */
-    const captureOverrides = document.getElementById('__qlip-capture-style-overrides');
-    const captureOverridesHost = captureOverrides?.parentNode;
-    captureOverrides?.remove();
-    try {
+    // the icon's own animation, read with the capture's stylesheet off the page
+    await withTheCaptureSheetLifted(async () => {
       for (const icon of breathing) {
         const style = getComputedStyle(icon);
         await expect(style.animationDuration).toBe('2.4s');
@@ -422,10 +418,6 @@ export const Breath: Story = {
           await expect(step.style.getPropertyValue('transform')).toBe('');
         }
       }
-    } finally {
-      if (captureOverrides && captureOverridesHost) {
-        captureOverridesHost.appendChild(captureOverrides);
-      }
-    }
+    });
   },
 };

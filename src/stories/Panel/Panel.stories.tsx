@@ -30,8 +30,10 @@ import {
   argManager,
 } from '../utils/args';
 import { expectDrawnRed, expectNotDrawnRed, openMenuItems } from '../utils/drawnRed';
+import { withTheCaptureSheetLifted } from '../utils/captureSheet';
 import { requiredElement } from '../utils/required';
-import { PHONE_STORY } from '../utils/touchScreen';
+import { PHONE_STORY, PHONE_VIEWPORT } from '../utils/touchScreen';
+import { withViewport } from '../utils/viewport';
 import { findDrawnOverStickyHeader, stickyHeaderOf } from '../utils/stickyStacking';
 import {
   expectBadgesBesideTitle,
@@ -5346,5 +5348,298 @@ export const ACollapsedPanelSaysWhatItHolds: Story = {
         '3 rules, 1 paused'
       )
     );
+  },
+};
+
+/** The title of the panel with the class `name`, as drawn. */
+const titleHeadingOf = (name: string) =>
+  requiredElement<HTMLElement>(`.${name} .reqore-label-editor`, `the title of ${name}`);
+const fontPx = (element: Element) => parseFloat(getComputedStyle(element).fontSize);
+/** The title's font-size is moving: a transition of it is running. */
+const titleSizeMoves = (heading: HTMLElement) =>
+  heading
+    .getAnimations()
+    .some((animation) => (animation as CSSTransition).transitionProperty === 'font-size');
+
+const TitleOfItsOwnSize = () => {
+  const [folded, setFolded] = useState(false);
+
+  return (
+    <div style={{ width: 640 }}>
+      <ReqoreControlGroup vertical fluid gapSize='big'>
+        <ReqoreButton className='fold-the-header' fixed onClick={() => setFolded(!folded)}>
+          {folded ? 'Unfold the header' : 'Fold the header'}
+        </ReqoreButton>
+        <ReqorePanel
+          className='title-own-size'
+          label='Order fulfilment'
+          size='small'
+          labelTextSize={folded ? 20 : 32}
+          flat={false}
+        >
+          <ReqoreP>Every order placed today, from checkout to the carrier.</ReqoreP>
+        </ReqorePanel>
+        <div style={{ width: 260 }}>
+          <ReqorePanel
+            className='title-own-size-narrow'
+            label='Order fulfilment for every warehouse'
+            size='small'
+            labelTextSize={32}
+            flat={false}
+          >
+            <ReqoreP>The same title in a narrow panel.</ReqoreP>
+          </ReqorePanel>
+        </div>
+      </ReqoreControlGroup>
+    </div>
+  );
+};
+
+export const ATitleDrawnAtASizeOfItsOwn: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders two small panels whose titles are drawn at 32px (`labelTextSize`), larger than a small heading: the wide one at 32px, the 260px one shrunk below 32px to fit. Folding the header sets the first title to 20px and unfolding it sets it back, and the title moves to each size on the fold timing rather than jumping.',
+      },
+    },
+  },
+  render: () => <TitleOfItsOwnSize />,
+  play: async () => {
+    const heading = () => titleHeadingOf('title-own-size');
+    await waitFor(() => expect(fontPx(heading())).toBe(32));
+    // the narrow one shrinks from the same ceiling to fit, and keeps its words
+    await waitFor(() => expect(fontPx(titleHeadingOf('title-own-size-narrow'))).toBeLessThan(32));
+    await expect(fontPx(titleHeadingOf('title-own-size-narrow'))).toBeGreaterThan(16);
+    await expectTitleWhole(
+      requiredElement<HTMLElement>('.reqore-panel.title-own-size-narrow', 'the narrow panel')
+    );
+
+    const fold = requiredElement<HTMLElement>('.fold-the-header', 'the fold button');
+    // the title's own transition, run with the capture's stylesheet off the page
+    await withTheCaptureSheetLifted(async () => {
+      await userEvent.click(fold);
+      // the same heading, moving to its new size
+      await waitFor(() => expect(titleSizeMoves(heading())).toBe(true));
+      await waitFor(() => expect(fontPx(heading())).toBe(20));
+      await waitFor(() => expect(titleSizeMoves(heading())).toBe(false));
+
+      await userEvent.click(fold);
+      await waitFor(() => expect(titleSizeMoves(heading())).toBe(true));
+      await waitFor(() => expect(fontPx(heading())).toBe(32));
+      await waitFor(() => expect(titleSizeMoves(heading())).toBe(false));
+    });
+  },
+};
+
+const STUCK_SECTION_ROWS = Array.from(
+  { length: 14 },
+  (_, index) => `Step ${index + 1}: read the order, check the stock, book the carrier`
+);
+
+const StuckTitleBox = ({ surface }: { surface: 'blur' | 'panel' }) => {
+  const [stuck, setStuck] = useState(false);
+
+  return (
+    <ReqoreControlGroup vertical gapSize='small' className={`stuck-${surface}`}>
+      <ReqoreTag
+        className='stuck-says'
+        label={`${surface === 'panel' ? "The panel's surface" : 'A blur'}: ${
+          stuck ? 'stuck' : 'at rest'
+        }`}
+      />
+      <div
+        className='stuck-scroll'
+        style={{ height: 260, width: 300, overflowY: 'auto', display: 'flex', flexFlow: 'column' }}
+      >
+        <ReqorePanel
+          label='Steps'
+          stickyHeader
+          stickyHeaderSurface={surface}
+          onStickyHeaderStuckChange={setStuck}
+          flat
+          minimal
+          raised
+          size='small'
+          padded
+        >
+          {STUCK_SECTION_ROWS.map((row) => (
+            <ReqoreP key={row}>{row}</ReqoreP>
+          ))}
+        </ReqorePanel>
+      </div>
+    </ReqoreControlGroup>
+  );
+};
+
+const isClear = (colour: string) => colour === 'transparent' || /rgba\(.+,\s*0\)$/.test(colour);
+
+export const AStuckTitlePaintsThePanel: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders two minimal sticky sections scrolled so their titles are stuck. The left title keeps the default, a blur, which the screenshot does not draw, so there the steps show through its words; the right one paints the panel's own surface (`stickyHeaderSurface='panel'`), so no step shows through. Each tag above says whether its title is stuck, as the panel reports it.",
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup gapSize='big' verticalAlign='flex-start'>
+      <StuckTitleBox surface='blur' />
+      <StuckTitleBox surface='panel' />
+    </ReqoreControlGroup>
+  ),
+  play: async () => {
+    for (const surface of ['blur', 'panel']) {
+      const box = requiredElement<HTMLElement>(`.stuck-${surface}`, `the ${surface} box`);
+      const scroller = box.querySelector<HTMLElement>('.stuck-scroll')!;
+      const panel = scroller.querySelector<HTMLElement>('.reqore-panel')!;
+      const title = panel.querySelector<HTMLElement>('.reqore-panel-title')!;
+      await expect(title.getAttribute('data-stuck')).toBeNull();
+      await expect(box.querySelector('.stuck-says')!.textContent).toContain('at rest');
+
+      scroller.scrollTop = 140;
+      fireEvent.scroll(scroller);
+      await waitFor(() => expect(title.getAttribute('data-stuck')).toBe('true'));
+      await waitFor(() => expect(box.querySelector('.stuck-says')!.textContent).toContain('stuck'));
+      const background = getComputedStyle(title).backgroundColor;
+
+      if (surface === 'panel') {
+        await expect(isClear(background)).toBe(false);
+        await expect(background).toBe(getComputedStyle(panel).backgroundColor);
+      } else {
+        await expect(isClear(background)).toBe(true);
+      }
+    }
+  },
+};
+
+/** A bar of three actions too long for a phone's line, the last one a control the page draws. */
+const OWN_ACTION_BOTTOM_ACTIONS: IReqorePanelProps['bottomActions'] = [
+  { label: 'Close', icon: 'CloseLine', responsive: false, position: 'left' },
+  {
+    label: 'Save and run the case again',
+    icon: 'PlayLine',
+    intent: 'info',
+    responsive: false,
+    position: 'right',
+  },
+  {
+    as: ReqoreButton,
+    props: { className: 'story-own-action', icon: 'TimeLine', children: 'Run it when a run ends' },
+    responsive: false,
+    position: 'right',
+  },
+];
+
+export const ACustomActionFillsTheStackedBar: Story = {
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          'Renders a panel on a phone whose bottom bar holds Close, Save and run the case again, and a control the page draws itself (Run it when a run ends). They do not fit on one line, so the bar stacks them, and the page\'s own control is as wide as the bar, as the other two are.',
+      },
+    },
+  },
+  render: () => (
+    <div className='own-action-bar' style={{ width: '100%' }}>
+      <ReqorePanel label='Run the test' bottomActions={OWN_ACTION_BOTTOM_ACTIONS}>
+        <ReqoreP>The test runs against this instance with the case's own data.</ReqoreP>
+      </ReqorePanel>
+    </div>
+  ),
+  play: async () => {
+    await withViewport(PHONE_VIEWPORT.width, PHONE_VIEWPORT.height, async () => {
+      const bar = await waitFor(() =>
+        requiredElement<HTMLElement>('.own-action-bar .reqore-panel-bottom-actions', 'the bar')
+      );
+      await waitFor(() => expect(bar.dataset.stacked).toBe('true'));
+      const own = requiredElement<HTMLElement>('.story-own-action', "the page's own control");
+      const buttons = [...bar.querySelectorAll<HTMLElement>('.reqore-button')];
+      await expect(buttons).toContain(own);
+      const widths = buttons.map((button) => button.getBoundingClientRect().width);
+      // all one width, the bar's
+      await expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(1);
+      await expect(own.getBoundingClientRect().width).toBeGreaterThan(
+        bar.getBoundingClientRect().width * 0.8
+      );
+    });
+  },
+};
+
+const LONG_TOKEN =
+  'order-fulfilment-warehouse-dispatch-queue-for-every-region-and-every-carrier-of-the-shop';
+const SHORT_COLUMN_ROWS = Array.from({ length: 20 }, (_, index) => `Run ${index + 1} finished`);
+
+const ShortColumn = ({ shrinks }: { shrinks: boolean }) => (
+  <div
+    className={shrinks ? 'short-column-shrinks' : 'short-column-plain'}
+    style={{
+      height: 280,
+      width: 260,
+      display: 'grid',
+      gridTemplateRows: 'auto 1fr',
+      gap: 8,
+      outline: '1px dashed rgba(127, 127, 127, 0.6)',
+    }}
+  >
+    <ReqoreP>{shrinks ? 'Told to shrink' : 'Not told'}</ReqoreP>
+    <ReqorePanel label='Recent runs' stickyHeader shrinkHeight={shrinks} flat={false} size='small'>
+      {SHORT_COLUMN_ROWS.map((row) => (
+        <ReqoreP key={row}>{row}</ReqoreP>
+      ))}
+    </ReqorePanel>
+  </div>
+);
+
+export const APanelShrinksToItsParent: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders two sticky-header panels side by side in a 560px grid of two equal columns, each holding a name with no place to break: each stays half the grid wide and scrolls its line. Under them, two 280px columns hold a sticky-header panel of twenty rows: the one told to shrink (`shrinkHeight`) ends at its column\'s bottom and scrolls its rows; the other runs past it.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical gapSize='big'>
+      <div
+        className='two-columns'
+        style={{ width: 560, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}
+      >
+        {['Dispatch queue', 'Return queue'].map((label) => (
+          <ReqorePanel key={label} label={label} stickyHeader flat={false} size='small'>
+            <ReqoreP style={{ whiteSpace: 'nowrap', overflowWrap: 'normal' }}>{LONG_TOKEN}</ReqoreP>
+          </ReqorePanel>
+        ))}
+      </div>
+      <ReqoreControlGroup gapSize='big' verticalAlign='flex-start'>
+        <ShortColumn shrinks={false} />
+        <ShortColumn shrinks />
+      </ReqoreControlGroup>
+    </ReqoreControlGroup>
+  ),
+  play: async () => {
+    const grid = requiredElement<HTMLElement>('.two-columns', 'the grid');
+    const panels = [...grid.querySelectorAll<HTMLElement>(':scope > .reqore-panel')];
+    await expect(panels).toHaveLength(2);
+    const [first, second] = panels.map((panel) => panel.getBoundingClientRect().width);
+    await expect(Math.abs(first - second)).toBeLessThanOrEqual(1);
+    await expect(first + second).toBeLessThanOrEqual(grid.getBoundingClientRect().width);
+    for (const panel of panels) {
+      const content = panel.querySelector<HTMLElement>('.reqore-panel-content')!;
+      await expect(content.scrollWidth).toBeGreaterThan(content.clientWidth);
+    }
+
+    const shrinks = requiredElement<HTMLElement>('.short-column-shrinks', 'the shrinking column');
+    const plain = requiredElement<HTMLElement>('.short-column-plain', 'the plain column');
+    const bottomOf = (element: Element) => element.getBoundingClientRect().bottom;
+    const shrunk = shrinks.querySelector<HTMLElement>('.reqore-panel')!;
+    await expect(bottomOf(shrunk)).toBeLessThanOrEqual(bottomOf(shrinks) + 0.5);
+    const rows = shrunk.querySelector<HTMLElement>('.reqore-panel-content')!;
+    await expect(rows.scrollHeight).toBeGreaterThan(rows.clientHeight);
+    await expect(bottomOf(plain.querySelector('.reqore-panel')!)).toBeGreaterThan(bottomOf(plain));
   },
 };

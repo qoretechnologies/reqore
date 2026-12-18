@@ -16,7 +16,7 @@ import {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { useUpdateEffect } from 'react-use';
+import { useLatest, useUpdateEffect } from 'react-use';
 import { reqoreMedia } from '../../constants/breakpoints';
 import { useMeasuredSize } from '../../hooks/useMeasuredSize';
 import { panelIsSmall } from './responsive';
@@ -101,6 +101,7 @@ import {
   StyledEffect,
   TReqoreEffectColor,
 } from '../Effect';
+import { reqoreCollapseTransition } from '../Collapse';
 import { ReqoreErrorBoundary } from '../ErrorBoundary';
 import ReqoreIcon, { IReqoreIconProps } from '../Icon';
 import { ReqoreSkeleton } from '../Skeleton';
@@ -378,6 +379,15 @@ export interface IReqorePanelProps
    */
   labelMinTextSize?: number;
   /**
+   * The size the title is drawn at with room, in px, whatever heading level it renders as: the
+   * fit's ceiling, which it shrinks from when the bar is short (`labelMinTextSize` still floors
+   * it). A change of it moves the title on the shared fold timing (`reqoreCollapseTransition`), so
+   * a header that folds can shrink its title with it, the heading staying one element; instant
+   * where animations are off or reduced motion is asked for. A title given as an element is the
+   * caller's to size.
+   */
+  labelTextSize?: number;
+  /**
    * Drop the title TEXT on a narrow bar and leave the icon in its place: `[icon] [actions] [×]`.
    *
    * A narrow bar already stays on one row without this — the label ellipsizes and the responsive
@@ -395,13 +405,44 @@ export interface IReqorePanelProps
   compactTitle?: boolean;
   getContentRef?: (ref: HTMLDivElement) => any;
 
-  labelProps?: React.HTMLAttributes<unknown>;
+  /**
+   * Props for the title's row: `className`, `style`, `aria-*`, `data-*`, or an element of its own
+   * to draw it as (`as: 'a'` with an `href`). A literal may name `data-*` keys; an object
+   * already typed as `HTMLAttributes` passes as it is (an interface has no index signature, so
+   * the intersection alone would refuse it).
+   */
+  labelProps?:
+    | React.HTMLAttributes<unknown>
+    | (React.HTMLAttributes<unknown> & TReqoreDataAttributes);
   showLabelTooltip?: boolean;
   customLabelTooltip?: IReqoreTooltip;
 
   responsiveActionsWrapperProps?: Partial<IReqoreControlGroupProps>;
   stickyHeader?: boolean;
   stickyHeaderOffset?: number;
+  /**
+   * What a stuck title with no surface of its own (`minimal`, or an `opacity` of 0) lays over
+   * what scrolls under it. `'blur'` blurs it. `'panel'` paints the panel's own surface while the
+   * title is stuck, so nothing shows through its words (where a blur is not drawn, what scrolled
+   * under the title stayed sharp behind it); at rest the title lies on the panel as before.
+   *
+   * @default 'blur'
+   */
+  stickyHeaderSurface?: 'blur' | 'panel';
+  /**
+   * Called when a sticky title is stuck to the top of what scrolls, and when it is let go. The
+   * title bar also carries `data-stuck` while it is stuck.
+   */
+  onStickyHeaderStuckChange?: (stuck: boolean) => void;
+  /**
+   * The panel may be shorter than what it holds: `min-height: 0` on its root, so a column or a
+   * grid row can make it shorter and its content scrolls. A panel that clips what it holds can
+   * already; one with a sticky header or a title above it does not clip, and needs this. (It is
+   * always as narrow as its parent makes it: `min-width: 0`.)
+   *
+   * @default false
+   */
+  shrinkHeight?: boolean;
   floatingActions?: boolean;
   /**
    * Tooltip for the collapse control while the content shows. Defaults to `'Hide'`: the
@@ -588,10 +629,25 @@ const getScrollportInset = (el: HTMLElement | null): { padding: number; border: 
  * opening a line box around the inline-flex heading — a block wrapper adds the row's leading on
  * top of the heading's own box, which made a `tiny` panel 3px taller than it used to be.
  */
-const StyledPanelTitleLabelBox = styled.div<{ $clampLines: number; $ownLine?: boolean }>`
+const StyledPanelTitleLabelBox = styled.div<{
+  $clampLines: number;
+  $ownLine?: boolean;
+  $sizeMoves?: boolean;
+}>`
   display: flex;
   min-width: 0;
   overflow: hidden;
+
+  /* A title given its own size (\`labelTextSize\`) moves to a new one on the fold timing. */
+  ${({ $sizeMoves }) =>
+    $sizeMoves &&
+    css`
+      @media (prefers-reduced-motion: no-preference) {
+        & > .reqore-label-editor {
+          transition: ${reqoreCollapseTransition('font-size')};
+        }
+      }
+    `}
   /* A title shrunk below its natural size takes its line whole, so its badges stay under it: it
      shrank because it did not fit the line on its own, and a smaller font must not make room for
      them beside it again. Badges give way before the title gives anything. The line stays the
@@ -1324,6 +1380,7 @@ export const REQORE_PANEL_STYLE_PROPS = listReqoreStyleProps<
   labelMinTextSize: true,
   labelProps: true,
   labelSize: true,
+  labelTextSize: true,
   _dialogTitle: true,
   loading: true,
   loadingIconType: true,
@@ -1352,6 +1409,9 @@ export const REQORE_PANEL_STYLE_PROPS = listReqoreStyleProps<
   stickyHeader: true,
   stickyHeaderInset: true,
   stickyHeaderOffset: true,
+  stickyHeaderSurface: true,
+  onStickyHeaderStuckChange: true,
+  shrinkHeight: true,
   theme: true,
   tooltip: true,
   transparent: true,
@@ -1470,6 +1530,13 @@ export const StyledPanel: TPanelStyle = styled(StyledEffect).withConfig({
   width: ${({ fluid }) => (fluid ? '100%' : undefined)};
   max-width: 100%;
   flex: ${({ fluid }) => (fluid ? '1 auto' : '0 0 auto')};
+  /* As narrow as a row or a grid track makes it, whatever it holds: its content box scrolls. A
+     panel that clips already was (a flex or grid item that hides its overflow has no automatic
+     least size); one with a sticky header or a title above it, which do not clip, was as wide as
+     its widest line and pushed past its parent. Its height only where asked (\`shrinkHeight\`):
+     a panel that does not clip would then draw what it holds past its bottom. */
+  min-width: 0;
+  min-height: ${({ shrinkHeight }) => (shrinkHeight ? 0 : undefined)};
 
   /* Hover-hiding applies ONLY where the pointer can hover. A touch device never
      fires :hover, so without this gate a \`show: 'hover'\` action is display:none
@@ -1827,6 +1894,17 @@ export const StyledPanelTopBar = styled(StyledPanelTitle)`
     $pins && isStuck && stickyHeaderOffset > 0 && opacity > 0
       ? `0 -${PANEL_PINNED_OVERLAP_PX}px 0 ${rgba(getPanelHeaderColor(theme), opacity)}`
       : undefined};
+  /* Stuck, a title with no surface of its own takes the panel's where it is asked to
+     (\`stickyHeaderSurface: 'panel'\`): what scrolls under it no longer shows through its words. Only
+     while stuck: at rest it lies on the panel, whose content may draw a sheen a flat band would cover. */
+  ${({ $pins, isStuck, stickyHeaderSurface, opacity = 1 }: IStyledPanel) =>
+    $pins &&
+    isStuck &&
+    stickyHeaderSurface === 'panel' &&
+    opacity === 0 &&
+    css`
+      background-color: inherit;
+    `}
   // When the header is sticky AND the panel is minimal / transparent (opacity === 0), the
   // header has no surface of its own — scrolling content slides straight under it and the
   // label / actions become illegible. Apply a backdrop blur so the underlying content stays
@@ -2156,6 +2234,9 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
       descriptionMaxHeight,
       enclosingRadius,
       labelMinTextSize,
+      labelTextSize,
+      stickyHeaderSurface = 'blur',
+      onStickyHeaderStuckChange,
       size: panelSize = 'normal',
       getContentRef,
       labelProps = {},
@@ -2224,6 +2305,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
        would ever float them, so its hover actions stay in the panel's own bar, shown (see the
        hover gate on StyledPanel). */
     const isHoverCapable = useReqoreProperty('isHoverCapable');
+    const animations = useReqoreProperty('animations');
     // a panel's own `descriptionMaxLines`, else the app's (`options.panel`), else two lines
     const panelDefaults = useReqoreProperty('panel');
     const descriptionMaxLines = descriptionMaxLinesProp ?? panelDefaults?.descriptionMaxLines ?? 2;
@@ -2315,6 +2397,13 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
         if (frame) cancelAnimationFrame(frame);
       };
     }, [rest.stickyHeader, rest.stickyHeaderOffset]);
+
+    /* Told when the title is stuck and when it is let go; never for the title at rest it starts as. */
+    const onStuckChange = useLatest(onStickyHeaderStuckChange);
+
+    useUpdateEffect(() => {
+      onStuckChange.current?.(isHeaderStuck);
+    }, [isHeaderStuck]);
 
     useUpdateEffect(() => {
       setIsCollapsed(!!isCollapsed);
@@ -3062,7 +3151,10 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
         if (CustomElement) {
           return (
             <CustomElement
-              fixed
+              // A bar that stacks its actions draws each as wide as the bar (\`fluid\`, not \`fixed\`),
+              // and a control the caller draws is told so as Reqore's own buttons are.
+              fixed={rest.fixed ?? true}
+              {...(rest.fluid !== undefined ? { fluid: rest.fluid } : {})}
               {...props}
               className={classNames(className, props.className)}
               key={props.key || index}
@@ -3252,6 +3344,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
     const dialogTitlePx =
       _dialogTitle && !labelSize ? theme.typeScale?.dialogHeading : undefined;
     const labelNaturalPx =
+      labelTextSize ??
       dialogTitlePx ??
       getHeadingSize(theme, labelSize || HEADER_SIZE_TO_NUMBER[panelSize]) ??
       getHeadingSize(theme, 3)!;
@@ -4179,6 +4272,8 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
               stickyHeaderOffset={rest.stickyHeaderOffset}
               stickyHeaderInset={stickyInset}
               isStuck={isHeaderStuck}
+              data-stuck={isHeaderStuck ? 'true' : undefined}
+              stickyHeaderSurface={stickyHeaderSurface}
               $mediaAbove={hasMedia && mediaPosition === 'top' && !_isCollapsed && !titleAbove}
               $cornerInset={cornerInset}
             >
@@ -4295,6 +4390,9 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
                                 className='reqore-panel-title-label-box'
                                 $clampLines={clampLines}
                                 $ownLine={titleOwnsLine}
+                                $sizeMoves={
+                                  labelTextSize !== undefined && animations?.dialogs !== false
+                                }
                               >
                               <LabelEditor
                                 size={labelSize || panelSize}
@@ -4325,8 +4423,8 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
                                   // disables the fit, so this never fights them.
                                   ...(fitLabel !== false && !labelEffect?.textSize
                                     ? { fontSize: `${labelFitPx}px` }
-                                    : dialogTitlePx && !labelEffect?.textSize
-                                      ? { fontSize: `${dialogTitlePx}px` }
+                                    : (labelTextSize ?? dialogTitlePx) && !labelEffect?.textSize
+                                      ? { fontSize: `${labelTextSize ?? dialogTitlePx}px` }
                                       : {}),
                                 }}
                                 label={label}
