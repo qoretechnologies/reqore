@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { readContentBox } from './useMeasuredSize';
 
 /**
@@ -42,11 +42,33 @@ export const SEVERITY_ROW_NARROW_BREAKPOINT_PX = 640;
  * observer's first callback: that one arrives after React has committed, so a narrow container
  * was painted once in its WIDE layout and then jumped — a visible flash and a layout shift on
  * every mount at phone width. The observer keeps the answer current from there.
+ *
+ * The element is followed, not only the one there at mount: the returned ref records each element
+ * React gives it (or a caller sets on it, as a combined ref does), and the measurement and the
+ * observer move to it. A row drawn after its hook (behind a loading state, or only once there is
+ * something to show) was never measured, and kept its wide layout in a narrow container.
  */
 export const useNarrowContainer = <T extends HTMLElement = HTMLDivElement>(
   breakpoint: number = NARROW_CONTAINER_BREAKPOINT_PX
 ): [React.MutableRefObject<T | null>, boolean, boolean] => {
-  const containerRef = useRef<T | null>(null);
+  // The element measured: set through the ref, so an element drawn or swapped later is measured too
+  const [node, setNode] = useState<T | null>(null);
+  // one ref for the hook's life (a memo may be thrown away; a state's first value is kept)
+  const [containerRef] = useState(() => {
+    let current: T | null = null;
+
+    return {
+      get current() {
+        return current;
+      },
+      set current(next: T | null) {
+        if (next !== current) {
+          current = next;
+          setNode(next);
+        }
+      },
+    } as React.MutableRefObject<T | null>;
+  });
   const [isNarrow, setIsNarrow] = useState(false);
   /* Whether the container is a phone's width or narrower (NARROW_CONTAINER_BREAKPOINT_PX, Reqore's phone
      breakpoint), whatever `breakpoint` is: where a lone or stacked control spans its row, on a phone or in a
@@ -58,19 +80,15 @@ export const useNarrowContainer = <T extends HTMLElement = HTMLDivElement>(
   };
 
   useLayoutEffect(() => {
-    const node = containerRef.current;
-
     if (!node || typeof ResizeObserver === 'undefined') {
       return;
     }
 
     // The content box, as the observer reports it: the client width less the padding.
     read(readContentBox(node).width);
-  }, [breakpoint]);
+  }, [breakpoint, node]);
 
   useEffect(() => {
-    const node = containerRef.current;
-
     if (!node || typeof ResizeObserver === 'undefined') {
       return undefined;
     }
@@ -91,7 +109,7 @@ export const useNarrowContainer = <T extends HTMLElement = HTMLDivElement>(
     observer.observe(node);
 
     return () => observer.disconnect();
-  }, [breakpoint]);
+  }, [breakpoint, node]);
 
   return [containerRef, isNarrow, isPhoneWidth];
 };
