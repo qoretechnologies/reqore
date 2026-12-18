@@ -332,10 +332,11 @@ const StyledRow = styled(StyledEffect).withConfig({
   /* Narrow, the actions are under the label: a row of buttons that goes onto another line where it does not
      fit, or with narrowActions='stack' one to a line (each the row's width in a phone-width container), as
      ReqoreSeverityRow's: on one line that does not wrap, labelled actions reached past the row on
-     a phone. A finger gets a target it can hit. */
+     a phone. A finger gets a target it can hit. A menu at the end of the label's line keeps its drawn
+     size, and takes a finger's area around it instead (\`tapArea\`): a 44px button made the label's line
+     44px tall. */
   @media (pointer: coarse) {
-    &[data-narrow='true'] > .reqore-entity-row-actions > .reqore-button,
-    &[data-narrow='true'] > .reqore-entity-row-actions-end > .reqore-button {
+    &[data-narrow='true'] > .reqore-entity-row-actions > .reqore-button {
       min-height: ${TOUCH_TARGET_PX}px;
     }
   }
@@ -346,8 +347,7 @@ const StyledRow = styled(StyledEffect).withConfig({
      label it was a line of its own for one button, where a row with more had none. The
      columns are the wide row's. */
   &[data-narrow='true'][data-actions='menu'],
-  &[data-narrow='true'][data-actions='end'],
-  &[data-narrow='true'][data-line-end-menu='true'] {
+  &[data-narrow='true'][data-actions='end'] {
     grid-template-columns: ${({ $hasIcon, $iconHasBackground, size }) =>
       $hasIcon
         ? `${$iconHasBackground ? `${ICON_TILE_SIZE_FROM_SIZE[size]}px` : 'auto'} 1fr auto`
@@ -356,8 +356,7 @@ const StyledRow = styled(StyledEffect).withConfig({
   /* The last column, named: an item placed in a row with its column left to the grid is placed before
      the items around it, in the first column. */
   &[data-narrow='true'][data-actions='menu'] > .reqore-entity-row-actions,
-  &[data-narrow='true'][data-actions='end'] > .reqore-entity-row-actions,
-  &[data-narrow='true'][data-line-end-menu='true'] > .reqore-entity-row-actions-end {
+  &[data-narrow='true'][data-actions='end'] > .reqore-entity-row-actions {
     grid-column: -2 / -1;
     grid-row: 1;
     align-self: start;
@@ -405,11 +404,43 @@ const StyledIconTile = styled.div<IStyledIconTileProps>`
       : rgba(changeLightness(getMainBackgroundColor(theme), 0.06), 1)};
 `;
 
-const StyledBody = styled.div`
+const StyledBody = styled.div<{ $lineEnd: boolean; $size: TSizes }>`
   display: flex;
   flex-flow: column;
   gap: 2px;
   min-width: 0;
+
+  /* Stacked, a menu at the end of the label's line (\`lineEndMenus\`) is the label line's neighbour
+     alone: the label stops a gap short of it, and the lines under it (the description, the
+     metadata) run the body's full width, as wide as the stacked actions under them. Beside the
+     whole body, it took its width from every line, and each wrapped a button narrower. The
+     label's line is as tall as the taller of the two, so the menu never reaches the description. */
+  ${({ $lineEnd, $size }) =>
+    $lineEnd &&
+    css`
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      column-gap: ${PADDING_FROM_SIZE[$size] * 2}px;
+
+      > * {
+        grid-column: 1 / -1;
+      }
+
+      > .reqore-entity-row-label {
+        grid-column: 1;
+        grid-row: 1;
+      }
+
+      /* above the lines under it, which may be positioned: a finger's area around the menu
+         (\`tapArea\`) reaches over the description's first line */
+      > .reqore-entity-row-actions-end {
+        grid-column: 2;
+        grid-row: 1;
+        align-self: start;
+        position: relative;
+        z-index: 1;
+      }
+    `}
 `;
 
 const StyledLabelLine = styled.div<{ $wrap: boolean }>`
@@ -603,6 +634,8 @@ const ReqoreEntityRow = memo(
             fixed
             size={size}
             intent={action.intent ?? intent}
+            // at the end of the label's line, drawn its size: a finger's area around it instead
+            tapArea={atLineEnd || undefined}
             {...action}
             {...actionsProps}
             /* On a line of its own (stacked, or a lone action spanning the row), a menu is a button like the
@@ -723,7 +756,11 @@ const ReqoreEntityRow = memo(
                   className={`reqore-entity-row-icon ${iconProps?.className || ''}`.trim()}
                 />
               ))}
-            <StyledBody className='reqore-entity-row-body'>
+            <StyledBody
+              className='reqore-entity-row-body'
+              $lineEnd={lineEndMenus.length > 0}
+              $size={size}
+            >
               <StyledLabelLine $wrap={wrap} className='reqore-entity-row-label'>
                 <StyledTextSlot $wrap={wrap}>
                   <ReqoreSpan size={size} effect={labelEffect}>
@@ -732,6 +769,11 @@ const ReqoreEntityRow = memo(
                 </StyledTextSlot>
                 {hasBadge && <ButtonBadge size={size} content={badge} margin='none' />}
               </StyledLabelLine>
+              {lineEndMenus.length > 0 && (
+                <ReqoreControlGroup gapSize='small' className='reqore-entity-row-actions-end'>
+                  {lineEndMenus.map((action, idx) => renderAction(action, `end-${idx}`, true))}
+                </ReqoreControlGroup>
+              )}
               {description && (
                 <StyledTextSlot $wrap={wrap}>
                   <ReqoreP
@@ -778,11 +820,6 @@ const ReqoreEntityRow = memo(
                 wrap={(isNarrow || actionsBelow) && !actionsStacked && !loneActionAtLineEnd}
               >
                 {(actionsStacked ? stackedActions! : actions!).map((action, idx) => renderAction(action, idx))}
-              </ReqoreControlGroup>
-            )}
-            {lineEndMenus.length > 0 && (
-              <ReqoreControlGroup gapSize='small' className='reqore-entity-row-actions-end'>
-                {lineEndMenus.map((action, idx) => renderAction(action, `end-${idx}`, true))}
               </ReqoreControlGroup>
             )}
           </ReqoreTooltipComponent>

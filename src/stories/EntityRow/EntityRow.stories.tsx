@@ -1343,6 +1343,150 @@ export const NarrowStackedMenuStaysAtTheLabelLineEnd: Story = {
   },
 };
 
+/** A nightly backup's actions, kept in sight: Run now and Pause, and a menu with no words of its own. */
+const BACKUP_ACTIONS: IReqoreEntityRowProps['actions'] = [
+  { label: 'Run now', icon: 'PlayLine', compact: true, size: 'small' },
+  { label: 'Pause', icon: 'PauseLine', compact: true, size: 'small' },
+  {
+    icon: 'More2Line',
+    tooltip: 'More actions',
+    minimal: true,
+    flat: true,
+    compact: true,
+    size: 'small',
+    actions: [
+      { label: 'Rename', icon: 'EditLine' },
+      { label: 'Remove', icon: 'DeleteBinLine', intent: 'danger' },
+    ],
+  },
+];
+
+/** A nightly backup row whose actions stay in sight, with a badge and a description of a few lines. */
+const BackupRow = () => (
+  <StoryRowBox width={320} caption='A 320px container: the actions stacked'>
+    <ReqoreEntityRow
+      label='Nightly backup'
+      badge={3}
+      icon='Database2Line'
+      description='Copies every customer table to cold storage each night, keeps thirty days of copies, and writes what changed to the audit log.'
+      fluid
+      narrowActions='stack'
+      actions={BACKUP_ACTIONS}
+    />
+  </StoryRowBox>
+);
+
+/** How many lines an element's words take. */
+const linesOf = (element: Element) => {
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  return new Set(Array.from(range.getClientRects()).map((line) => Math.round(line.top))).size;
+};
+
+/**
+ * The menu at the end of the label's line takes room from that line alone: at the row's end, above the
+ * first action and the description, the label's words and badge ending before it, the description under it
+ * running the row's full width, as wide as the stacked actions, and the menu no taller than the label's line.
+ */
+const expectMenuLeavesTheDescriptionItsWidth = async (canvasElement: HTMLElement) => {
+  await waitFor(() => {
+    const row = canvasElement.querySelector('.reqore-entity-row') as HTMLElement;
+    expect(row.getAttribute('data-line-end-menu')).toBe('true');
+    const label = row.querySelector('.reqore-entity-row-label') as HTMLElement;
+    const description = row.querySelector('.reqore-entity-row-description') as HTMLElement;
+    const actions = row.querySelector('.reqore-entity-row-actions') as HTMLElement;
+    const more = (
+      row.querySelector('.reqore-entity-row-actions-end .reqore-button') as HTMLElement
+    ).getBoundingClientRect();
+    const line = label.getBoundingClientRect();
+    const words = description.getBoundingClientRect();
+    const column = actions.getBoundingClientRect();
+    const first = (actions.firstElementChild as HTMLElement).getBoundingClientRect();
+    // on the label's line, at the row's end, above the first action and the description
+    expect(more.top).toBeLessThan(line.bottom);
+    expect(Math.abs(more.right - column.right)).toBeLessThanOrEqual(1);
+    expect(more.bottom).toBeLessThanOrEqual(first.top + 1);
+    expect(more.bottom).toBeLessThanOrEqual(words.top + 1);
+    // the label's words and its badge end before it
+    const labelEnd = Math.max(
+      ...Array.from(label.children).map((child) => child.getBoundingClientRect().right)
+    );
+    expect(labelEnd).toBeLessThanOrEqual(more.left + 1);
+    // the description runs the row's full width, on three lines or more
+    expect(Math.abs(words.right - column.right)).toBeLessThanOrEqual(1);
+    expect(linesOf(description)).toBeGreaterThanOrEqual(3);
+    // the menu is drawn no taller than the label's line
+    expect(more.height).toBeLessThanOrEqual(line.height + 1);
+  });
+};
+
+export const NarrowStackedMenuLeavesTheDescriptionItsWidth: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders a narrow row whose actions stay in sight (`narrowActions='stack'`) with a long description: the ⋯ sits at the end of the label's line only, the label stops short of it, and the description runs the row's full width under it. The same holds at a phone's width.",
+      },
+    },
+  },
+  render: () => <BackupRow />,
+  play: async ({ canvasElement }) => {
+    await expectMenuLeavesTheDescriptionItsWidth(canvasElement);
+    await withViewport(390, 844, async (narrowed) => {
+      if (narrowed) {
+        await expectMenuLeavesTheDescriptionItsWidth(canvasElement);
+      }
+    });
+  },
+};
+
+export const NarrowStackedMenuLeavesTheDescriptionItsWidthOnAPhone: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          "Renders the same row on a touch screen: the ⋯ keeps its drawn size at the end of the label's line and takes a finger's area around it, while the stacked actions under the description are a finger's height. A tap just outside the drawn ⋯ opens its menu.",
+      },
+    },
+  },
+  render: () => <BackupRow />,
+  play: async ({ canvasElement }) => {
+    await withTouchScreen(async (touch) => {
+      await expectMenuLeavesTheDescriptionItsWidth(canvasElement);
+      if (!touch.real) {
+        return;
+      }
+      const button = canvasElement.querySelector(
+        '.reqore-entity-row-actions-end .reqore-button'
+      ) as HTMLElement;
+      const more = button.getBoundingClientRect();
+      // a finger that lands within 44px of the drawn button's middle, above, beside or under it, reaches it
+      const reachDown = (TOUCH_TARGET_PX - more.height) / 2;
+      const reachAcross = (TOUCH_TARGET_PX - more.width) / 2;
+      expect(reachDown).toBeGreaterThan(2);
+      const middle = { x: more.left + more.width / 2, y: more.top + more.height / 2 };
+      for (const [x, y] of [
+        [middle.x, more.top - reachDown + 1],
+        [middle.x, more.bottom + reachDown - 1],
+        [more.left - reachAcross + 1, middle.y],
+      ]) {
+        expect(button.contains(document.elementFromPoint(x, y))).toBe(true);
+      }
+      const stacked = canvasElement.querySelector(
+        '.reqore-entity-row-actions .reqore-button'
+      ) as HTMLElement;
+      expect(stacked.getBoundingClientRect().height).toBeGreaterThanOrEqual(TOUCH_TARGET_PX);
+      await touch.tap({ x: middle.x, y: more.top - reachDown + 2 });
+      await waitFor(() => expect(document.body).toHaveTextContent('Rename'));
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() => expect(document.body).not.toHaveTextContent('Rename'));
+    });
+  },
+};
+
 /* A row whose description runs to a few lines, in a container just wider than a phone: at the end of the row,
    its actions take a column of their own beside the words and leave the words a narrow one; under the words
    (`actionsPosition='below'`) the words keep the row's width. */

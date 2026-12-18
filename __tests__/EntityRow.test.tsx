@@ -763,6 +763,104 @@ test('Keeps a menu at the end of the label line only when stacked', () => {
   });
 });
 
+/** The rules written for an element under a coarse pointer (`&&`: its class twice). */
+const coarseRulesOf = (element: Element): string =>
+  (
+    Array.from(document.querySelectorAll('style'))
+      .map((style) => style.textContent)
+      .join('')
+      .match(/@media \(pointer: ?coarse\)\{(?:[^{}]*\{[^{}]*\})+\}/g) ?? []
+  )
+    .filter((block) =>
+      Array.from(element.classList).some((name) => block.includes(`.${name}.${name}`))
+    )
+    .join('');
+
+/** Every rule written under a coarse pointer. */
+const allCoarseRules = () =>
+  Array.from(document.querySelectorAll('style'))
+    .map((style) => style.textContent)
+    .join('')
+    .match(/@media \(pointer: ?coarse\)\{(?:[^{}]*\{[^{}]*\})+\}/g)
+    ?.join('') ?? '';
+
+const LINE_END_ACTIONS = [
+  { label: 'Run' },
+  { label: 'Pause' },
+  { icon: 'More2Line', tooltip: 'More actions', actions: [{ label: 'Rename' }] },
+];
+
+test("Stacked, the menu at the label line's end is the label line's neighbour alone", () => {
+  withResizeObserver(NarrowResizeObserver, () => {
+    NarrowResizeObserver.width = 320;
+    renderRowWithActions({
+      icon: 'DatabaseLine',
+      description: 'Copies every table to cold storage each night',
+      metadata: 'backup',
+      narrowActions: 'stack',
+      actions: LINE_END_ACTIONS,
+    });
+
+    const body = document.querySelector('.reqore-entity-row-body') as HTMLElement;
+    const label = body.querySelector('.reqore-entity-row-label') as HTMLElement;
+    const end = document.querySelector('.reqore-entity-row-actions-end') as HTMLElement;
+    // drawn in the body, beside the label's line: not beside the whole body
+    expect(end.parentElement).toBe(body);
+    expect(end.previousElementSibling).toBe(label);
+    // the body is two columns: the label's line and the menu, and the lines under them span both
+    expect(getComputedStyle(body).display).toBe('grid');
+    expect(getComputedStyle(body).gridTemplateColumns.replace(/\s/g, '')).toBe('minmax(0,1fr)auto');
+    expect(getComputedStyle(label).gridColumn).toBe('1');
+    expect(getComputedStyle(end).gridColumn).toBe('2');
+    const under = Array.from(body.children).filter((child) => child !== label && child !== end);
+    expect(under).toHaveLength(2);
+    under.forEach((line) => expect(getComputedStyle(line).gridColumn).toBe('1 / -1'));
+    // the stacked actions stay under the body, and the menu is none of them
+    const stacked = document.querySelector('.reqore-entity-row-actions') as HTMLElement;
+    expect(stacked.parentElement).not.toBe(body);
+    expect(stacked.children).toHaveLength(2);
+  });
+});
+
+test("Stacked, the menu at the line's end takes a finger's area, not a finger's height", () => {
+  withResizeObserver(NarrowResizeObserver, () => {
+    NarrowResizeObserver.width = 320;
+    renderRowWithActions({ narrowActions: 'stack', actions: LINE_END_ACTIONS });
+
+    const more = document.querySelector('.reqore-entity-row-actions-end .reqore-button')!;
+    expect(coarseRulesOf(more)).toMatch(/::after\{[^}]*top:min\(0px, ?calc\(50% - 22px/);
+    // a stacked action keeps a finger's height; the menu is drawn its own
+    const coarse = allCoarseRules();
+    expect(coarse).toMatch(/\.reqore-entity-row-actions ?> ?\.reqore-button\{min-height:44px/);
+    expect(coarse).not.toMatch(/actions-end/);
+  });
+});
+
+test("Keeps the body one column where no menu is at the label line's end", () => {
+  withResizeObserver(NarrowResizeObserver, () => {
+    const cases: Record<string, unknown>[] = [
+      // wide, with the menu among the actions
+      { narrowActions: 'stack', actions: LINE_END_ACTIONS, width: 900 },
+      // wide, the actions under the words
+      { actionsPosition: 'below', actions: LINE_END_ACTIONS, width: 900 },
+      // narrow, in a row, and folded into a menu
+      { narrowActions: 'row', actions: LINE_END_ACTIONS, width: 320 },
+      { narrowActions: 'menu', actions: LINE_END_ACTIONS, width: 320 },
+      // narrow and stacked, with no menu of icon alone
+      { narrowActions: 'stack', actions: [{ label: 'Run' }, { label: 'Pause' }], width: 320 },
+    ];
+
+    for (const { width, ...props } of cases) {
+      NarrowResizeObserver.width = width as number;
+      renderRowWithActions({ description: 'Copies every table each night', ...props });
+      const body = document.querySelector('.reqore-entity-row-body') as HTMLElement;
+      expect(getComputedStyle(body).display).toBe('flex');
+      expect(body.querySelector('.reqore-entity-row-actions-end')).toBeNull();
+      cleanup();
+    }
+  });
+});
+
 test('Keeps a single action a button when narrow, and every action inline when wide', () => {
   withResizeObserver(NarrowResizeObserver, () => {
     NarrowResizeObserver.width = 400;
