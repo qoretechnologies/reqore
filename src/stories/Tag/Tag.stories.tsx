@@ -22,7 +22,8 @@ import {
   expectWordsReadOnTheirFill,
 } from '../utils/tagContrast';
 import { TAG_HORIZONTAL_PADDING_FROM_SIZE } from '../../constants/sizes';
-import { PHONE_STORY } from '../utils/touchScreen';
+import { expectTapAreaBeside, tapBesideReaches } from '../utils/tapArea';
+import { PHONE_STORY, withTouchScreen } from '../utils/touchScreen';
 import { withViewport } from '../utils/viewport';
 import { StoryMeta } from '../utils';
 import { ALL_SIZES, RadiusSizeArg, SizeArg, argManager } from '../utils/args';
@@ -1649,5 +1650,97 @@ export const AHostKnowsWhenALabelIsCut: Story = {
         'Cut: the whole label is in its tooltip',
       ])
     );
+  },
+};
+
+const TAP_AREA_TAG_LABELS = ['orders-db', 'billing-api', 'nightly-export'];
+
+/** A compact list's tags, each with Edit and Remove, with a finger's area (`tapArea`) or without one. */
+const TagsWithActions = ({ withArea }: { withArea: boolean }) => (
+  <ReqoreControlGroup
+    vertical
+    gapSize='big'
+    className={withArea ? 'tags-with-area' : 'tags-without-area'}
+  >
+    {TAP_AREA_TAG_LABELS.map((label, index) => (
+      <ReqoreTag
+        key={label}
+        label={label}
+        labelKey={index === 0 ? 'db' : undefined}
+        actions={[
+          { icon: 'EditLine', tooltip: 'Edit', onClick: noop, tapArea: withArea || undefined },
+          {
+            icon: 'DeleteBinLine',
+            tooltip: 'Remove',
+            intent: 'danger',
+            onClick: noop,
+            tapArea: withArea || undefined,
+          },
+        ]}
+      />
+    ))}
+  </ReqoreControlGroup>
+);
+
+export const ActionsTakeAFingersTapOnAPhone: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          "Renders, on a phone (390px), a list of three tags, the first a key/value tag, each with an Edit and a Remove action that has a finger's area (`tapArea`, 44px each way), and the same list without one. The actions are drawn at their own size and the key keeps the tag's corners; a finger that lands just above, below or past the end of one still reaches it, past the area it does not.",
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical gapSize='huge' style={{ padding: 24 }}>
+      <TagsWithActions withArea />
+      <TagsWithActions withArea={false} />
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    await withTouchScreen(async (touch) => {
+      const withArea = await waitFor(() => {
+        const found = canvasElement.querySelectorAll<HTMLElement>('.tags-with-area .reqore-tag-action');
+        expect(found).toHaveLength(TAP_AREA_TAG_LABELS.length * 2);
+        return found;
+      });
+      const without = canvasElement.querySelectorAll<HTMLElement>(
+        '.tags-without-area .reqore-tag-action'
+      );
+      await expect(without).toHaveLength(withArea.length);
+
+      for (const [index, action] of Array.from(withArea).entries()) {
+        // drawn as its twin without the area: the area is not drawn, nor does it take room
+        const box = action.getBoundingClientRect();
+        const twin = without[index].getBoundingClientRect();
+        await expect(Math.abs(box.width - twin.width)).toBeLessThan(0.5);
+        await expect(Math.abs(box.height - twin.height)).toBeLessThan(0.5);
+      }
+
+      // under a coarse pointer the tag no longer clips, and its key's surface keeps the tag's round corners
+      if (window.matchMedia('(pointer: coarse)').matches) {
+        const keyed = canvasElement.querySelector<HTMLElement>('.tags-with-area .reqore-tag')!;
+        const key = keyed.querySelector<HTMLElement>('.reqore-tag-key-content')!;
+        await expect(getComputedStyle(keyed).overflow).toBe('visible');
+        await expect(getComputedStyle(key).borderTopLeftRadius).toBe(
+          getComputedStyle(keyed).borderTopLeftRadius
+        );
+      }
+
+      // the area is a touch screen's: where the browser is not one, there is nothing to reach
+      if (!touch.real) {
+        return;
+      }
+
+      for (const [index, action] of Array.from(withArea).entries()) {
+        await expectTapAreaBeside(action, 'top');
+        await expectTapAreaBeside(action, 'bottom');
+        await expect(tapBesideReaches(without[index], 'top', 4)).toBe(false);
+      }
+      await expectTapAreaBeside(withArea[1], 'right');
+    });
   },
 };

@@ -39,7 +39,17 @@ import styled, {
   REQORE_CONTROL_GROUP_CHILD_PROPS,
   TReqoreStylePropKeys,
 } from '../../helpers/styled';
-import { ActiveIconScale, InactiveIconScale, RaisedElement, ReadOnlyElement } from '../../styles';
+import {
+  ActiveIconScale,
+  getTapAreaSize,
+  InactiveIconScale,
+  RaisedElement,
+  ReadOnlyElement,
+  TapArea,
+  tapAreaMark,
+  TapAreaRoom,
+  TReqoreTapArea,
+} from '../../styles';
 import {
   IReqoreDisabled,
   IReqoreIntent,
@@ -143,6 +153,12 @@ export interface IReqoreTagAction
   icon: IReqoreIconName;
   show?: boolean | 'hover';
   onClick?: (event: React.MouseEvent<HTMLDivElement>) => void;
+  /**
+   * The action's area for a finger, where the primary pointer is coarse, as a button's `tapArea`: `true` for
+   * 44px each way, a number for px of its own. What is drawn does not change; the tag stops clipping what it
+   * holds there, so the area reaches past the tag's edge.
+   */
+  tapArea?: TReqoreTapArea;
 }
 
 export interface IReqoreCustomTagProps
@@ -326,6 +342,8 @@ export interface IReqoreTagStyle extends IReqoreTagProps {
   $minimalColours?: IReqoreMinimalTagColours;
   /** A minimal tag coloured `transparent`: it draws no wash. */
   $transparent?: boolean;
+  /** An action of the tag has a tap area (`tapArea`): under a coarse pointer the tag stops clipping it. */
+  $tapAreaRoom?: boolean;
 }
 
 /**
@@ -826,6 +844,20 @@ export const StyledTag = styled(StyledEffect).withConfig({
       line-height: inherit;
     `}
 
+  /* An action's area for a finger (tapArea) reaches past the tag: under a coarse pointer the tag does not
+     clip it, and the key's surface keeps the tag's corners, which the clip used to give it. */
+  ${({ $tapAreaRoom }) => TapAreaRoom($tapAreaRoom)}
+  ${({ $tapAreaRoom }) =>
+    $tapAreaRoom &&
+    css`
+      @media ${reqoreMedia.coarsePointer} {
+        && > .reqore-tag-key-content {
+          border-top-left-radius: inherit;
+          border-bottom-left-radius: inherit;
+        }
+      }
+    `}
+
   /* Inside the edge, where a clipping box around the tag (a cell, a scrolling group) cannot cut it. */
   &:focus-visible {
     outline: 2px solid ${({ theme }) => getFocusRingColor(theme)};
@@ -1064,7 +1096,7 @@ const splitTagLabel = (label: string): [string, string] => {
 
 const StyledButtonWrapper = styled.span.withConfig({
   shouldForwardProp: omitStyleProps('color'),
-})<IReqoreTagStyle>`
+})<IReqoreTagStyle & { $tapArea?: TReqoreTapArea }>`
   flex-shrink: 0;
   font-size: ${({ size, theme }) => getControlTextSize(theme, size)}px;
   width: ${({ size }) => BADGE_SIZE_TO_PX[size]}px;
@@ -1092,6 +1124,14 @@ const StyledButtonWrapper = styled.span.withConfig({
       }
     }
   `}
+
+  /* A finger's area past the action (tapArea), under a coarse pointer only. */
+  ${({ $tapArea }) =>
+    getTapAreaSize($tapArea) &&
+    css`
+      position: relative;
+    `}
+  ${({ $tapArea }) => TapArea($tapArea)}
 `;
 
 const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
@@ -1240,6 +1280,11 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
       [intent, interactive, effectColorIsTagColor, JSON.stringify(rest.effect)]
     );
 
+    const actionsTakeAFinger = useMemo(
+      () => !!actions?.some((action) => action.show !== false && getTapAreaSize(action.tapArea)),
+      [actions]
+    );
+
     return (
       <ReqoreTooltipComponent
         {...rest}
@@ -1256,6 +1301,7 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
         $flush={isFlush}
         $minimalColours={minimalColours}
         $transparent={transparentColour}
+        $tapAreaRoom={actionsTakeAFinger}
         className={`${className || ''} reqore-tag`}
         size={size}
         ref={ref}
@@ -1403,7 +1449,7 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
         {_size(actions)
           ? actions
               .filter((action) => action.show !== false)
-              .map(({ intent, onClick, icon, tooltip, className, ...action }, index) => (
+              .map(({ intent, onClick, icon, tooltip, className, tapArea, ...action }, index) => (
                 <React.Fragment key={index}>
                   <ReqorePopover
                     component={StyledButtonWrapper}
@@ -1413,6 +1459,8 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
                       onClick: onClick,
                       effect: rest.effect,
                       $appearanceColors: appearanceColors,
+                      $tapArea: tapArea,
+                      ...tapAreaMark(tapArea),
                       ...action,
                       // MERGED, not replaced, and after the spread: a consumer
                       // passing `className` used to clobber `reqore-tag-action`
