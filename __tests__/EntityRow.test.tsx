@@ -744,6 +744,24 @@ test('Stacked, keeps a menu with no words of its own at the end of the label lin
   });
 });
 
+test("Stacked, a line-end menu takes no height of the label's line: it is centred on it", () => {
+  withResizeObserver(NarrowResizeObserver, () => {
+    NarrowResizeObserver.width = 400;
+    renderRowWithActions({
+      narrowActions: 'stack',
+      actions: [{ icon: 'More2Line', tooltip: 'More actions', actions: [{ label: 'Show in chat' }] }],
+    });
+
+    const end = document.querySelector('.reqore-entity-row-actions-end') as HTMLElement;
+    const style = getComputedStyle(end);
+    expect(style.height).toBe('0px');
+    expect(style.alignSelf).toBe('center');
+    expect(style.alignItems).toBe('center');
+    // nothing else of the row is stacked under the label
+    expect(document.querySelector('.reqore-entity-row-actions')).toBeNull();
+  });
+});
+
 test('Keeps a menu at the end of the label line only when stacked', () => {
   withResizeObserver(NarrowResizeObserver, () => {
     const actions = [

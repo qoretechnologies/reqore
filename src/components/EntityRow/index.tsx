@@ -414,7 +414,9 @@ const StyledBody = styled.div<{ $lineEnd: boolean; $size: TSizes }>`
      alone: the label stops a gap short of it, and the lines under it (the description, the
      metadata) run the body's full width, as wide as the stacked actions under them. Beside the
      whole body, it took its width from every line, and each wrapped a button narrower. The
-     label's line is as tall as the taller of the two, so the menu never reaches the description. */
+     label's line is as tall as the label: the menu takes no height of its own, centred on the line,
+     and its button reaches as far above it as below, over the row's padding and the gap to the
+     description. A line as tall as the button made every such row taller than one with no menu. */
   ${({ $lineEnd, $size }) =>
     $lineEnd &&
     css`
@@ -431,14 +433,22 @@ const StyledBody = styled.div<{ $lineEnd: boolean; $size: TSizes }>`
         grid-row: 1;
       }
 
-      /* above the lines under it, which may be positioned: a finger's area around the menu
-         (\`tapArea\`) reaches over the description's first line */
+      /* above the lines under it, which may be positioned: the button, and a finger's area around
+         it (\`tapArea\`), reach over the description's first line */
       > .reqore-entity-row-actions-end {
         grid-column: 2;
         grid-row: 1;
-        align-self: start;
+        align-self: center;
+        height: 0;
+        align-items: center;
         position: relative;
         z-index: 1;
+
+        /* a fixed button sets its own align-self (flex-start), which would hang it from the
+           line's middle */
+        > * {
+          align-self: center;
+        }
       }
     `}
 `;

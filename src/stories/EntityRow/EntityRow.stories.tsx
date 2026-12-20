@@ -1384,9 +1384,9 @@ const linesOf = (element: Element) => {
 };
 
 /**
- * The menu at the end of the label's line takes room from that line alone: at the row's end, above the
- * first action and the description, the label's words and badge ending before it, the description under it
- * running the row's full width, as wide as the stacked actions, and the menu no taller than the label's line.
+ * The menu at the end of the label's line takes room from that line alone: at the row's end, centred on the
+ * label's line and above the first action, the label's words and badge ending before it, the description under
+ * it running the row's full width, as wide as the stacked actions, and the label's line as tall as what it holds.
  */
 const expectMenuLeavesTheDescriptionItsWidth = async (canvasElement: HTMLElement) => {
   await waitFor(() => {
@@ -1402,11 +1402,10 @@ const expectMenuLeavesTheDescriptionItsWidth = async (canvasElement: HTMLElement
     const words = description.getBoundingClientRect();
     const column = actions.getBoundingClientRect();
     const first = (actions.firstElementChild as HTMLElement).getBoundingClientRect();
-    // on the label's line, at the row's end, above the first action and the description
-    expect(more.top).toBeLessThan(line.bottom);
+    // centred on the label's line, at the row's end, above the first action
+    expect(Math.abs((more.top + more.bottom) / 2 - (line.top + line.bottom) / 2)).toBeLessThanOrEqual(1);
     expect(Math.abs(more.right - column.right)).toBeLessThanOrEqual(1);
     expect(more.bottom).toBeLessThanOrEqual(first.top + 1);
-    expect(more.bottom).toBeLessThanOrEqual(words.top + 1);
     // the label's words and its badge end before it
     const labelEnd = Math.max(
       ...Array.from(label.children).map((child) => child.getBoundingClientRect().right)
@@ -1415,8 +1414,9 @@ const expectMenuLeavesTheDescriptionItsWidth = async (canvasElement: HTMLElement
     // the description runs the row's full width, on three lines or more
     expect(Math.abs(words.right - column.right)).toBeLessThanOrEqual(1);
     expect(linesOf(description)).toBeGreaterThanOrEqual(3);
-    // the menu is drawn no taller than the label's line
-    expect(more.height).toBeLessThanOrEqual(line.height + 1);
+    // the menu takes no height of the label's line: it is as tall as what the label holds
+    const held = Math.max(...Array.from(label.children).map((child) => child.getBoundingClientRect().height));
+    expect(Math.abs(line.height - held)).toBeLessThanOrEqual(0.5);
   });
 };
 
@@ -1425,7 +1425,7 @@ export const NarrowStackedMenuLeavesTheDescriptionItsWidth: Story = {
     docs: {
       description: {
         story:
-          "Renders a narrow row whose actions stay in sight (`narrowActions='stack'`) with a long description: the ⋯ sits at the end of the label's line only, the label stops short of it, and the description runs the row's full width under it. The same holds at a phone's width.",
+          "Renders a narrow row whose actions stay in sight (`narrowActions='stack'`) with a long description: the ⋯ sits at the end of the label's line only, centred on it, the label stops short of it, and the description runs the row's full width under it. The ⋯ takes no height of the label's line, which is as tall as the label and its badge. The same holds at a phone's width.",
       },
     },
   },
@@ -1847,5 +1847,96 @@ export const AGroupOfActionsInANarrowContainer: Story = {
   ),
   play: async ({ canvasElement }) => {
     await expectGroupedActions(canvasElement);
+  },
+};
+
+/** A stacked row whose one action is a ⋯ at the end of its label's line, then the same row with none. */
+const LINE_END_MENU_ROW: IReqoreEntityRowProps = {
+  label: 'Nightly backup',
+  icon: 'Database2Line',
+  description: 'Copies every customer table to cold storage.',
+  fluid: true,
+  narrowActions: 'stack',
+};
+
+const LineEndMenuRows = () => (
+  <StoryRowBox width={360} caption='A 360px container: the row with its ⋯, then the same row with none'>
+    <ReqoreControlGroup vertical gapSize='big' fluid>
+      <ReqoreEntityRow
+        {...LINE_END_MENU_ROW}
+        actions={[
+          {
+            icon: 'More2Line',
+            tooltip: 'More actions',
+            minimal: true,
+            flat: true,
+            size: 'small',
+            actions: [{ label: 'Run now' }, { label: 'Show history' }],
+          },
+        ]}
+      />
+      <ReqoreEntityRow {...LINE_END_MENU_ROW} />
+    </ReqoreControlGroup>
+  </StoryRowBox>
+);
+
+/** The ⋯ takes no height: the row is as tall as the same row with no actions, its label's line as its words. */
+const expectLineEndMenuTakesNoHeight = async (canvasElement: HTMLElement) => {
+  await waitFor(() => {
+    const [withMenu, without] = Array.from(
+      canvasElement.querySelectorAll<HTMLElement>('.reqore-entity-row')
+    );
+    expect(withMenu.getAttribute('data-line-end-menu')).toBe('true');
+    expect(without.hasAttribute('data-line-end-menu')).toBe(false);
+    expect(
+      Math.abs(withMenu.getBoundingClientRect().height - without.getBoundingClientRect().height)
+    ).toBeLessThan(0.5);
+
+    const label = withMenu.querySelector<HTMLElement>('.reqore-entity-row-label')!;
+    const line = label.getBoundingClientRect();
+    const words = label.firstElementChild!.getBoundingClientRect();
+    expect(Math.abs(line.height - words.height)).toBeLessThan(0.5);
+
+    // drawn at its own size, taller than the line, centred on it
+    const more = withMenu
+      .querySelector<HTMLElement>('.reqore-entity-row-actions-end .reqore-button')!
+      .getBoundingClientRect();
+    expect(more.height).toBeGreaterThan(line.height);
+    expect(Math.abs((more.top + more.bottom) / 2 - (line.top + line.bottom) / 2)).toBeLessThanOrEqual(1);
+  });
+};
+
+export const ALineEndMenuTakesNoHeightOfItsOwn: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders, in a 360px container, a stacked row (`narrowActions='stack'`) whose one action is a ⋯ at the end of its label's line, over the same row with no actions. The ⋯ is centred on the label's line and takes no height of its own: the label's line is as tall as its words, and the two rows are the same height.",
+      },
+    },
+  },
+  render: () => <LineEndMenuRows />,
+  play: async ({ canvasElement }) => {
+    await expectLineEndMenuTakesNoHeight(canvasElement);
+  },
+};
+
+export const ALineEndMenuTakesNoHeightOfItsOwnOnAPhone: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          "Renders the same two rows on a touch screen (390px): the ⋯ keeps its drawn size and takes a finger's area around it, and still takes no height of the label's line, so the row with it is as tall as the row with none.",
+      },
+    },
+  },
+  render: () => <LineEndMenuRows />,
+  play: async ({ canvasElement }) => {
+    await withTouchScreen(async () => {
+      await expectLineEndMenuTakesNoHeight(canvasElement);
+    });
   },
 };
