@@ -58,6 +58,7 @@ import {
   StyledInActiveContent,
   StyledInvisibleContent,
   TapArea,
+  tapAreaMark,
   TReqoreTapArea,
 } from '../../styles';
 import {
@@ -1343,6 +1344,7 @@ const ReqoreButton = memo(
         <ReqoreTooltipComponent
           {...{
             ...rest,
+            ...tapAreaMark(rest.tapArea),
             ...(tooltipName ? { 'aria-label': tooltipName } : {}),
             /* An intent drawn as text: a labelled button's words and icons are in it; an icon-only
                button is the ordinary button and takes it under the pointer (see StyledButton). A

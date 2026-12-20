@@ -35,7 +35,12 @@ import {
   TSizes,
 } from '../../constants/sizes';
 import { getHeadingSize, getTextSize } from '../../helpers/typeScale';
-import { getLayoutScale, getScrollableAncestor, getScrollportInset } from '../../helpers/layout';
+import {
+  getLayoutScale,
+  getScrollableAncestor,
+  getScrollportInset,
+  readWithoutTapAreas,
+} from '../../helpers/layout';
 import { pressOnEnterOrSpace } from '../../helpers/press';
 import { ReqoreTypeScaleScope } from '../../containers/ThemeProvider';
 import { getTextMeasuringContext } from '../../helpers/measureText';
@@ -962,9 +967,13 @@ const getContentWidth = (bar: HTMLElement): number => {
  * Whether the actions in a bottom bar do not fit on its one line at their words' width: a box among them cut
  * (scrolled, or with words cut short), a group that folded something into its "⋯", the bar's content past its
  * edge, its controls and a readable width of its text wider than the bar, or its items on more than one line.
- * Text that can wrap is counted at `BOTTOM_ACTIONS_TEXT_LEAST_WIDTH`, never at its whole sentence.
+ * Text that can wrap is counted at `BOTTOM_ACTIONS_TEXT_LEAST_WIDTH`, never at its whole sentence. A finger's
+ * area past a control's edge (`tapArea`) is not counted: it takes no room.
  */
-export const bottomActionsDoNotFit = (bar: HTMLElement): boolean => {
+export const bottomActionsDoNotFit = (bar: HTMLElement): boolean =>
+  readWithoutTapAreas(bar, () => barDoesNotFit(bar));
+
+const barDoesNotFit = (bar: HTMLElement): boolean => {
   if (bar.querySelector('.reqore-control-group-overflow')) {
     return true;
   }

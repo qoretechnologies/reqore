@@ -1,3 +1,31 @@
+import { reqoreMedia } from '../constants/breakpoints';
+
+/** On an element while its fit is read: the tap areas (`TapArea`) in it are put away. */
+export const TAP_AREAS_AWAY_ATTRIBUTE = 'data-reqore-tap-areas-away';
+
+/**
+ * What `read` measures of `element` with its tap areas put away. A tap area (`tapArea`) is an unseen box past a
+ * small control's edge, drawn under a coarse pointer only: it takes no room, but `scrollWidth` counts it, so a
+ * row of actions that fit read as one past its edge, and folded into its "⋯" on a phone where it stayed whole
+ * with a mouse. A fit is read as a mouse sees it; the areas are back before anything is drawn.
+ */
+export const readWithoutTapAreas = <T>(element: HTMLElement, read: () => T): T => {
+  if (
+    typeof window === 'undefined' ||
+    !window.matchMedia?.(reqoreMedia.coarsePointer).matches ||
+    element.closest(`[${TAP_AREAS_AWAY_ATTRIBUTE}]`)
+  ) {
+    return read();
+  }
+
+  element.setAttribute(TAP_AREAS_AWAY_ATTRIBUTE, '');
+  try {
+    return read();
+  } finally {
+    element.removeAttribute(TAP_AREAS_AWAY_ATTRIBUTE);
+  }
+};
+
 /**
  * How much a transform scales `element` where it is drawn: its drawn width over its laid-out width.
  *
@@ -99,7 +127,10 @@ export const getSurfaceBehind = (element: HTMLElement): string | undefined => {
  * by their ellipsis (a button's label, a tag's). A child not drawn (no box) is not counted, nor words hidden
  * from view (an animated label waiting its turn).
  */
-export const everyChildShowsWhole = (element: HTMLElement): boolean => {
+export const everyChildShowsWhole = (element: HTMLElement): boolean =>
+  readWithoutTapAreas(element, () => childrenShowWhole(element));
+
+const childrenShowWhole = (element: HTMLElement): boolean => {
   const box = element.getBoundingClientRect();
   const scale = getLayoutScale(element);
   for (const child of Array.from(element.children)) {

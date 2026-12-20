@@ -14,6 +14,7 @@ import {
 } from '../../constants/sizes';
 import { IReqoreBreadcrumbsTheme, IReqoreTheme, TReqoreIntent } from '../../constants/theme';
 import { changeLightness, getReadableColor, getReadableColorFrom } from '../../helpers/colors';
+import { readWithoutTapAreas } from '../../helpers/layout';
 import { useReqoreTheme } from '../../hooks/useTheme';
 import { IReqoreComponent } from '../../types/global';
 import { IReqoreButtonProps } from '../Button';
@@ -184,7 +185,11 @@ const tabsSqueezed = (part: Element): boolean => {
   // its layout width, as the tabs list measures it: a transform on an ancestor scales neither
   const room = list ? parseFloat(getComputedStyle(list).width) : NaN;
 
-  return Number(part.dataset.tabsWidth) > room || part.scrollWidth > part.clientWidth + 0.5;
+  return (
+    Number(part.dataset.tabsWidth) > room ||
+    // a finger's area past a tab's edge is no overflow
+    readWithoutTapAreas(part, () => part.scrollWidth > part.clientWidth + 0.5)
+  );
 };
 
 /**

@@ -10,6 +10,7 @@ import ReqoreInput, { IReqoreInputProps } from '../../components/Input';
 import ReqoreSegmentedControl from '../../components/SegmentedControl';
 import {
   IReqorePanelAction,
+  IReqorePanelBottomAction,
   IReqorePanelProps,
   PANEL_PINNED_OVERLAP_PX,
   PANEL_TITLE_GAP_VAR,
@@ -32,7 +33,8 @@ import {
 import { expectDrawnRed, expectNotDrawnRed, openMenuItems } from '../utils/drawnRed';
 import { withTheCaptureSheetLifted } from '../utils/captureSheet';
 import { requiredElement } from '../utils/required';
-import { PHONE_STORY, PHONE_VIEWPORT } from '../utils/touchScreen';
+import { PHONE_STORY, PHONE_VIEWPORT, withTouchScreen } from '../utils/touchScreen';
+import { expectTapAreaBeside } from '../utils/tapArea';
 import { withViewport } from '../utils/viewport';
 import { findDrawnOverStickyHeader, stickyHeaderOf } from '../utils/stickyStacking';
 import {
@@ -5641,5 +5643,88 @@ export const APanelShrinksToItsParent: Story = {
     const rows = shrunk.querySelector<HTMLElement>('.reqore-panel-content')!;
     await expect(rows.scrollHeight).toBeGreaterThan(rows.clientHeight);
     await expect(bottomOf(plain.querySelector('.reqore-panel')!)).toBeGreaterThan(bottomOf(plain));
+  },
+};
+
+/** A card's small icon-only actions, each with a finger's area (`tapArea`), in its head and its bottom bar. */
+const TAP_AREA_HEAD_ACTIONS: IReqorePanelAction[] = [
+  { icon: 'EditLine', tooltip: 'Edit', className: 'tap-area-edit', size: 'small', tapArea: true },
+  {
+    icon: 'DeleteBinLine',
+    tooltip: 'Delete',
+    className: 'tap-area-delete',
+    intent: 'danger',
+    size: 'small',
+    tapArea: true,
+  },
+];
+
+const TAP_AREA_BOTTOM_ACTIONS: IReqorePanelBottomAction[] = [
+  { label: 'Cancel', size: 'small', position: 'left' },
+  {
+    icon: 'LinkM',
+    tooltip: 'Copy link',
+    className: 'tap-area-link',
+    size: 'small',
+    tapArea: true,
+    position: 'right',
+  },
+  { label: 'Save', intent: 'info', size: 'small', position: 'right' },
+];
+
+export const SmallActionsWithATapAreaKeepTheirLineOnAPhone: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          'Renders, on a phone (390px), a card whose head holds two small icon-only actions, Edit and Delete, and whose bottom bar holds small Cancel, Copy link and Save; each icon-only action has a finger\'s area (`tapArea`, 44px each way). They fit, so the head keeps both on its line with no "⋯" and the bottom bar keeps its one line, as with a mouse: the area reaches past an action\'s edge unseen and takes no room. A finger just above, below or beside Delete, or just above or below Copy link, still reaches it.',
+      },
+    },
+  },
+  render: () => (
+    <div style={{ padding: 16 }}>
+      <ReqorePanel
+        className='tap-area-card'
+        label='Nightly export'
+        icon='FileDownloadLine'
+        actions={TAP_AREA_HEAD_ACTIONS}
+        bottomActions={TAP_AREA_BOTTOM_ACTIONS}
+      >
+        <ReqoreP>Runs every night at two and writes the day's orders to the shared folder.</ReqoreP>
+      </ReqorePanel>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await withTouchScreen(async (touch) => {
+      const card = await waitFor(() => {
+        const found = canvasElement.querySelector<HTMLElement>('.tap-area-card');
+        expect(found?.querySelector('.tap-area-link')).toBeTruthy();
+        return found!;
+      });
+      // a fold or a stack comes within a frame or two of a resize, and a resize is told 200ms late
+      await new Promise((resolve) => setTimeout(resolve, 500));
+
+      await expect(card.querySelector('.reqore-control-group-overflow')).toBeNull();
+      const edit = requiredElement<HTMLElement>('.tap-area-card .tap-area-edit', 'Edit');
+      const remove = requiredElement<HTMLElement>('.tap-area-card .tap-area-delete', 'Delete');
+      for (const action of [edit, remove]) {
+        await expect(action.getBoundingClientRect().width).toBeGreaterThan(0);
+      }
+      const bar = requiredElement<HTMLElement>('.tap-area-card .reqore-panel-bottom-actions', 'the bar');
+      await expect(bar.dataset.stacked).toBeUndefined();
+
+      // the area is a touch screen's: where the browser is not one, there is nothing to reach
+      if (touch.real) {
+        await expectTapAreaBeside(remove, 'top');
+        await expectTapAreaBeside(remove, 'bottom');
+        await expectTapAreaBeside(remove, 'right');
+        const link = requiredElement<HTMLElement>('.tap-area-card .tap-area-link', 'Copy link');
+        await expectTapAreaBeside(link, 'top');
+        await expectTapAreaBeside(link, 'bottom');
+      }
+    });
   },
 };

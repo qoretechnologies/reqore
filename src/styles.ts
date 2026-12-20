@@ -1,6 +1,7 @@
 import { css } from 'styled-components';
 import { StyledTextEffect } from './components/Effect';
 import { reqoreMedia } from './constants/breakpoints';
+import { TAP_AREAS_AWAY_ATTRIBUTE } from './helpers/layout';
 import { StyledIconWrapper } from './components/Icon';
 import styled, { omitStyleProps } from './helpers/styled';
 
@@ -193,13 +194,20 @@ export const getTapAreaSize = (tapArea?: TReqoreTapArea): number | undefined =>
       ? tapArea
       : undefined;
 
+/** On an element that draws a tap area ({@link TapArea}), so a box around it that would cut the area can see it. */
+export const TAP_AREA_ATTRIBUTE = 'data-reqore-tap-area';
+
+/** The attribute an element drawing a tap area of `tapArea` carries ({@link TAP_AREA_ATTRIBUTE}), to spread on it. */
+export const tapAreaMark = (tapArea?: TReqoreTapArea): Record<string, string> =>
+  getTapAreaSize(tapArea) ? { [TAP_AREA_ATTRIBUTE]: '' } : {};
+
 /**
  * A control's tap area: under a coarse pointer only, an unseen `::after` centred on the control
  * reaches at least the area's px each way, so a finger that lands just beside a small control
  * still reaches it. What is drawn does not change, nor the control's size or place; with a mouse
  * nothing changes at all. The control stops clipping what it holds there (its own clip would cut
- * the area), and it must be positioned. An ancestor that clips its content cuts the area too: see
- * {@link TapAreaRoom}.
+ * the area), and it must be positioned, and it carries {@link tapAreaMark}. An ancestor that clips its content
+ * cuts the area too: see {@link TapAreaRoom}.
  */
 export const TapArea = (tapArea?: TReqoreTapArea) => {
   const size = getTapAreaSize(tapArea);
@@ -226,6 +234,12 @@ export const TapArea = (tapArea?: TReqoreTapArea) => {
         bottom: ${reach};
         left: ${reach};
         right: ${reach};
+      }
+
+      /* put away while a fit is read (readWithoutTapAreas): it takes no room, and is no overflow */
+      [${TAP_AREAS_AWAY_ATTRIBUTE}] &&::after,
+      &&[${TAP_AREAS_AWAY_ATTRIBUTE}]::after {
+        display: none;
       }
     }
   `;

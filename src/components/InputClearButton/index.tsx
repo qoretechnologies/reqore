@@ -5,7 +5,7 @@ import { settledTransition, SPRING_CONFIG } from '../../constants/animations';
 import { SIZE_TO_PX } from '../../constants/sizes';
 import styled, { omitStyleProps } from '../../helpers/styled';
 import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
-import { TapArea, TReqoreTapArea } from '../../styles';
+import { TapArea, tapAreaMark, TReqoreTapArea } from '../../styles';
 import { IReqoreButtonProps } from '../Button';
 import ReqoreIcon from '../Icon';
 
@@ -77,6 +77,7 @@ const ReqoreInputClearButton = ({
         wrapperSize={SIZE_TO_PX[size]}
         show={show}
         $tapArea={tapArea}
+        {...tapAreaMark(tapArea)}
         style={{
           opacity: styles.opacity,
         }}

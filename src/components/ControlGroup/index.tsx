@@ -30,9 +30,11 @@ import {
   getScrollableAncestor,
   getScrollportInset,
   getSurfaceBehind,
+  readWithoutTapAreas,
 } from '../../helpers/layout';
 import styled, { omitStyleProps } from '../../helpers/styled';
 import { useCloneThroughFragments } from '../../hooks/useCloneThroughFragments';
+import { TAP_AREA_ATTRIBUTE } from '../../styles';
 import { useReqoreTheme } from '../../hooks/useTheme';
 import {
   IReqoreIntent,
@@ -126,6 +128,8 @@ export interface IReqoreControlGroupStyle extends IReqoreControlGroupProps {
   $stickyTop?: number;
   /** Pinned: the colour behind the group, painted under its children. */
   $surface?: string;
+  /** `responsive`: what does not fit goes into its "⋯", and until then it scrolls sideways, never past its edge. */
+  $responsive?: boolean;
 }
 
 export const StyledReqoreControlGroup = styled(StyledEffect).withConfig({
@@ -243,6 +247,22 @@ export const StyledReqoreControlGroup = styled(StyledEffect).withConfig({
       }
     `;
   }}
+
+  ${({ $responsive }) =>
+    $responsive &&
+    css`
+      overflow-x: auto;
+
+      /* A finger's area past a control's edge (tapArea) is neither cut by the group nor scrolls it: under a
+         coarse pointer a group holding one draws all it holds. It still shrinks below what it holds, as a
+         scroll container does, so the fold sees what does not fit. */
+      @media ${reqoreMedia.coarsePointer} {
+        &:has([${TAP_AREA_ATTRIBUTE}]) {
+          overflow: visible;
+          min-width: 0;
+        }
+      }
+    `}
 `;
 
 /** A group that is not pinned: nothing measured. */
@@ -468,14 +488,17 @@ const ReqoreControlGroup = memo(
     }, [tellsFit, onFit]);
 
     const checkIfOverflowing = useCallback(() => {
+      const element = ref.current;
+
       return (
-        ref.current &&
+        element &&
         // At 40px too: a panel floors its folding group there, and a group at its floor that
         // stopped measuring kept what it had not folded yet, cut off by the group's edge.
-        ref.current.clientWidth >= 40 &&
+        element.clientWidth >= 40 &&
         !vertical &&
         responsive &&
-        ref.current.scrollWidth > ref.current.clientWidth
+        // a finger's area past a control's edge is no overflow
+        readWithoutTapAreas(element, () => element.scrollWidth > element.clientWidth)
       );
     }, [vertical, responsive, children]);
 
@@ -933,8 +956,8 @@ const ReqoreControlGroup = memo(
           as='div'
           {...rest}
           vertical={vertical}
+          $responsive={!!responsive}
           style={{
-            overflowX: responsive ? 'auto' : undefined,
             ...rest.style,
             // Folded to its "⋯" alone, the group is at least that button's width: there is nothing
             // left to fold, and a group squeezed narrower cut the button off (a page head on a phone).
