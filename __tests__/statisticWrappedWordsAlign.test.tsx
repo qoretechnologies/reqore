@@ -1,5 +1,5 @@
 import { cleanup, render } from '@testing-library/react';
-import { getContrast } from 'polished';
+import { getContrast, mix } from 'polished';
 import {
   ReqoreContent,
   ReqoreLayoutContent,
@@ -81,5 +81,45 @@ describe('a trend\'s arrow', () => {
 
     expect(tile.backgroundColor).toMatch(/^rgb\(/);
     expect(getContrast(words.color, tile.backgroundColor)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe('the quiet words of a statistic', () => {
+  test.each(['info', 'success', 'danger', 'warning'] as const)('read on a %s tile', (intent) => {
+    draw({ intent, flat: false });
+    const fill = getComputedStyle(document.querySelector('.reqore-statistic') as Element);
+
+    ['.reqore-statistic-label', '.reqore-statistic-description'].forEach((selector) => {
+      const { color, opacity } = getComputedStyle(document.querySelector(selector) as Element);
+      const drawn = getContrast(
+        mix(Number(opacity || 1), color, fill.backgroundColor),
+        fill.backgroundColor
+      );
+
+      // at 4.5:1, or at full strength where the fill leaves no more
+      expect(drawn >= 4.45 || opacity === '1').toBe(true);
+    });
+  });
+});
+
+describe("a statistic's icon", () => {
+  const iconColour = (props: Partial<IReqoreStatisticProps>) => {
+    draw({ icon: 'CheckLine', ...props });
+    const colour = getComputedStyle(
+      document.querySelector('.reqore-statistic-icon svg') as Element
+    ).color;
+    cleanup();
+
+    return colour;
+  };
+
+  test('is not drawn in the colour of the fill it sits on', () => {
+    // without a fill it takes the intent, on the intent's own fill it does not
+    expect(iconColour({ intent: 'success', flat: false })).not.toBe(
+      iconColour({ intent: 'success', transparent: true })
+    );
+    expect(iconColour({ intent: 'success', opacity: 0 })).toBe(
+      iconColour({ intent: 'success', transparent: true })
+    );
   });
 });

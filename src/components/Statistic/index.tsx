@@ -1,4 +1,4 @@
-import { rgba } from 'polished';
+import { getContrast, mix, rgba } from 'polished';
 import { forwardRef, memo, useCallback, useMemo, useRef } from 'react';
 import { css } from 'styled-components';
 import styled from '../../helpers/styled';
@@ -270,6 +270,20 @@ const StyledTrendArrow = styled.span<{ $size: number }>`
     transform: translateY(-50%);
   }
 `;
+
+/** The least opacity from `least` up at which words on the tile's fill still read (4.5:1), or 1. */
+const getQuietOpacity = (theme: IReqoreTheme, least: number): number => {
+  const fill = getPanelBackgroundColor(theme);
+  const words = getReadableColorOnFill(theme, true);
+
+  for (let opacity = least; opacity < 1; opacity += 0.05) {
+    if (getContrast(mix(opacity, words, fill), fill) >= 4.5) {
+      return Math.round(opacity * 100) / 100;
+    }
+  }
+
+  return 1;
+};
 
 const TREND_ICONS: Record<TReqoreStatisticTrendDirection, IReqoreIconName> = {
   up: 'ArrowUpSLine',
@@ -641,18 +655,28 @@ const ReqoreStatistic = memo(
       );
       /** The tile paints its fill: a see-through one is read on what it sits on. */
       const isFilled = hasBackground && !transparent && opacity !== 0;
+      // How faint the quiet words may be on the tile's own fill: an intent's (a pressed tile, a blue
+      // one) leaves less room than a dark surface, and a label at 0.7 of white was 2.9:1 on it.
+      const quietOpacity = useCallback(
+        (least: number) =>
+          intent && isFilled ? getQuietOpacity(theme, least) : least,
+        [theme, intent, isFilled]
+      );
       const labelTextEffect = useMemo(
         (): IReqoreEffect => ({
-          ...getSecondaryTextEffect(theme, 0.7),
+          ...getSecondaryTextEffect(theme, quietOpacity(0.7)),
           uppercase: theme.uppercaseLabels !== false,
           spaced: theme.uppercaseLabels !== false ? 1 : 0,
           ...labelEffect,
         }),
-        [theme, labelEffect]
+        [theme, labelEffect, quietOpacity]
       );
       const descriptionTextEffect = useMemo(
-        (): IReqoreEffect => ({ ...getSecondaryTextEffect(theme, 0.6), ...descriptionEffect }),
-        [theme, descriptionEffect]
+        (): IReqoreEffect => ({
+          ...getSecondaryTextEffect(theme, quietOpacity(0.6)),
+          ...descriptionEffect,
+        }),
+        [theme, descriptionEffect, quietOpacity]
       );
       const valueSize = useMemo(() => getOneHigherSize(size), [size]);
       // The size the parts are drawn at with room: the statistic's own, or as their headings
@@ -723,8 +747,8 @@ const ReqoreStatistic = memo(
       );
       const trendTextEffect = useMemo(
         (): IReqoreEffect =>
-          trendColor ? { color: trendColor } : getSecondaryTextEffect(theme, 0.6),
-        [trendColor, theme]
+          trendColor ? { color: trendColor } : getSecondaryTextEffect(theme, quietOpacity(0.6)),
+        [trendColor, theme, quietOpacity]
       );
 
       const trendIcon = useMemo(
@@ -807,7 +831,8 @@ const ReqoreStatistic = memo(
                 icon={icon}
                 size={size}
                 color={iconColor}
-                intent={iconColor ? undefined : intent}
+                // on the intent's own fill it is the words' colour: in the fill's it could not be seen
+                intent={iconColor || isFilled ? undefined : intent}
                 className='reqore-statistic-icon'
               />
             )}

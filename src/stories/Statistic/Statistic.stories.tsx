@@ -1,5 +1,5 @@
 import { StoryObj } from '@storybook/react';
-import { getContrast } from 'polished';
+import { getContrast, mix } from 'polished';
 import { useState } from 'react';
 import { expect, userEvent, waitFor } from 'storybook/test';
 import ReqoreStatistic, { IReqoreStatisticProps } from '../../components/Statistic';
@@ -1352,6 +1352,16 @@ export const PressedFromTheKeyboard: Story = {
     await userEvent.keyboard(' ');
     await waitFor(() => expect(shown()).toBe('Showing: Failing'));
     await expect(tile('Failing')).toHaveAttribute('aria-pressed', 'true');
+    // its label reads on the fill it takes, where it was as faint as on a dark tile: at 4.5:1, or as
+    // strong as the figure where the fill leaves no more
+    const label = tile('Failing').querySelector<HTMLElement>('.reqore-statistic-label')!;
+    await waitFor(() => {
+      const { opacity, color } = getComputedStyle(label);
+      const fill = getComputedStyle(tile('Failing')).backgroundColor;
+      const drawn = getContrast(mix(Number(opacity), color, fill), fill);
+      const figure = getContrast(getComputedStyle(tile('Failing')).color, fill);
+      expect(drawn).toBeGreaterThanOrEqual(Math.min(4.45, figure));
+    });
     // where focus is, in the focus ring
     await waitFor(() => expect(getComputedStyle(tile('Failing')).outlineStyle).toBe('solid'));
   },
