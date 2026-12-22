@@ -629,7 +629,7 @@ export const Disabled: Story = {
   parameters: {
     docs: {
       description: {
-        story: `Renders RichTextEditor in its disabled state. Focused from the keyboard and typed into, it changes nothing: the text stays as it was and no change is reported.`,
+        story: `Renders RichTextEditor in its disabled state. It takes no focus, from the keyboard or from a script, so it draws no focus ring; typing changes nothing and no change is reported.`,
       },
     },
   },
@@ -648,9 +648,11 @@ export const Disabled: Story = {
     });
     const before = editor.innerText;
 
-    // The mouse never reaches a disabled field, but its editable element could be focused from
-    // the keyboard.
+    // The mouse never reaches a disabled field, and neither does the focus.
     editor.focus();
+    await expect(editor).not.toHaveFocus();
+    await userEvent.tab();
+    await expect(editor).not.toHaveFocus();
     await userEvent.keyboard('abc');
 
     await expect(editor).toHaveAttribute('contenteditable', 'false');

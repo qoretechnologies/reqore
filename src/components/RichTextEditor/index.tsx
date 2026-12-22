@@ -614,9 +614,11 @@ const RefSafeSlateEditable = memo(
     // A disabled editor takes no typing. Slate has no `disabled`: its `readOnly` is what stops
     // input, so a disabled field is read-only to Slate while the field keeps its disabled look.
     // The mouse never reached it, but its editable element could still be focused from the
-    // keyboard and typed into.
+    // keyboard and typed into. And it takes no focus, from a script either: any `tabIndex` makes
+    // an element focusable, `-1` too, and a disabled field drew the ring of a focused one.
     if (props.disabled) {
       editableProps.readOnly = true;
+      delete editableProps.tabIndex;
     }
 
     return <Editable {...editableProps} />;

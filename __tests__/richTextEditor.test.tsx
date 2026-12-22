@@ -369,6 +369,14 @@ describe('a disabled editor', () => {
     expect(editor).not.toHaveAttribute('disabled');
   });
 
+  // Any `tabindex`, -1 too, lets a script focus it. That it takes no focus is the story's to check
+  // (`Form/RichTextEditor · Disabled`): jsdom focuses whatever has a `contenteditable`, `false` too.
+  test('has no tabindex, which would let it be focused', () => {
+    renderEditor({ disabled: true });
+
+    expect(document.querySelector('[data-slate-editor="true"]')).not.toHaveAttribute('tabindex');
+  });
+
   test('leaves an enabled editor editable, and a read-only one read-only', () => {
     const enabled = renderEditor({});
     expect(document.querySelector('[data-slate-editor="true"]')).toHaveAttribute(
