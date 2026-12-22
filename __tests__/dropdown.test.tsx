@@ -6,6 +6,7 @@ import {
   ReqoreDropdown,
   ReqoreInput,
   ReqoreLayoutContent,
+  ReqoreTextarea,
   ReqoreUIProvider,
 } from '../src';
 import { IReqoreInputProps } from '../src/components/Input';
@@ -1231,4 +1232,25 @@ test("<Dropdown /> keeps an item's own data off the button it renders", () => {
     expect.objectContaining({ label: 'Retry three times', value, metadata: { source: 'preset' } }),
     expect.anything()
   );
+});
+
+test('A dropdown opened from a text area shows no caret of its own, and the icon it is given', () => {
+  const draw = (props = {}) =>
+    render(
+      <ReqoreUIProvider>
+        <ReqoreLayoutContent>
+          <ReqoreContent>
+            <ReqoreDropdown component={ReqoreTextarea} items={[{ label: 'Hello' }]} {...props} />
+          </ReqoreContent>
+        </ReqoreLayoutContent>
+      </ReqoreUIProvider>
+    );
+
+  const plain = draw();
+  expect(document.querySelectorAll('.reqore-textarea')).toHaveLength(1);
+  expect(document.querySelectorAll('.reqore-icon')).toHaveLength(0);
+  plain.unmount();
+
+  draw({ icon: 'SearchLine' });
+  expect(document.querySelectorAll('.reqore-icon')).toHaveLength(1);
 });
