@@ -208,6 +208,12 @@ export const tapAreaMark = (tapArea?: TReqoreTapArea): Record<string, string> =>
  * nothing changes at all. The control stops clipping what it holds there (its own clip would cut
  * the area), and it must be positioned, and it carries {@link tapAreaMark}. An ancestor that clips its content
  * cuts the area too: see {@link TapAreaRoom}.
+ *
+ * The area is no part of any box's scroll range: the control is laid out on its own there
+ * (`contain: layout`), so what reaches past it is drawn and reached but scrolls nothing. A box the
+ * control ends, a panel's content, a form's group, could be pushed a few px sideways or down by a
+ * finger before. The control has no baseline of its own there: in a row aligned by baseline it
+ * sits on its lower edge.
  */
 export const TapArea = (tapArea?: TReqoreTapArea) => {
   const size = getTapAreaSize(tapArea);
@@ -225,6 +231,7 @@ export const TapArea = (tapArea?: TReqoreTapArea) => {
     @media ${reqoreMedia.coarsePointer} {
       && {
         overflow: visible;
+        contain: layout;
       }
 
       &&::after {

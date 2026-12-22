@@ -9,6 +9,7 @@ import {
   ReqoreLayoutContent,
   ReqorePanel,
   ReqorePopover,
+  ReqoreTag,
   ReqoreTextarea,
   ReqoreUIProvider,
 } from '../src';
@@ -48,7 +49,12 @@ const reachOf = (element: Element): number | undefined => {
 };
 
 const opensUnderACoarsePointer = (element: Element) =>
-  /\{overflow:visible;?\}/.test(coarseRulesOf(element));
+  /\{overflow:visible;?(contain:layout;?)?\}/.test(coarseRulesOf(element));
+
+/** Whether the element is laid out on its own under a coarse pointer: what reaches past it
+    scrolls nothing. */
+const containsItsReach = (element: Element) =>
+  /\{[^{}]*contain:layout;?\}/.test(coarseRulesOf(element));
 
 describe("a control's tap area", () => {
   afterEach(() => cleanup());
@@ -144,6 +150,39 @@ describe("a control's tap area", () => {
     expect(opensUnderACoarsePointer(fieldWrapper)).toBe(true);
     expect(opensUnderACoarsePointer(textareaWrapper)).toBe(true);
     expect(coarseRulesOf(plain.closest('.reqore-control-wrapper')!)).toBe('');
+  });
+
+  /* An abspos box reaching past a control widens what scrolls around it: a panel's content ending
+     in a button with an area could be pushed a few px sideways and down by a finger. jsdom lays
+     nothing out, so this reads the rule; `Utilities/Tap Area` checks the range on a phone. */
+  test('scrolls nothing: a control with an area is laid out on its own', () => {
+    const noop = () => undefined;
+
+    renderInUI(
+      <>
+        <ReqoreButton className='with-area' icon='AddLine' size='small' tapArea />
+        <ReqoreButton className='without-area' icon='AddLine' size='small' />
+        <ReqoreInput value='Invoices' onChange={noop} onClearClick={noop} clearButtonTapArea />
+        <ReqoreTag
+          label='failed'
+          actions={[{ icon: 'EditLine', className: 'tag-action', tapArea: true }]}
+          onRemoveClick={noop}
+          removeTapArea
+        />
+      </>
+    );
+
+    expect(containsItsReach(document.querySelector('.with-area')!)).toBe(true);
+    expect(containsItsReach(document.querySelector('.reqore-clear-input-button')!)).toBe(true);
+    expect(containsItsReach(document.querySelector('.tag-action')!)).toBe(true);
+    expect(containsItsReach(document.querySelector('.reqore-tag-remove')!)).toBe(true);
+    // a control without an area keeps its baseline everywhere
+    expect(coarseRulesOf(document.querySelector('.without-area')!)).toBe('');
+    // a box that only makes room for an area is not contained: it keeps its baseline
+    const field = document
+      .querySelector('.reqore-clear-input-button')!
+      .closest('.reqore-control-wrapper')!;
+    expect(containsItsReach(field)).toBe(false);
   });
 
   test("reaches a date picker's clear button, drawn as a field or as a button", () => {
