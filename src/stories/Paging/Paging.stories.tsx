@@ -1,6 +1,7 @@
 import { StoryObj } from '@storybook/react';
 import { useState } from 'react';
 import { useMount } from 'react-use';
+import { expect, waitFor } from 'storybook/test';
 import { ReqorePagination } from '../../components/Paging';
 import { ReqoreControlGroup, ReqoreTag, useReqorePaging } from '../../index';
 import { TestTableItem, tableData } from '../../mock/tableData';
@@ -345,10 +346,13 @@ export const InfiniteWithAutoScroll: Story = {
 
 export const InfiniteWithAutoLoad: Story = {
   parameters: {
+    // the size the play runs at: a taller window has the button in view again, and the list loads more
+    // and scrolls while the picture is taken
+    qlip: { viewport: { width: 1200, height: 900 } },
     docs: {
       description: {
         story:
-          'Renders Pagination with infinite scroll and auto-load enabled.',
+          'Renders Pagination with infinite scroll and auto-load enabled. More items load by themselves while the button is in view, and the list scrolls to their end.',
       },
     },
   },
@@ -368,5 +372,31 @@ export const InfiniteWithAutoLoad: Story = {
       infinite: true,
       itemsPerPage: 20,
     },
+  },
+  play: async ({ canvasElement }) => {
+    const items = () => canvasElement.querySelectorAll('.reqore-tag').length;
+    // a page is 20, and the button's badge may be a tag too
+    await waitFor(() => expect(items()).toBeGreaterThanOrEqual(40));
+
+    // the scroll to the end of what loaded is smooth: the story ends once nothing has moved for a while
+    const state = () =>
+      `${items()} ${canvasElement.querySelector('.reqore-tag')!.getBoundingClientRect().top}`;
+    let last = state();
+    let since = performance.now();
+    await waitFor(
+      () => {
+        const now = state();
+        if (now !== last) {
+          last = now;
+          since = performance.now();
+        }
+        expect(performance.now() - since).toBeGreaterThan(500);
+      },
+      { timeout: 8000, interval: 50 }
+    );
+
+    // it stopped with more to load, the first items scrolled out of view
+    expect(canvasElement.querySelector('.reqore-auto-scroll-target')).not.toBeNull();
+    expect(canvasElement.querySelector('.reqore-tag')!.getBoundingClientRect().top).toBeLessThan(0);
   },
 };
