@@ -77,6 +77,14 @@ const StyledAvatarGroup = styled.div<IStyledAvatarGroupProps>`
 
   > .reqore-avatar:not(:first-child) {
     margin-left: -${({ $overlap }) => $overlap}px;
+
+    /* In the middle of the part that shows, not of the circle: under the one before it, "GH" lost
+       its first letter's edge. A picture fills its circle, so it stays where it is. */
+    > .reqore-avatar-initials,
+    > .reqore-avatar-icon {
+      position: relative;
+      left: ${({ $overlap }) => ($overlap + AVATAR_GROUP_RING_PX) / 2}px;
+    }
   }
 
   ${({ $count }) =>

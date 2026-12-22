@@ -113,13 +113,13 @@ export const Overlap: Story = {
     docs: {
       description: {
         story:
-          'Renders three groups of the same people: `overlap={0}` (side by side, the rings touching), the default (a quarter of a circle) and `overlap={16}` (half of one).',
+          'Renders three groups of the same people: `overlap={0}` (side by side, the rings touching), the default (a quarter of a circle) and `overlap={12}`. The letters and the person icon sit in the middle of the part of their circle that shows, so none is cut.',
       },
     },
   },
   render: () => (
     <ReqoreControlGroup vertical fluid={false}>
-      {[0, undefined, 16].map((overlap) => (
+      {[0, undefined, 12].map((overlap) => (
         <ReqoreAvatarGroup key={String(overlap)} overlap={overlap}>
           {people()}
         </ReqoreAvatarGroup>
@@ -133,7 +133,22 @@ export const Overlap: Story = {
       return Math.round(first.right - second.left);
     });
 
-    await expect(overlaps).toEqual([0, 8, 16]);
+    await expect(overlaps).toEqual([0, 8, 12]);
+
+    // no letter is under the circle before it
+    for (const group of groups) {
+      const circles = circlesOf(group);
+
+      circles.slice(1).forEach((circle, index) => {
+        const drawn = circle.querySelector('.reqore-avatar-initials, .reqore-avatar-icon');
+        const words = document.createRange();
+        words.selectNodeContents(drawn!);
+
+        expect(words.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+          circles[index].getBoundingClientRect().right
+        );
+      });
+    }
   },
 };
 

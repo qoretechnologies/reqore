@@ -42,6 +42,17 @@ describe('ReqoreAvatarGroup', () => {
     expect(document.querySelector('.reqore-avatar-group')).toHaveAttribute('role', 'group');
   });
 
+  test('draws initials in the middle of the part of their circle that shows', () => {
+    draw(<People overlap={12} />);
+    const [first, ...rest] = circles().map(
+      (circle) => getComputedStyle(circle.querySelector('.reqore-avatar-initials')!).left
+    );
+
+    // the first is under no other; the rest move by half of the 12px and the 2px ring over them
+    expect(first).not.toBe('7px');
+    expect(rest).toEqual(['7px', '7px', '7px', '7px']);
+  });
+
   test('draws max circles at most, a "+N" standing for the rest', () => {
     draw(<People max={4} />);
 
