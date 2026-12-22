@@ -1,9 +1,13 @@
 import { renderHook } from '@testing-library/react';
 import { ReqoreUIProvider, useLatestZIndex } from '../../src';
 
-test('useLatestZIndex returns incremental z indexes', () => {
-  const wrapper = ({ children }: any) => <ReqoreUIProvider>{children}</ReqoreUIProvider>;
-  const { result } = renderHook(() => useLatestZIndex(), { wrapper });
+const wrapper = ({ children }: any) => <ReqoreUIProvider>{children}</ReqoreUIProvider>;
 
-  expect(result.current).toEqual(9002);
+test('useLatestZIndex returns incremental z indexes', () => {
+  const { result } = renderHook(() => [useLatestZIndex(), useLatestZIndex()], { wrapper });
+  const [first, second] = result.current;
+
+  // over everything the page itself stacks, and each asked for after another is over it
+  expect(first).toBeGreaterThan(9000);
+  expect(second).toBeGreaterThan(first);
 });

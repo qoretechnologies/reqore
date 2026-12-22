@@ -265,6 +265,15 @@ export const StyledReqoreControlGroup = styled(StyledEffect).withConfig({
     `}
 `;
 
+/** Tells a pinned group (`sticky`) the theme it is in, and each one after it. Draws nothing. */
+const PinnedThemeListener = memo(({ onTheme }: { onTheme: (theme: IReqoreTheme) => void }) => {
+  const theme = useReqoreTheme();
+
+  useLayoutEffect(() => onTheme(theme), [theme, onTheme]);
+
+  return null;
+});
+
 /** A group that is not pinned: nothing measured. */
 const NOT_PINNED: { inset: number; surface?: string } = Object.freeze({ inset: 0 });
 
@@ -408,9 +417,10 @@ const ReqoreControlGroup = memo(
     /* Pinned (`sticky`): the line it pins to and the colour it paints. Sticky resolves below the scroll area's
        padding, and what scrolls under the group showed through that gap above it, so the padding is taken off
        its top, as a panel's sticky title does. Measured again as the area is resized (its padding can follow
-       the window) and with the theme (the colour behind follows it). */
+       the window) and with the theme (the colour behind follows it), which only a pinned group listens to
+       (`PinnedThemeListener`): read here, every group on the page drew again whenever the theme did. */
     const stickyLine = sticky === true ? 0 : typeof sticky === 'number' ? sticky : undefined;
-    const theme = useReqoreTheme();
+    const [theme, setTheme] = useState<IReqoreTheme | undefined>(undefined);
     const [stickyPlace, setStickyPlace] = useState<{ inset: number; surface?: string }>(NOT_PINNED);
 
     useLayoutEffect(() => {
@@ -952,6 +962,7 @@ const ReqoreControlGroup = memo(
             size='auto'
           ></ReqoreDrawer>
         ) : null}
+        {stickyLine === undefined ? null : <PinnedThemeListener onTheme={setTheme} />}
         <StyledReqoreControlGroup
           as='div'
           {...rest}
