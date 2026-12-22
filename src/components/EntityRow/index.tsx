@@ -183,10 +183,11 @@ export interface IReqoreEntityRowProps
    *
    * With `'start'`, actions beside the label have their middle on the middle of its first line, whatever
    * their size. A button taller than the line reaches over the row's top padding, never past the row's
-   * edge: a row with less padding than that (`padded={false}`) gives its words the room that is missing.
+   * edge: a row with less padding than that (`padded={false}`) gives its words the room that is missing,
+   * which makes one with a description about 7px taller at `small` and 10px at `normal`.
    * A `label` that is a node of its own is met at its first line of text, and one with no text in it (a
    * picture alone) at its bottom edge: give such a row `'center'`. A label that is a flex row is met at its
-   * first item, so centre its items on each other.
+   * first item, so centre its items on each other; a dot beside words leaves the actions about 1.5px off.
    */
   verticalAlign?: 'center' | 'start';
   /** What the menu button of `narrowActions='menu'` is called (its accessible name and tooltip). */
