@@ -4,9 +4,11 @@ import { expect, fireEvent, fn, userEvent, waitFor } from 'storybook/test';
 import ReqoreControlGroup from '../../components/ControlGroup';
 import ReqoreEntityRow, { IReqoreEntityRowProps } from '../../components/EntityRow';
 import { ReqoreP } from '../../components/Paragraph';
+import ReqoreTag from '../../components/Tag';
 import { TOUCH_TARGET_PX, TSizes } from '../../constants/sizes';
 import { StoryMeta } from '../utils';
 import { expectControlsInside } from '../utils/controlsInside';
+import { expectGlowsWhole, GlowingDot } from '../utils/glowingDot';
 import {
   expectRowActionsMenuClosed,
   expectRowActionsMenuItems,
@@ -1938,5 +1940,122 @@ export const ALineEndMenuTakesNoHeightOfItsOwnOnAPhone: Story = {
     await withTouchScreen(async () => {
       await expectLineEndMenuTakesNoHeight(canvasElement);
     });
+  },
+};
+
+export const AStatusDotKeepsItsGlow: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders three rows whose status is a colored dot with a soft glow, then words: under the label, under a label whose status is too long for the row, and in the label itself. Each glow is round on every side, and the long status ends in an ellipsis.',
+      },
+    },
+  },
+  render: () => (
+    <div className='glow-list' style={{ width: 340, maxWidth: '100%', overflowX: 'auto' }}>
+      <ReqoreControlGroup vertical fluid gapSize='small'>
+        <ReqoreEntityRow
+          fluid
+          wrap={false}
+          label='Order 982144'
+          metadata={<span><GlowingDot intent='danger' />Failed</span>}
+          metadataEffect={{ opacity: 1 }}
+        />
+        <ReqoreEntityRow
+          fluid
+          wrap={false}
+          label='Order 982145'
+          metadata={
+            <span className='glow-long'>
+              <GlowingDot intent='warning' />
+              Waiting for the supplier to answer the second request
+            </span>
+          }
+          metadataEffect={{ opacity: 1 }}
+        />
+        <ReqoreEntityRow
+          fluid
+          wrap={false}
+          label={<span><GlowingDot intent='success' />Order 982146</span>}
+          description='Paid in full'
+        />
+      </ReqoreControlGroup>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await expectGlowsWhole(canvasElement, '.reqore-entity-row');
+  },
+};
+
+export const ATextTagStartsOnTheTitlesEdge: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders two small rows in 14px text, each with an icon, a title and a status under it. The status is a text tag, a plain word in one row and with a dot in the other, and starts on the edge its title starts on. The icon is centered on the first line of the title.',
+      },
+    },
+  },
+  render: () => (
+    <div style={{ width: 340, maxWidth: '100%', fontSize: 14 }}>
+      <ReqoreControlGroup vertical fluid gapSize='small'>
+        <ReqoreEntityRow
+          fluid
+          className='text-tag-row'
+          verticalAlign='start'
+          size='small'
+          icon='TruckLine'
+          iconHasBackground={false}
+          label='Order dispatch'
+          metadata={<ReqoreTag size='small' appearance='text' intent='success' label='Running' />}
+          metadataEffect={{ opacity: 1 }}
+        />
+        <ReqoreEntityRow
+          fluid
+          className='text-tag-row'
+          verticalAlign='start'
+          size='small'
+          icon='InboxLine'
+          iconHasBackground={false}
+          label='Order returns'
+          metadata={
+            <ReqoreTag
+              size='small'
+              appearance='text'
+              intent='danger'
+              label='Stopped'
+              leftIconProps={{ icon: 'CircleFill', size: '8px' }}
+            />
+          }
+          metadataEffect={{ opacity: 1 }}
+        />
+      </ReqoreControlGroup>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const rows = await waitFor(() => {
+      const found = Array.from(canvasElement.querySelectorAll<HTMLElement>('.text-tag-row'));
+      expect(found).toHaveLength(2);
+      return found;
+    });
+
+    for (const row of rows) {
+      const words = document.createRange();
+      words.selectNodeContents(row.querySelector('.reqore-entity-row-label span')!);
+      const title = words.getBoundingClientRect();
+      const tag = row.querySelector<HTMLElement>('.reqore-tag')!;
+      const first = tag.querySelector('svg') ?? tag.querySelector('.reqore-tag-content') ?? tag;
+      const drawn = document.createRange();
+      drawn.selectNodeContents(first);
+      const starts = first.tagName === 'svg' ? first.getBoundingClientRect() : drawn.getBoundingClientRect();
+      expect(Math.abs(starts.left - title.left), 'one edge').toBeLessThanOrEqual(1);
+
+      const icon = row.querySelector('.reqore-entity-row-icon svg')!.getBoundingClientRect();
+      expect(
+        Math.abs(icon.top + icon.height / 2 - (title.top + title.height / 2)),
+        'the icon is on the line of the title'
+      ).toBeLessThanOrEqual(1);
+    }
   },
 };

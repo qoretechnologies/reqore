@@ -7,6 +7,7 @@ import { ReqorePopover, useReqoreTheme } from '../..';
 import { reqoreMedia } from '../../constants/breakpoints';
 import { CONTROL_ICON_OPACITY } from '../../constants/colors';
 import { SYSTEM_FONT } from '../../constants/fonts';
+import { ReqoreFlushTextTagContext } from '../../context/FlushTextTagContext';
 import { IReqoreSurface, ReqoreSurfaceContext } from '../../context/SurfaceContext';
 import {
   BADGE_RADIUS_FROM_RADIUS_SIZE,
@@ -306,7 +307,8 @@ export interface IReqoreCustomTagProps
    * on the edge the words beside it start on (a value in a column, a state beside a name). A leading
    * icon keeps the tag's own gap to the label; `leftIconProps` sizes it (a small dot:
    * `{ size: '8px' }`) and can widen the gap (`margin: 'right'`, `marginSize`). A solid or a soft tag
-   * keeps its inset, which its fill needs, so it ignores this.
+   * keeps its inset, which its fill needs, so it ignores this. On by default in the text of a
+   * `ReqoreEntityRow` and a `ReqoreSeverityRow`; `flush={false}` keeps the inset there.
    */
   flush?: boolean;
   /**
@@ -1197,6 +1199,8 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
       inheritCustomTheme
     );
 
+    const flushTextTag = useContext(ReqoreFlushTextTagContext);
+
     // If color or intent was specified, set the color
     const getCustomColor = useCallback(
       (itemIntent?: TReqoreIntent): TReqoreHexColor => {
@@ -1219,7 +1223,7 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
 
     const hasLeftIcon = !!leftIcon || !!leftIconProps?.image;
     // flush is a text tag's: a solid or a soft one keeps the inset its fill needs
-    const isFlush = !!flush && appearance === 'text';
+    const isFlush = (flush ?? flushTextTag) && appearance === 'text';
     const hasRightIcon = !!rightIcon || !!rightIconProps?.image;
 
     /* A cap only truncates when there is nothing else already deciding the label's

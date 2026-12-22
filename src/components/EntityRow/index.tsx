@@ -53,6 +53,7 @@ import ReqoreRowActionsMenu, {
 } from '../RowActionsMenu';
 import { ReqoreTooltipComponent } from '../TooltipComponent';
 import { IReqoreAvatarProps, ReqoreAvatar } from '../Avatar';
+import { ReqoreRowText } from '../RowText';
 
 export interface IReqoreEntityRowAction
   extends Omit<IReqoreButtonProps, 'children'>,
@@ -462,28 +463,6 @@ const StyledLabelLine = styled.div<{ $wrap: boolean }>`
   font-weight: 500;
 `;
 
-// `text-overflow: ellipsis` only works on the actual text-bearing element,
-// not its wrapper. Cascade into the inner <ReqoreP>/<ReqoreSpan> via `& > *`
-// so the `…` glyph appears. The wrapper itself stays a flex item that can
-// shrink below its content (`min-width: 0; flex: 1 1 auto`).
-const StyledTextSlot = styled.div<{ $wrap: boolean }>`
-  min-width: 0;
-  ${({ $wrap }) =>
-    !$wrap &&
-    css`
-      flex: 1 1 auto;
-      overflow: hidden;
-
-      & > * {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        display: block;
-        max-width: 100%;
-      }
-    `}
-`;
-
 const ReqoreEntityRow = memo(
   forwardRef<HTMLDivElement, IReqoreEntityRowProps>(
     (
@@ -529,6 +508,9 @@ const ReqoreEntityRow = memo(
     ) => {
       const theme = useReqoreTheme('main', customTheme, undefined, undefined, inheritCustomTheme);
       const secondarySize = useMemo(() => getOneLessSize(size), [size]);
+      /* A row aligned to its label's first line needs that line as tall as the label's own text: the mark and
+         the actions sit on it. */
+      const titleLineSize = verticalAlign === 'start' ? size : undefined;
       const descriptionTextEffect = useMemo(
         (): IReqoreEffect => ({ ...getSecondaryTextEffect(theme, 0.7), ...descriptionEffect }),
         [theme, descriptionEffect]
@@ -772,11 +754,11 @@ const ReqoreEntityRow = memo(
               $size={size}
             >
               <StyledLabelLine $wrap={wrap} className='reqore-entity-row-label'>
-                <StyledTextSlot $wrap={wrap}>
+                <ReqoreRowText wrap={wrap} size={titleLineSize}>
                   <ReqoreSpan size={size} effect={labelEffect}>
                     {label}
                   </ReqoreSpan>
-                </StyledTextSlot>
+                </ReqoreRowText>
                 {hasBadge && <ButtonBadge size={size} content={badge} margin='none' />}
               </StyledLabelLine>
               {lineEndMenus.length > 0 && (
@@ -785,7 +767,7 @@ const ReqoreEntityRow = memo(
                 </ReqoreControlGroup>
               )}
               {description && (
-                <StyledTextSlot $wrap={wrap}>
+                <ReqoreRowText wrap={wrap}>
                   <ReqoreP
                     as={getReqoreTextElement(description)}
                     size={secondarySize}
@@ -794,10 +776,10 @@ const ReqoreEntityRow = memo(
                   >
                     {description}
                   </ReqoreP>
-                </StyledTextSlot>
+                </ReqoreRowText>
               )}
               {metadata && (
-                <StyledTextSlot $wrap={wrap}>
+                <ReqoreRowText wrap={wrap}>
                   <ReqoreSpan
                     size={secondarySize}
                     effect={{ opacity: 0.5, ...metadataEffect }}
@@ -805,7 +787,7 @@ const ReqoreEntityRow = memo(
                   >
                     {metadata}
                   </ReqoreSpan>
-                </StyledTextSlot>
+                </ReqoreRowText>
               )}
             </StyledBody>
             {actionsAsMenu && (
