@@ -3383,6 +3383,13 @@ export const LongContentClampedToMaxCellHeight: Story = {
       if (!overlays.length) throw new Error('no "Show more" overlay rendered');
     });
 
+    /* What a capped cell folds is its end: the cell starts at its first line, whole. */
+    for (const overlay of canvasElement.querySelectorAll('.reqore-table-cell-expand')) {
+      const cell = overlay.parentElement!;
+      const first = cell.firstElementChild!.getBoundingClientRect();
+      expect(first.top).toBeGreaterThanOrEqual(cell.getBoundingClientRect().top);
+    }
+
     await expectTableContentWithinItsRows(canvasElement);
   },
 };
