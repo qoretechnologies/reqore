@@ -1,4 +1,5 @@
 import { cleanup, render } from '@testing-library/react';
+import { getContrast } from 'polished';
 import {
   ReqoreContent,
   ReqoreLayoutContent,
@@ -60,5 +61,25 @@ describe('words that wrap in a statistic', () => {
     expect(description.whiteSpace).toBe('normal');
     expect(description.overflowWrap).toBe('break-word');
     expect(description.wordBreak).toBe('normal');
+  });
+});
+
+describe('a trend\'s arrow', () => {
+  test('is in the line of its words, before the first', () => {
+    draw();
+    const words = document.querySelector('.reqore-statistic-trend > span') as Element;
+
+    expect(words.querySelector('.reqore-icon')).toBeTruthy();
+    expect(words.firstElementChild).toContainElement(words.querySelector<HTMLElement>('.reqore-icon'));
+    expect(words.lastChild).toHaveTextContent('Up 4% against the month before');
+  });
+
+  test.each(['up', 'down', 'neutral'] as const)('and its words read on the tile, going %s', (direction) => {
+    draw({ flat: false, trend: { direction, value: '4%' } });
+    const tile = getComputedStyle(document.querySelector('.reqore-statistic') as Element);
+    const words = getComputedStyle(document.querySelector('.reqore-statistic-trend > span') as Element);
+
+    expect(tile.backgroundColor).toMatch(/^rgb\(/);
+    expect(getContrast(words.color, tile.backgroundColor)).toBeGreaterThanOrEqual(4.5);
   });
 });

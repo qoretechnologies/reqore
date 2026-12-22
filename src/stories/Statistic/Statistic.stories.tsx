@@ -1,4 +1,5 @@
 import { StoryObj } from '@storybook/react';
+import { getContrast } from 'polished';
 import { useState } from 'react';
 import { expect, userEvent, waitFor } from 'storybook/test';
 import ReqoreStatistic, { IReqoreStatisticProps } from '../../components/Statistic';
@@ -1071,7 +1072,33 @@ const linesOf = (element: HTMLElement) => {
   const words = document.createRange();
   words.selectNodeContents(element);
 
-  return Array.from(words.getClientRects()).filter((line) => line.width > 0);
+  // one box per line: an icon drawn in a line, whose box may have no height, is part of it
+  return Array.from(words.getClientRects())
+    .filter((line) => line.width > 0)
+    .reduce<DOMRect[]>((lines, box) => {
+      const holds = (outer: DOMRect, inner: DOMRect) => {
+        const middle = inner.top + inner.height / 2;
+        return outer.top < middle && middle < outer.bottom;
+      };
+      const at = lines.findIndex((line) => holds(line, box) || holds(box, line));
+
+      if (at === -1) return [...lines, box];
+
+      const line = lines[at];
+      const left = Math.min(line.left, box.left);
+      const top = Math.min(line.top, box.top);
+
+      return lines.map((other, index) =>
+        index === at
+          ? new DOMRect(
+              left,
+              top,
+              Math.max(line.right, box.right) - left,
+              Math.max(line.bottom, box.bottom) - top
+            )
+          : other
+      );
+    }, []);
 };
 
 const WRAPPING_ALIGNS = ['left', 'center', 'right'] as const;
@@ -1081,7 +1108,7 @@ export const WrappedWordsFollowTheAlignment: Story = {
     docs: {
       description: {
         story:
-          'Renders three 200px tiles, aligned left, centred and right, each with a description and a trend too long for one line. Every line of the label, the description and the trend sits where its tile is aligned: a wrapped description in a centred tile is centred under its figure, line by line.',
+          'Renders three 200px tiles, aligned left, centred and right, each with a description and a trend too long for one line. Every line of the label, the description and the trend sits where its tile is aligned: a wrapped description in a centred tile is centred under its figure, line by line. The trend\'s arrow is on the line of its first word, just before it.',
       },
     },
   },
@@ -1135,6 +1162,24 @@ export const WrappedWordsFollowTheAlignment: Story = {
             ]);
           }
         }
+
+        // the trend's arrow goes with its words: on their first line, before the first
+        const trend = tile.querySelector<HTMLElement>('.reqore-statistic-trend')!;
+        const arrow = trend.querySelector('svg')!.getBoundingClientRect();
+        const words = document.createRange();
+        words.selectNodeContents(trend.querySelector<HTMLElement>(':scope > span')!.lastChild!);
+        const firstLine = words.getClientRects()[0];
+        expect(linesOf(trend.querySelector<HTMLElement>(':scope > span')!).length).toBeGreaterThan(1);
+        expect(Math.abs(arrow.top + arrow.height / 2 - (firstLine.top + firstLine.height / 2))).toBeLessThan(2);
+        expect(firstLine.left - arrow.right, `${align}: the arrow is by its words`).toBeLessThan(8);
+        expect(firstLine.left).toBeGreaterThanOrEqual(arrow.right);
+        // and they read on the tile
+        expect(
+          getContrast(
+            getComputedStyle(trend.querySelector(':scope > span')!).color,
+            getComputedStyle(tile).backgroundColor
+          )
+        ).toBeGreaterThanOrEqual(4.5);
 
         // and the description's box is where its tile puts it: under the figure, centred with it
         if (align === 'center') {

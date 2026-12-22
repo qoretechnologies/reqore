@@ -3,6 +3,7 @@ import { forwardRef, memo, useCallback, useMemo, useRef } from 'react';
 import { css } from 'styled-components';
 import styled from '../../helpers/styled';
 import {
+  GAP_FROM_SIZE,
   HEADER_SIZE_TO_NUMBER,
   ICON_FROM_SIZE,
   PADDING_FROM_SIZE,
@@ -15,6 +16,7 @@ import {
   getFocusRingColor,
   getPanelBackgroundColor,
   getPanelHairlineColor,
+  getReadableAccentColor,
   getReadableColorOnFill,
   getSecondaryTextEffect,
 } from '../../helpers/colors';
@@ -248,6 +250,27 @@ interface IStyledStatisticWrapper {
   $figureSize?: number;
 }
 
+/**
+ * The trend's arrow in the line of its words, before the first: it wraps and aligns with them, where an arrow
+ * beside them stood alone at the left of a centred or right-aligned trend. It takes no height of its own, so
+ * the line is as tall as its words, and it is centred on the line (a third of the text's size over the baseline).
+ */
+const StyledTrendArrow = styled.span<{ $size: number }>`
+  display: inline-block;
+  position: relative;
+  width: ${({ $size }) => $size}px;
+  height: 0;
+  margin-right: ${GAP_FROM_SIZE.micro}px;
+  vertical-align: 0.35em;
+
+  & > * {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform: translateY(-50%);
+  }
+`;
+
 const TREND_ICONS: Record<TReqoreStatisticTrendDirection, IReqoreIconName> = {
   up: 'ArrowUpSLine',
   down: 'ArrowDownSLine',
@@ -309,6 +332,8 @@ const StyledStatisticWrapper = styled(StyledEffect)<IStyledStatisticWrapper>`
   & .reqore-statistic-trend {
     flex: 0 1 auto;
     flex-wrap: wrap;
+    /* as tall as its arrow, which takes no height in its line of words */
+    min-height: ${({ size }) => ICON_FROM_SIZE[getOneLessSize(size)]}px;
   }
   /* Wrap rather than ellipsis — KPI tiles benefit from the operator
      seeing the whole sub-line rather than a clipped fragment. A label
@@ -609,6 +634,13 @@ const ReqoreStatistic = memo(
         ),
         [size, theme]
       );
+      const hasBackground = useMemo(
+        () =>
+          !!(effect || rounded || flat !== undefined || transparent || opacity !== undefined || raised),
+        [effect, rounded, flat, transparent, opacity, raised]
+      );
+      /** The tile paints its fill: a see-through one is read on what it sits on. */
+      const isFilled = hasBackground && !transparent && opacity !== 0;
       const labelTextEffect = useMemo(
         (): IReqoreEffect => ({
           ...getSecondaryTextEffect(theme, 0.7),
@@ -672,15 +704,27 @@ const ReqoreStatistic = memo(
         [suffixEffect]
       );
 
-      const hasBackground = useMemo(
-        () =>
-          !!(effect || rounded || flat !== undefined || transparent || opacity !== undefined || raised),
-        [effect, rounded, flat, transparent, opacity, raised]
-      );
-
       const trendIntent = useMemo(
         () => (trend ? trend.intent || TREND_DEFAULT_INTENTS[trend.direction] : undefined),
         [trend]
+      );
+
+      // Its colour as words: moved until it reads on the tile, where a raw green was under 2:1 on a dark one.
+      // One that says nothing changed (`muted`) is secondary text, as the description under it is.
+      const trendColor = useMemo(
+        () =>
+          trendIntent && trendIntent !== 'muted'
+            ? getReadableAccentColor(
+                theme.intents[trendIntent],
+                isFilled ? getPanelBackgroundColor(theme) : valueTheme.main
+              )
+            : undefined,
+        [trendIntent, theme, valueTheme, isFilled]
+      );
+      const trendTextEffect = useMemo(
+        (): IReqoreEffect =>
+          trendColor ? { color: trendColor } : getSecondaryTextEffect(theme, 0.6),
+        [trendColor, theme]
       );
 
       const trendIcon = useMemo(
@@ -847,9 +891,13 @@ const ReqoreStatistic = memo(
                   </>
                 ) : (
                   <>
-                    <ReqoreIcon icon={trendIcon!} size={secondarySize} intent={trendIntent} />
-                    {trend.value !== undefined && (
-                      <ReqoreSpan size={secondarySize} intent={trendIntent}>
+                    {trend.value === undefined ? (
+                      <ReqoreIcon icon={trendIcon!} size={secondarySize} color={trendColor} />
+                    ) : (
+                      <ReqoreSpan size={secondarySize} effect={trendTextEffect}>
+                        <StyledTrendArrow $size={ICON_FROM_SIZE[secondarySize]}>
+                          <ReqoreIcon icon={trendIcon!} size={secondarySize} color={trendColor} />
+                        </StyledTrendArrow>
                         {trend.value}
                       </ReqoreSpan>
                     )}
