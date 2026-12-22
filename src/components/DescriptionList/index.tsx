@@ -184,6 +184,8 @@ interface IStyledRowProps {
 interface IStyledLabelProps {
   $uppercase: boolean;
   $alignStart: boolean;
+  /** Drawn over its value, not beside it. */
+  $stacked: boolean;
 }
 
 interface IStyledIconSlotProps {
@@ -269,6 +271,14 @@ const StyledLabel = styled.dt<IStyledLabelProps>`
         letter-spacing: 0.06em;
         font-weight: 600;
         opacity: 0.55;
+      `}
+
+    /* Over its value rather than beside it, and in its own case, a label looked like one more value. */
+    ${({ $uppercase, $stacked }) =>
+      $stacked &&
+      !$uppercase &&
+      css`
+        opacity: 0.7;
       `}
   }
 `;
@@ -432,6 +442,7 @@ export const ReqoreDescriptionList = memo(
                     <StyledLabel
                       $uppercase={labelUppercase}
                       $alignStart={alignStart}
+                      $stacked={stacked}
                       className='reqore-description-list-label'
                     >
                       {anyRowHasIntent ? (

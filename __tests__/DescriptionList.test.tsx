@@ -327,4 +327,17 @@ describe('the label column', () => {
       cleanup();
     }
   });
+
+  test('stackBelow: a label over its value is quieter than it, and one beside it is not', () => {
+    const labelOpacity = (width: number) => {
+      const list = renderInABox(width, { stackBelow: 400, uppercaseLabels: false });
+      const opacity = getComputedStyle(list.querySelector('dt')!.lastElementChild!).opacity;
+      cleanup();
+
+      return opacity;
+    };
+
+    expect(labelOpacity(320)).toBe('0.7');
+    expect(labelOpacity(640)).not.toBe('0.7');
+  });
 });
