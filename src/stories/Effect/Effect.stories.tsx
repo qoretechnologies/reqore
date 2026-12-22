@@ -216,7 +216,7 @@ export const ARestingHaloGivesWayToAHoverRing: Story = {
     docs: {
       description: {
         story:
-          'Renders three steps, each with a soft green halo at rest (`when: \'rest\'`, `spread: 0`). The pointer on a step puts a thin purple ring in the halo\'s place (`when: \'hover\'`); the others keep their halos.',
+          'Renders three steps, each with a soft green halo at rest (`when: \'rest\'`, `spread: 0`), as the picture shows them. The pointer on a step puts a thin purple ring in the halo\'s place (`when: \'hover\'`); the others keep their halos.',
       },
     },
   },
@@ -244,6 +244,8 @@ export const ARestingHaloStaysOnAPhone: Story = {
   globals: PHONE_STORY.globals,
   parameters: {
     ...PHONE_STORY.parameters,
+    // Interaction-only: the play is the guard; `ARestingHaloGivesWayToAHoverRing` pictures this look.
+    qlip: { skip: true },
     docs: {
       description: {
         story:

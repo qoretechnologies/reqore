@@ -5562,7 +5562,7 @@ export const AStuckTitlePaintsThePanel: Story = {
     docs: {
       description: {
         story:
-          "Renders two minimal sticky sections scrolled so their titles are stuck. The left title keeps the default, a blur, which the screenshot does not draw, so there the steps show through its words; the right one paints the panel's own surface (`stickyHeaderSurface='panel'`), so no step shows through. Each tag above says whether its title is stuck, as the panel reports it.",
+          "Renders two minimal sticky sections. The right one is scrolled, and its stuck title paints the panel's own surface (`stickyHeaderSurface='panel'`), so no step shows through its words. The left one keeps the default, a blur, and is scrolled back to its start. Each tag above says whether its title is stuck, as the panel reports it.",
       },
     },
   },
@@ -5592,6 +5592,10 @@ export const AStuckTitlePaintsThePanel: Story = {
         await expect(background).toBe(getComputedStyle(panel).backgroundColor);
       } else {
         await expect(isClear(background)).toBe(true);
+        // back to its start: a picture does not draw the blur, only the steps through the words
+        scroller.scrollTop = 0;
+        fireEvent.scroll(scroller);
+        await waitFor(() => expect(title.getAttribute('data-stuck')).toBeNull());
       }
     }
   },
@@ -5609,7 +5613,13 @@ const OWN_ACTION_BOTTOM_ACTIONS: IReqorePanelProps['bottomActions'] = [
   },
   {
     as: ReqoreButton,
-    props: { className: 'story-own-action', icon: 'TimeLine', children: 'Run it when a run ends' },
+    props: {
+      className: 'story-own-action',
+      icon: 'TimeLine',
+      textAlign: 'center',
+      iconsAlign: 'center',
+      children: 'Run it when a run ends',
+    },
     responsive: false,
     position: 'right',
   },
@@ -5682,7 +5692,7 @@ export const APanelShrinksToItsParent: Story = {
     docs: {
       description: {
         story:
-          'Renders two sticky-header panels side by side in a 560px grid of two equal columns, each holding a name with no place to break: each stays half the grid wide and scrolls its line. Under them, two 280px columns hold a sticky-header panel of twenty rows: the one told to shrink (`shrinkHeight`) ends at its column\'s bottom and scrolls its rows; the other runs past it.',
+          'Renders two sticky-header panels side by side in a 560px grid of two equal columns, each holding a name with no place to break: each stays half the grid wide and scrolls its line. Under them, two 260px columns, 280px tall, hold a sticky-header panel of twenty rows: the one told to shrink (`shrinkHeight`) ends at its column\'s bottom and scrolls its rows; the other runs past it.',
       },
     },
   },

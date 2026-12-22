@@ -11,6 +11,7 @@ import {
   ReqoreButton,
   ReqoreCallout,
   ReqoreCollection,
+  ReqoreControlGroup,
   ReqoreInput,
   ReqoreModal,
   ReqoreP,
@@ -1539,12 +1540,14 @@ const HeldPageTemplate: StoryFn<IReqoreDrawerProps> = () => {
         onClose={() => setFilters(false)}
         size='360px'
       >
-        <ReqoreButton className='show-details' onClick={() => setDetails(true)}>
-          Show details
-        </ReqoreButton>
-        <ReqoreButton className='close-filters' onClick={() => setFilters(false)}>
-          Done
-        </ReqoreButton>
+        <ReqoreControlGroup>
+          <ReqoreButton className='show-details' onClick={() => setDetails(true)}>
+            Show details
+          </ReqoreButton>
+          <ReqoreButton className='close-filters' onClick={() => setFilters(false)}>
+            Done
+          </ReqoreButton>
+        </ReqoreControlGroup>
       </ReqoreDrawer>
       <ReqoreModal label='Details' isOpen={details} onClose={() => setDetails(false)}>
         <ReqoreButton className='close-details' onClick={() => setDetails(false)}>
@@ -1562,7 +1565,7 @@ export const ThePageStaysPutUnderAnOpenDrawer: Story = {
     docs: {
       description: {
         story:
-          'Renders a page taller than the screen, scrolled down, with a Filters drawer open over ' +
+          'Renders a page taller than the screen with a Filters drawer open over ' +
           'it that holds the page still (`lockPageScroll`). A Details modal opened from the drawer ' +
           'holds it too, through `options.drawers.lockPageScroll`. The page stays held until ' +
           'the last of them closes, keeps where it was scrolled to, and never moves sideways.',

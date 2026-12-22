@@ -4682,7 +4682,11 @@ const OpenedFrom = ({ rowRef }: { rowRef: React.RefObject<HTMLElement> }) => {
     setSays(row ? `Opened from ${textOf('name')}, owned by ${textOf('owner')}` : '');
   }, [rowRef]);
 
-  return <ReqoreP className='opened-from'>{says}</ReqoreP>;
+  return (
+    <div style={{ padding: 10 }}>
+      <ReqoreP className='opened-from'>{says}</ReqoreP>
+    </div>
+  );
 };
 
 const RowsTakeTheirHeight = () => {

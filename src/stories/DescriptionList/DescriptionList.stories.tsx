@@ -673,7 +673,7 @@ export const ValuesStartOnOneEdge: Story = {
         className='shared-column'
         style={{ [DESCRIPTION_LIST_LABEL_COLUMN_VAR]: '120px', width: '100%' } as CSSProperties}
       >
-        <ReqoreControlGroup vertical gapSize='normal' fluid>
+        <ReqoreControlGroup vertical gapSize='big' fluid>
           <ReqoreDescriptionList
             label='Schedule'
             flat

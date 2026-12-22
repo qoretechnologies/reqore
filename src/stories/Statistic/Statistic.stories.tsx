@@ -1213,13 +1213,13 @@ export const AFigureStaysOnOneLine: Story = {
     docs: {
       description: {
         story:
-          'Renders the same figure, "€ 1,402,331 per day", in a 320px tile and in a 220px one. The figure is one line in both, its prefix and its suffix with it: in the narrow tile the number is cut with an ellipsis and the unit stays whole, rather than the figure breaking across two lines.',
+          'Renders the same figure, "€ 1,402,331 per day", in a 320px tile and in a 270px one. The figure is one line in both, its prefix and its suffix with it: in the narrow tile the number is cut with an ellipsis and the unit stays whole, rather than the figure breaking across two lines.',
       },
     },
   },
   render: () => (
     <ReqoreControlGroup vertical gapSize='big'>
-      {[320, 220].map((width) => (
+      {[320, 270].map((width) => (
         <div key={width} className={`figure-box-${width}`} style={{ width }}>
           <ReqoreStatistic
             value='1,402,331'
@@ -1236,7 +1236,7 @@ export const AFigureStaysOnOneLine: Story = {
   ),
   play: async ({ canvasElement }) => {
     const [wide, narrow] = await waitFor(() =>
-      [320, 220].map((width) => {
+      [320, 270].map((width) => {
         const tile = canvasElement.querySelector<HTMLElement>(`.figure-box-${width} .reqore-statistic`);
         expect(tile).toBeTruthy();
         return tile!;

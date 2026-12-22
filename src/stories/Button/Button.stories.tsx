@@ -1108,6 +1108,11 @@ const StoryOutsideTheLayout = styled.div`
   left: 20px;
   padding: 12px;
   border: 1px dashed #777;
+
+  /* as the box a popover opens in sizes what it holds */
+  * {
+    box-sizing: border-box;
+  }
 `;
 
 export const LinksAreNeverUnderlined: Story = {

@@ -411,7 +411,7 @@ export const PaddingApartFromSize: Story = {
     },
   },
   render: () => (
-    <ReqoreControlGroup vertical fluid style={{ width: 720 }}>
+    <ReqoreControlGroup vertical fluid gapSize='big' style={{ width: 720 }}>
       <ReqoreStatisticGroup className='room-tiny' items={FIGURES.slice(0, 3)} paddingSize='tiny' />
       <ReqoreStatisticGroup className='room-normal' items={FIGURES.slice(0, 3)} />
       <ReqoreStatisticGroup className='room-huge' items={FIGURES.slice(0, 3)} paddingSize='huge' />
@@ -550,7 +550,7 @@ export const EachFigureItsOwnWidth: Story = {
     },
   },
   render: () => (
-    <ReqoreControlGroup vertical>
+    <ReqoreControlGroup vertical gapSize='big'>
       <div style={{ width: 960 }}>
         <ReqoreStatisticGroup className='widths-wide' items={WIDTH_FIGURES} />
       </div>
