@@ -82,6 +82,7 @@ import {
   TReqoreEffectColor,
   TReqoreHexColor,
   TReqoreMultiTypeColor,
+  StyledTextEffect,
 } from '../Effect';
 import ReqoreIcon, { IReqoreIconProps } from '../Icon';
 import { ReqoreKeyboardShortcut } from '../KeyboardShortcut';
@@ -285,8 +286,9 @@ export interface IReqoreButtonProps
   /**
    * A node drawn before the label, in front of the icon where there is one: what an icon name
    * cannot say, such as a keyboard key (`<ReqoreKeyboardShortcut shortcut='1' />`) for a list of
-   * answers chosen by their number. It is the caller's to size. With `descriptionUnderLabel` the
-   * description starts where the label does, past this node.
+   * answers chosen by their number. It is the caller's to size, and its middle is on the middle of
+   * the label's first line, however many lines the label (`wrap`) takes. With
+   * `descriptionUnderLabel` the description starts where the label does, past this node.
    */
   leading?: React.ReactNode;
   /**
@@ -394,6 +396,14 @@ export const StyledAnimatedTextWrapper = styled.span`
           display: block;
         `
       : null}
+
+  /* Beside a leading node, which is on the label's first line: see StyledButtonLeading. */
+  ${({ $besideLeading }) =>
+    $besideLeading
+      ? css`
+          align-self: first baseline;
+        `
+      : null}
 `;
 
 /** The room between a wrapping label and the badge beside it. A line may end here: then the badge
@@ -412,21 +422,65 @@ const StyledBadgeBesideLabel = styled.span`
 `;
 
 /** What a button draws before its label (`leading`): a node of the caller's, at its own size,
-    centred on the label's line as the icon is. */
-const StyledButtonLeading = styled.span`
+    centred on the label's line as the icon is. Beside a label that may take more lines
+    (`$overhang`) it is centred on the first of them: its first item is one line of the label's
+    text (LabelLine), in the middle of it, and the two share a baseline. A node taller than that
+    line reaches over the button's padding, `$overhang` px at most, so it moves no words. */
+const StyledButtonLeading = styled.span<{ $overhang?: number }>`
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
+  ${({ $overhang }) =>
+    $overhang !== undefined
+      ? css`
+          align-self: first baseline;
+          margin-top: -${$overhang}px;
+          margin-bottom: -${$overhang}px;
+        `
+      : null}
 `;
+
+/** What a button with a leading node holds on its label's lines, in the middle of the button. */
+const StyledLedLine = styled.div`
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+`;
+
+/** One line of the label's text, by a character with no width: as tall as the label's own lines. */
+const StyledLabelLine = styled(StyledTextEffect)`
+  flex: 0 0 auto;
+
+  &::before {
+    content: '\\200b';
+  }
+`;
+
+const LabelLine = ({ labelEffect }: { labelEffect?: IReqoreEffect }) => {
+  const effect = useMemo<IReqoreEffect>(
+    () => ({ textSize: labelEffect?.textSize, lineHeight: labelEffect?.lineHeight }),
+    [labelEffect?.textSize, labelEffect?.lineHeight]
+  );
+
+  return <StyledLabelLine as='span' effect={effect} aria-hidden='true' />;
+};
 
 /* Out of reach and out of the tab order: React 18 has no `inert` prop, so it is set on the node. */
 const makeInert = (node: HTMLElement | null) => node?.setAttribute('inert', '');
 const LEADING_ROOM_STYLE: React.CSSProperties = { visibility: 'hidden', height: 0, overflow: 'hidden' };
+const LEADING_HEIGHT_STYLE: React.CSSProperties = { visibility: 'hidden', width: 0, overflow: 'hidden' };
 
-/** The leading node's room in the description's row: the node drawn again, unseen, no taller than
-    nothing and out of reach, so the description starts where the label does whatever its width. */
-const LeadingRoom = ({ children }: { children: React.ReactNode }) => (
-  <StyledButtonLeading aria-hidden='true' ref={makeInert} style={LEADING_ROOM_STYLE}>
+/** The leading node's room, the node drawn again, unseen and out of reach. In the description's row
+    it is no taller than nothing, so the description starts where the label does whatever the node's
+    width; beside the label's lines (`height`) it is no wider than nothing, so a label shorter than
+    the node leaves the button as tall as the node. */
+const LeadingRoom = ({ children, height }: { children: React.ReactNode; height?: boolean }) => (
+  <StyledButtonLeading
+    aria-hidden='true'
+    ref={makeInert}
+    style={height ? LEADING_HEIGHT_STYLE : LEADING_ROOM_STYLE}
+  >
     {children}
   </StyledButtonLeading>
 );
@@ -1253,6 +1307,8 @@ const ReqoreButton = memo(
       const hasLeftIcon = icon || leftIconProps?.image;
       const hasRightIcon = rightIcon || rightIconProps?.image;
       const hasLeading = leading !== undefined && leading !== null && leading !== false;
+      /* The leading node is on the label's first line, where the label may take more than one. */
+      const leadingOnFirstLine = !!(hasLeading && wrap && _children);
       const hasBadge = !!badge || badge === 0;
       /* The badge flows after a wrapping label's last word (badgeBesideLabel). */
       const badgeInLine = !!(wrap && badgeBesideLabel && hasBadge);
@@ -1357,6 +1413,196 @@ const ReqoreButton = memo(
         </ReqoreTextEffect>
       ) : null;
 
+      /* What it holds on the label's lines, the description left out. */
+      const line = (
+        <>
+          {hasLeading ? (
+            <>
+              <StyledButtonLeading
+                className='reqore-button-leading'
+                $overhang={
+                  leadingOnFirstLine
+                    ? CONTROL_VERTICAL_PADDING_FROM_SIZE[size] +
+                      CONTROL_VERTICAL_PADDING_MODIFIER_FROM_SIZE[rest.verticalPadding ?? 'normal']
+                    : undefined
+                }
+              >
+                {leadingOnFirstLine ? <LabelLine labelEffect={labelEffect} /> : null}
+                {leading}
+              </StyledButtonLeading>
+              {hasLeftIcon || _children || hasRightIcon ? (
+                <ReqoreSpacer width={PADDING_FROM_SIZE[size] / 2} />
+              ) : null}
+            </>
+          ) : null}
+          {hasLeftIcon ? (
+            <>
+              <ReqoreIcon
+                size={size}
+                color={leftIconColor || iconColor}
+                compact
+                effect={{
+                  opacity: CONTROL_ICON_OPACITY,
+                }}
+                {...leftIconProps}
+                style={
+                  textAlign !== 'left' || iconsAlign === 'center' || !_children
+                    ? {
+                        marginRight: iconsAlign !== 'center' || !_children ? 'auto' : undefined,
+                        marginLeft: iconsAlign === 'center' || !_children ? 'auto' : undefined,
+                      }
+                    : undefined
+                }
+                animation={loading ? 'spin' : leftIconProps?.animation}
+                icon={leftIcon}
+              />
+              {_children || hasRightIcon ? (
+                <ReqoreSpacer width={PADDING_FROM_SIZE[size] / 2} />
+              ) : null}
+            </>
+          ) : _children && !(hasLeading && textAlign === 'left') ? (
+            <ReqoreHorizontalSpacer
+              width={1}
+              style={textAlign !== 'left' ? { marginRight: 'auto' } : undefined}
+            />
+          ) : null}
+          {_children && (
+            <StyledAnimatedTextWrapper
+              textAlign={textAlign}
+              $badgeInLine={badgeInLine}
+              $besideLeading={leadingOnFirstLine}
+              style={
+                textAlign === 'center' && iconsAlign !== 'center' ? { margin: 'auto' } : undefined
+              }
+            >
+              {!animate && (
+                <StyledContent
+                  wrap={wrap}
+                  inline={badgeInLine}
+                  effect={labelEffect}
+                  className='reqore-button-text-content'
+                  {...REQORE_MARQUEE_TEXT}
+                >
+                  {_children}
+                </StyledContent>
+              )}
+              {animate && (
+                <StyledActiveContent
+                  wrap={wrap}
+                  effect={labelEffect}
+                  className='reqore-button-text-content reqore-animated reqore-active'
+                  {...REQORE_MARQUEE_TEXT}
+                >
+                  {_children}
+                </StyledActiveContent>
+              )}
+              {animate && (
+                <StyledInActiveContent
+                  wrap={wrap}
+                  effect={labelEffect}
+                  className='reqore-button-text-content reqore-animated reqore-inactive'
+                  {...REQORE_MARQUEE_TEXT}
+                  aria-hidden='true'
+                >
+                  {_children}
+                </StyledInActiveContent>
+              )}
+              {animate && (
+                <StyledInvisibleContent
+                  wrap={wrap}
+                  inline={badgeInLine}
+                  effect={labelEffect}
+                  className='reqore-button-text-content reqore-animated reqore-invisible'
+                  aria-hidden='true'
+                >
+                  {_children}
+                </StyledInvisibleContent>
+              )}
+              {hasBadge && wrap ? (
+                <ReqoreSurfaceContext.Provider value={badgeSurface}>
+                  {badgeInLine ? (
+                    <>
+                      <StyledBadgeGap
+                        $width={PADDING_FROM_SIZE[size] / (_compact ? 2 : 1)}
+                        aria-hidden='true'
+                      />
+                      <StyledBadgeBesideLabel className='reqore-button-badge-beside-label'>
+                        <ButtonBadge
+                          content={badge}
+                          size={size}
+                          margin='none'
+                          wrapGroup={false}
+                          active={active}
+                        />
+                      </StyledBadgeBesideLabel>
+                    </>
+                  ) : (
+                    <ButtonBadge content={badge} size={size} wrap active={active} />
+                  )}
+                </ReqoreSurfaceContext.Provider>
+              ) : null}
+            </StyledAnimatedTextWrapper>
+          )}
+          {hasBadge && !wrap ? (
+            <ReqoreSurfaceContext.Provider value={badgeSurface}>
+              <ButtonBadge
+                content={badge}
+                size={size}
+                compact={_compact}
+                wrapGroup={false}
+                wrap={false}
+                active={active}
+              />
+            </ReqoreSurfaceContext.Provider>
+          ) : null}
+          {!hasRightIcon ? (
+            _children ? (
+              <ReqoreHorizontalSpacer
+                width={1}
+                style={
+                  textAlign !== 'right' && !hasRightAlignedBadge
+                    ? { marginLeft: 'auto' }
+                    : undefined
+                }
+              />
+            ) : null
+          ) : (
+            <>
+              {_children || badge ? <ReqoreSpacer width={PADDING_FROM_SIZE[size] / 2} /> : null}
+              <ReqoreIcon
+                icon={rightIcon}
+                size={size}
+                color={rightIconColor || iconColor}
+                effect={{
+                  opacity: CONTROL_ICON_OPACITY,
+                }}
+                {...rightIconProps}
+                style={
+                  textAlign !== 'right' || iconsAlign === 'center'
+                    ? {
+                        marginLeft:
+                          !hasRightAlignedBadge && (iconsAlign !== 'center' || !_children)
+                            ? 'auto'
+                            : undefined,
+                        marginRight:
+                          iconsAlign === 'center' || (textAlign === 'center' && !_children)
+                            ? 'auto'
+                            : undefined,
+                      }
+                    : undefined
+                }
+              />
+            </>
+          )}
+          {showShortcutHint ? (
+            <>
+              <ReqoreSpacer width={PADDING_FROM_SIZE[size] / 2} />
+              <ReqoreKeyboardShortcut shortcut={shortcut} size={size} compact={_compact} />
+            </>
+          ) : null}
+        </>
+      );
+
       return (
         <ReqoreTooltipComponent
           {...{
@@ -1429,178 +1675,14 @@ const ReqoreButton = memo(
             flat={_flat}
             verticalContentAlign={verticalContentAlign}
           >
-            {hasLeading ? (
+            {leadingOnFirstLine ? (
               <>
-                <StyledButtonLeading className='reqore-button-leading'>{leading}</StyledButtonLeading>
-                {hasLeftIcon || _children || hasRightIcon ? (
-                  <ReqoreSpacer width={PADDING_FROM_SIZE[size] / 2} />
-                ) : null}
+                <LeadingRoom height>{leading}</LeadingRoom>
+                <StyledLedLine>{line}</StyledLedLine>
               </>
-            ) : null}
-            {hasLeftIcon ? (
-              <>
-                <ReqoreIcon
-                  size={size}
-                  color={leftIconColor || iconColor}
-                  compact
-                  effect={{
-                    opacity: CONTROL_ICON_OPACITY,
-                  }}
-                  {...leftIconProps}
-                  style={
-                    textAlign !== 'left' || iconsAlign === 'center' || !_children
-                      ? {
-                          marginRight: iconsAlign !== 'center' || !_children ? 'auto' : undefined,
-                          marginLeft: iconsAlign === 'center' || !_children ? 'auto' : undefined,
-                        }
-                      : undefined
-                  }
-                  animation={loading ? 'spin' : leftIconProps?.animation}
-                  icon={leftIcon}
-                />
-                {_children || hasRightIcon ? (
-                  <ReqoreSpacer width={PADDING_FROM_SIZE[size] / 2} />
-                ) : null}
-              </>
-            ) : _children && !(hasLeading && textAlign === 'left') ? (
-              <ReqoreHorizontalSpacer
-                width={1}
-                style={textAlign !== 'left' ? { marginRight: 'auto' } : undefined}
-              />
-            ) : null}
-            {_children && (
-              <StyledAnimatedTextWrapper
-                textAlign={textAlign}
-                $badgeInLine={badgeInLine}
-                style={
-                  textAlign === 'center' && iconsAlign !== 'center' ? { margin: 'auto' } : undefined
-                }
-              >
-                {!animate && (
-                  <StyledContent
-                    wrap={wrap}
-                    inline={badgeInLine}
-                    effect={labelEffect}
-                    className='reqore-button-text-content'
-                    {...REQORE_MARQUEE_TEXT}
-                  >
-                    {_children}
-                  </StyledContent>
-                )}
-                {animate && (
-                  <StyledActiveContent
-                    wrap={wrap}
-                    effect={labelEffect}
-                    className='reqore-button-text-content reqore-animated reqore-active'
-                    {...REQORE_MARQUEE_TEXT}
-                  >
-                    {_children}
-                  </StyledActiveContent>
-                )}
-                {animate && (
-                  <StyledInActiveContent
-                    wrap={wrap}
-                    effect={labelEffect}
-                    className='reqore-button-text-content reqore-animated reqore-inactive'
-                    {...REQORE_MARQUEE_TEXT}
-                    aria-hidden='true'
-                  >
-                    {_children}
-                  </StyledInActiveContent>
-                )}
-                {animate && (
-                  <StyledInvisibleContent
-                    wrap={wrap}
-                    inline={badgeInLine}
-                    effect={labelEffect}
-                    className='reqore-button-text-content reqore-animated reqore-invisible'
-                    aria-hidden='true'
-                  >
-                    {_children}
-                  </StyledInvisibleContent>
-                )}
-                {hasBadge && wrap ? (
-                  <ReqoreSurfaceContext.Provider value={badgeSurface}>
-                    {badgeInLine ? (
-                      <>
-                        <StyledBadgeGap
-                          $width={PADDING_FROM_SIZE[size] / (_compact ? 2 : 1)}
-                          aria-hidden='true'
-                        />
-                        <StyledBadgeBesideLabel className='reqore-button-badge-beside-label'>
-                          <ButtonBadge
-                            content={badge}
-                            size={size}
-                            margin='none'
-                            wrapGroup={false}
-                            active={active}
-                          />
-                        </StyledBadgeBesideLabel>
-                      </>
-                    ) : (
-                      <ButtonBadge content={badge} size={size} wrap active={active} />
-                    )}
-                  </ReqoreSurfaceContext.Provider>
-                ) : null}
-              </StyledAnimatedTextWrapper>
-            )}
-            {hasBadge && !wrap ? (
-              <ReqoreSurfaceContext.Provider value={badgeSurface}>
-                <ButtonBadge
-                  content={badge}
-                  size={size}
-                  compact={_compact}
-                  wrapGroup={false}
-                  wrap={false}
-                  active={active}
-                />
-              </ReqoreSurfaceContext.Provider>
-            ) : null}
-            {!hasRightIcon ? (
-              _children ? (
-                <ReqoreHorizontalSpacer
-                  width={1}
-                  style={
-                    textAlign !== 'right' && !hasRightAlignedBadge
-                      ? { marginLeft: 'auto' }
-                      : undefined
-                  }
-                />
-              ) : null
             ) : (
-              <>
-                {_children || badge ? <ReqoreSpacer width={PADDING_FROM_SIZE[size] / 2} /> : null}
-                <ReqoreIcon
-                  icon={rightIcon}
-                  size={size}
-                  color={rightIconColor || iconColor}
-                  effect={{
-                    opacity: CONTROL_ICON_OPACITY,
-                  }}
-                  {...rightIconProps}
-                  style={
-                    textAlign !== 'right' || iconsAlign === 'center'
-                      ? {
-                          marginLeft:
-                            !hasRightAlignedBadge && (iconsAlign !== 'center' || !_children)
-                              ? 'auto'
-                              : undefined,
-                          marginRight:
-                            iconsAlign === 'center' || (textAlign === 'center' && !_children)
-                              ? 'auto'
-                              : undefined,
-                        }
-                      : undefined
-                  }
-                />
-              </>
+              line
             )}
-            {showShortcutHint ? (
-              <>
-                <ReqoreSpacer width={PADDING_FROM_SIZE[size] / 2} />
-                <ReqoreKeyboardShortcut shortcut={shortcut} size={size} compact={_compact} />
-              </>
-            ) : null}
           </StyledButtonContent>
 
           {description && descriptionAtLabel ? (

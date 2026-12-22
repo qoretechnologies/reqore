@@ -41,6 +41,33 @@ describe("a button's leading node", () => {
     expect(follows(button().querySelector('.reqore-button-text-content')!, leading)).toBe(true);
   });
 
+  test('is on the first line of a label that wraps', () => {
+    renderButton({ wrap: true });
+    const leading = button().querySelector<HTMLElement>('.reqore-button-leading')!;
+    const label = leading.parentElement!.querySelector('.reqore-button-text-content')!.parentElement!;
+    // the node and the label share the baseline of one line of the label's text
+    expect(getComputedStyle(leading).alignSelf).toBe('first baseline');
+    expect(getComputedStyle(label).alignSelf).toBe('first baseline');
+    // it reaches over the button's padding rather than moving the words, and a label shorter than it
+    // leaves the button as tall as it is: its height is kept by an unseen copy with no width
+    expect(parseFloat(getComputedStyle(leading).marginTop)).toBeLessThan(0);
+    const height = leading.parentElement!.previousElementSibling as HTMLElement;
+    expect(height.style.width).toBe('0px');
+    expect(height.hasAttribute('inert')).toBe(true);
+    // that line is no part of what the button says
+    expect(leading.firstElementChild!.getAttribute('aria-hidden')).toBe('true');
+    expect(leading.textContent).toBe('1');
+    cleanup();
+
+    // a label of one line, or an icon alone, is laid out as before
+    for (const props of [{}, { wrap: true, leading: undefined, icon: 'RestartLine' as const }]) {
+      renderButton(props);
+      const text = button().querySelector('.reqore-button-text-content')!.parentElement!;
+      expect(getComputedStyle(text).alignSelf).not.toBe('first baseline');
+      cleanup();
+    }
+  });
+
   test('is not drawn where none is given', () => {
     for (const leading of [undefined, null, false]) {
       renderButton({ leading });

@@ -1454,6 +1454,15 @@ const linesOf = (element: Element) => {
   return Array.from(range.getClientRects()).filter((rect) => rect.width > 0);
 };
 
+/** The key that leads an answer has its middle on the middle of the label's first line (within 1px). */
+const expectKeyOnTheFirstLine = async (key: Element, firstLine: DOMRect) => {
+  const box = key.getBoundingClientRect();
+  await expect(box.right).toBeLessThan(firstLine.left);
+  await expect(
+    Math.abs((box.top + box.bottom) / 2 - (firstLine.top + firstLine.bottom) / 2)
+  ).toBeLessThanOrEqual(1);
+};
+
 /**
  * Every choice's badge is on its label's last line, beside the last word, unless that line has no
  * room left for it, and then it starts the next line where the label does; every description
@@ -1510,13 +1519,10 @@ const expectChoicesByTheirLabel = async (
     for (const line of descriptionLines) {
       await expect(line.right).toBeLessThanOrEqual(insideRight + 0.5);
     }
-    // a key that leads the choice comes before its label, on the label's lines
-    const key = choice.querySelector('.reqore-button-leading');
+    // a key that leads the choice comes before its label, on the label's first line
+    const key = choice.querySelector('.reqore-button-leading .reqore-keyboard-shortcut');
     if (key) {
-      const keyBox = key.getBoundingClientRect();
-      await expect(keyBox.right).toBeLessThan(first.left);
-      await expect(keyBox.bottom).toBeGreaterThan(first.top);
-      await expect(keyBox.top).toBeLessThan(last.bottom);
+      await expectKeyOnTheFirstLine(key, first);
     }
   }
   if (aBadgeBesideItsLabel) {
@@ -1576,7 +1582,7 @@ export const AnswersLedByTheirKey: Story = {
     docs: {
       description: {
         story:
-          'Renders the same three choices in a 560px panel, each led by the key that picks it (`leading`, a keyboard key 1, 2 or 3) instead of a number icon, the first two with a Suggested badge. The key sits before the label, each badge follows its label on the line it ends, and each description starts where its label does, not under the key.',
+          'Renders the same three choices in a 560px panel, each led by the key that picks it (`leading`, a keyboard key 1, 2 or 3) instead of a number icon, the first two with a Suggested badge. The key sits before the label, on its first line, each badge follows its label on the line it ends, and each description starts where its label does, not under the key.',
       },
     },
   },
@@ -1600,7 +1606,7 @@ export const AnswersLedByTheirKeyOnAPhone: Story = {
     docs: {
       description: {
         story:
-          'The same keyed choices on a phone (390px): the long label takes more lines beside its key, each badge still follows its label on the line it ends, and each description starts where its label does.',
+          'The same keyed choices on a phone (390px): the long label takes more lines and its key stays on the first of them, each badge still follows its label on the line it ends, and each description starts where its label does.',
       },
     },
   },
@@ -1621,7 +1627,7 @@ export const KeyedAnswersInANarrowBox: Story = {
     docs: {
       description: {
         story:
-          'Renders the keyed choices in a 260px box, where each description takes several lines beside the room its key keeps and each Suggested badge starts the line under its label. Every line of every description ends inside its button.',
+          'Renders the keyed choices in a 260px box, where each description takes several lines beside the room its key keeps and each Suggested badge starts the line under its label. Each key is on the first line of its label, whatever stands under it, and every line of every description ends inside its button.',
       },
     },
   },
@@ -1688,7 +1694,7 @@ export const AKeyedAnswerWithTwoParagraphsOnAPhone: Story = {
     docs: {
       description: {
         story:
-          'Renders an answer led by its key on a phone (390px): a label of two lines with a Suggested badge, and a description of two paragraphs, one holding a long unbroken word. The description starts where the label does and every line of it, the long word broken where it must be, ends inside the button.',
+          'Renders an answer led by its key on a phone (390px): a label of two lines with the key on the first and a Suggested badge under them, and a description of two paragraphs, one holding a long unbroken word. The description starts where the label does and every line of it, the long word broken where it must be, ends inside the button.',
       },
     },
   },
@@ -1714,6 +1720,12 @@ export const AKeyedAnswerWithTwoParagraphsOnAPhone: Story = {
 
     // the label and the description each take more than one line at this width
     await expect(labelLines.length).toBeGreaterThan(1);
+    // the key is on the first of them, and the badge on a line of its own under the last
+    const key = requiredElement('.reqore-button-leading .reqore-keyboard-shortcut', 'the key', answer);
+    await expectKeyOnTheFirstLine(key, labelLines[0]);
+    await expect(
+      requiredElement('.reqore-button-badge', 'the badge', answer).getBoundingClientRect().top
+    ).toBeGreaterThanOrEqual(labelLines[labelLines.length - 1].bottom - 1);
     await expect(descriptionLines.length).toBeGreaterThan(3);
     await expect(Math.abs(descriptionLines[0].left - labelLines[0].left)).toBeLessThanOrEqual(1);
     for (const line of [...labelLines, ...descriptionLines]) {
@@ -1721,6 +1733,80 @@ export const AKeyedAnswerWithTwoParagraphsOnAPhone: Story = {
     }
     // nothing it holds is wider than the button lets it be
     await expect(description.getBoundingClientRect().right).toBeLessThanOrEqual(insideRight + 0.5);
+  },
+};
+
+const KEYED_LABELS = [
+  { lines: 1, label: 'Wait' },
+  { lines: 2, label: 'Restart the service and clear its cache' },
+  { lines: 3, label: 'Restart the service, clear its cache and tell everyone who is waiting for it' },
+];
+
+export const AKeyStaysOnTheFirstLineOfItsLabel: Story = {
+  parameters: {
+    // Measured in the play; `Keyed Answers In A Narrow Box` pictures it.
+    qlip: { skip: true },
+    docs: {
+      description: {
+        story:
+          'Renders answers led by their key in a 260px box, with labels of one, two and three lines, each alone, with a badge on a line of its own, and with a description. The middle of every key is on the middle of the first line of its label.',
+      },
+    },
+  },
+  render: () => (
+    <StoryRowBox className='key-lines-box' width={260} caption='A 260px box'>
+      <ReqoreControlGroup vertical fluid>
+        {KEYED_LABELS.flatMap(({ lines, label }) =>
+          [{}, { badge: 'Suggested' }, { description: 'What it does.' }].map((props, index) => (
+            <ReqoreButton
+              key={`${lines}-${index}`}
+              className='story-keyed-label'
+              data-lines={lines}
+              wrap
+              fluid
+              textAlign='left'
+              leading={<ReqoreKeyboardShortcut shortcut={String(index + 1)} />}
+              {...props}
+            >
+              {label}
+            </ReqoreButton>
+          ))
+        )}
+      </ReqoreControlGroup>
+    </StoryRowBox>
+  ),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => requiredElement('.story-keyed-label', 'an answer', canvasElement));
+    const answers = Array.from(canvasElement.querySelectorAll<HTMLElement>('.story-keyed-label'));
+    await expect(answers).toHaveLength(KEYED_LABELS.length * 3);
+    for (const answer of answers) {
+      const lines = linesOf(
+        requiredElement(
+          '.reqore-button-text-content:not(.reqore-active):not(.reqore-invisible)',
+          'the label',
+          answer
+        )
+      );
+      await expect(lines).toHaveLength(Number(answer.dataset.lines));
+      await expectKeyOnTheFirstLine(
+        requiredElement('.reqore-button-leading .reqore-keyboard-shortcut', 'the key', answer),
+        lines[0]
+      );
+      if (lines.length > 1) {
+        // a key taller than the line reaches over the button's padding: it moves no words down
+        const style = getComputedStyle(answer);
+        const label = requiredElement('.reqore-button-text-content', 'the label', answer);
+        await expect(
+          label.parentElement!.getBoundingClientRect().top - answer.getBoundingClientRect().top
+        ).toBeCloseTo(parseFloat(style.paddingTop) + parseFloat(style.borderTopWidth), 0);
+      }
+      const badge = answer.querySelector('.reqore-button-badge');
+      if (badge) {
+        await expect(badge.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+          lines[lines.length - 1].bottom - 1
+        );
+      }
+    }
   },
 };
 
