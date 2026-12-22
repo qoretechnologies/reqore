@@ -368,6 +368,23 @@ export const StyledTableCell = styled.div.withConfig({
             }
           `}
 
+      /* A group leaves room for a glow before it, above and below: a status dot at its start has a soft
+         one past the group's box, and it was cut square. The cell's side padding is that room. After it
+         the group is cut where it ends, so long words stop short of the next column as they did; the row
+         clips above and below. */
+      ${!maxHeight &&
+      (!padded || padded === 'both' || padded === 'horizontal') &&
+      css`
+        > .reqore-control-group {
+          overflow: clip;
+          overflow-clip-margin: ${TABLE_CELL_HORIZONTAL_PADDING_PX}px;
+          clip-path: inset(
+            -${TABLE_CELL_HORIZONTAL_PADDING_PX}px 0 -${TABLE_CELL_HORIZONTAL_PADDING_PX}px
+              -${TABLE_CELL_HORIZONTAL_PADDING_PX}px
+          );
+        }
+      `}
+
       p.reqore-table-text {
         margin: 0;
         padding: 0;

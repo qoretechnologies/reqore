@@ -4754,3 +4754,69 @@ export const AnOpenRowReadsItsOwnRow: Story = {
     await waitFor(() => expect(says()).toBe(`The rows take ${body.scrollHeight}px`));
   },
 };
+
+/** A status as a dot with a soft glow, and its words: a group, as a cell holds one. */
+const GlowingStatus = ({ intent, words }: { intent: 'danger' | 'warning' | 'success'; words: string }) => (
+  <ReqoreControlGroup gapSize='small' verticalAlign='center' className='glowing-status'>
+    <StyledEffect
+      as='span'
+      style={{ flex: '0 0 auto', width: 8, height: 8, borderRadius: 4, backgroundColor: 'currentColor' }}
+      effect={{ color: intent, glow: { color: intent, blur: 8, size: 1, opacity: 0.6 } }}
+    />
+    <ReqoreSpan effect={{ noWrap: true }}>{words}</ReqoreSpan>
+  </ReqoreControlGroup>
+);
+const GLOWING_COLUMNS: IReqoreTableColumn[] = [
+  { dataId: 'order', header: { label: 'Order' }, width: 140 },
+  {
+    dataId: 'status',
+    header: { label: 'Status' },
+    width: 180,
+    cell: { content: ({ intent, status }) => <GlowingStatus intent={intent} words={status} /> },
+  },
+  { dataId: 'owner', header: { label: 'Owner' }, width: 140 },
+];
+const GLOWING_DATA = [
+  { order: '#982144', status: 'Error', intent: 'danger', owner: 'Support' },
+  { order: '#982145', status: 'Waiting for the supplier to answer', intent: 'warning', owner: 'Finance' },
+  { order: '#982146', status: 'Paid', intent: 'success', owner: 'Finance' },
+];
+
+export const AStatusDotKeepsItsGlow: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a table of three orders whose status is a colored dot with a soft glow, then words. The glow is round on every side, and the long status of the second row ends in an ellipsis inside its own column.',
+      },
+    },
+    setWidths: { columns: GLOWING_COLUMNS },
+  },
+  render: () => (
+    <div style={{ width: 480 }}>
+      <ReqoreTable label='Orders' columns={GLOWING_COLUMNS} data={GLOWING_DATA} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const groups = await waitFor(() => {
+      const found = Array.from(canvasElement.querySelectorAll<HTMLElement>('.glowing-status'));
+      expect(found).toHaveLength(3);
+      return found;
+    });
+
+    for (const group of groups) {
+      const cell = group.closest<HTMLElement>('.reqore-table-cell')!;
+      const style = getComputedStyle(group);
+      const box = group.getBoundingClientRect();
+      const cellBox = cell.getBoundingClientRect();
+      const margin = parseFloat(style.getPropertyValue('overflow-clip-margin'));
+
+      expect(style.overflowX).toBe('clip');
+      // room for the glow, and never past the cell
+      expect(margin).toBeGreaterThanOrEqual(9);
+      expect(style.clipPath).toBe('inset(-10px 0px -10px -10px)');
+      expect(box.right).toBeLessThanOrEqual(cellBox.right - 9);
+      expect(box.left - margin).toBeGreaterThanOrEqual(cellBox.left - 0.5);
+    }
+  },
+};
