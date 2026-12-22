@@ -87,6 +87,43 @@ export const fitStripFigureSize = (
   return least;
 };
 
+/**
+ * The size a strip's tiles are floored at: the largest whole px at which every tile, as wide as its figure needs
+ * there, fits the strip's row together (`room`, in px); `least` where none above it does, and the strip scrolls.
+ *
+ * Floored at `least` alone, a tile was only as wide as its figure at that size, and `least` is a share of the
+ * figures' natural size: the same four figures in the same 480px were drawn at 20px where they are 24px at rest and
+ * at 23px where they are 36px, since the larger ones asked for more of the row. A tile whose figure needs more takes
+ * it from the others before any figure is drawn smaller.
+ */
+export const stripFloorSize = (
+  measures: (IStatisticStripMeasure | undefined)[],
+  tiles: { width?: number; minWidth?: number }[],
+  minItemWidth: number,
+  room: number,
+  least: number
+): number => {
+  const fitsAt = (size: number) =>
+    measures.reduce((sum, measure, index) => {
+      const { width, minWidth = 0 } = tiles[index] ?? {};
+      const floor = Math.max(minWidth, measure ? statisticTileFloor(measure, size) : 0);
+
+      return sum + Math.max(width ?? minItemWidth, floor);
+    }, 0) <= room;
+
+  for (
+    let size = Math.ceil(Math.max(0, ...measures.map((measure) => measure?.natural ?? 0)));
+    size > least;
+    size -= 1
+  ) {
+    if (fitsAt(size)) {
+      return size;
+    }
+  }
+
+  return least;
+};
+
 /** A reference size to measure text at, in px: large, so rounding inside the canvas is negligible. */
 const REFERENCE_PX = 100;
 

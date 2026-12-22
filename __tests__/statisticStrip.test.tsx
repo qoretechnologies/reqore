@@ -15,6 +15,7 @@ import {
   measureStatisticFigure,
   statisticFigureHeight,
   statisticTileFloor,
+  stripFloorSize,
 } from '../src/helpers/statisticStrip';
 
 /** A canvas whose text is half as wide as its font is tall, per character. */
@@ -277,5 +278,36 @@ describe('ReqoreStatisticGroup widths and size', () => {
       )
     ).toBe('34px');
     rect.mockRestore();
+  });
+});
+
+describe('The size a strip floors its tiles at', () => {
+  // A long figure and three short ones, in a row of 400px.
+  const figures = (natural: number) => [
+    figure({ natural, perPx: 6 }),
+    figure({ natural, perPx: 2 }),
+    figure({ natural, perPx: 2 }),
+    figure({ natural, perPx: 2 }),
+  ];
+  const sizeIn = (room: number, natural: number, tiles: { width?: number; minWidth?: number }[] = []) =>
+    stripFloorSize(figures(natural), tiles, 0, room, 10);
+
+  test('is the figures\' own size where they all fit at it', () => {
+    expect(sizeIn(400, 24)).toBe(24);
+  });
+
+  test('is the largest at which every tile fits the row, whatever size the figures rest at', () => {
+    // 12px of row per px of size, and a spare px for each tile
+    expect(sizeIn(244, 24)).toBe(20);
+    expect(sizeIn(244, 36)).toBe(20);
+  });
+
+  test('is the least one where none above it fits, and the strip scrolls', () => {
+    expect(sizeIn(60, 24)).toBe(10);
+  });
+
+  test('leaves out what a tile\'s own width takes', () => {
+    // the first takes 100px whatever its figure would, or as much as the figure needs where that is more
+    expect(sizeIn(244, 24, [{}, { minWidth: 100 }])).toBeLessThan(sizeIn(244, 24));
   });
 });

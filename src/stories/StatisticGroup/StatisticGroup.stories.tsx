@@ -443,9 +443,13 @@ const FIT_FIGURES: IReqoreStatisticGroupItem[] = [
   { label: 'Median response', value: 340, suffix: 'ms', description: 'last hour' },
 ];
 
-/** How often the fitted strip has drawn: a strip that fits its figures must stop drawing. */
+/**
+ * How often the fitted strip has drawn: a strip that fits its figures must stop drawing. It settles three times
+ * (narrow, wide, narrow again), about eight draws the first time and fewer after; one that never stops passes any
+ * bound.
+ */
 let fitCommits = 0;
-const FIT_COMMIT_BOUND = 16;
+const FIT_COMMIT_BOUND = 30;
 
 const countFitCommits = () => {
   fitCommits += 1;
@@ -479,7 +483,7 @@ export const FiguresShareOneSizeThatFits: Story = {
     docs: {
       description: {
         story:
-          'Renders four figures in a 480px box, too narrow for the longest, "€ 1,402,331", at its own size. Every figure, its prefix and its suffix with it, is drawn at one smaller size: the largest at which each fits its tile whole, so no figure is cut and none wraps. Given room, the figures grow back to their own size; the strip draws a handful of times and stops.',
+          'Renders four figures in a 400px box, too narrow for all of them at their own size. Every figure, its prefix and its suffix with it, is drawn at one smaller size: the largest at which each fits its tile whole, so no figure is cut and none wraps. Given room, the figures grow back to their own size; the strip draws a handful of times and stops.',
       },
     },
   },
@@ -487,7 +491,7 @@ export const FiguresShareOneSizeThatFits: Story = {
     fitCommits = 0;
   },
   render: () => (
-    <div className='fit-box' style={{ width: 480 }}>
+    <div className='fit-box' style={{ width: 400 }}>
       <Profiler id='fit' onRender={countFitCommits}>
         <ReqoreStatisticGroup items={FIT_FIGURES} />
       </Profiler>
@@ -513,7 +517,7 @@ export const FiguresShareOneSizeThatFits: Story = {
     // With room, every figure is its own size again.
     box.style.width = '1100px';
     await waitFor(() => expect(figureSizes(groupIn(canvasElement))).toEqual([24, 24, 24, 24]));
-    box.style.width = '480px';
+    box.style.width = '400px';
     await fitted();
     // A little later it has not drawn again.
     await waitFor(
@@ -1010,7 +1014,7 @@ export const ALargerFigureStillFits: Story = {
     docs: {
       description: {
         story:
-          'Renders the same four figures drawn at a size of the strip\'s own, 36px, larger than their size\'s 24px headings, twice. In an 1100px strip every figure is 36px; in a 480px strip they are fitted as any figure is, all at one smaller size at which each is whole.',
+          'Renders the same four figures drawn at a size of the strip\'s own, 36px, larger than their size\'s 24px headings, in an 1100px strip and in a 480px one, over the same 480px strip set to 30px. In the wide strip every figure is 36px; in the narrow ones they are all drawn at one smaller size at which each is whole, the same in both: how large a figure is set to be does not change how large it can be there.',
       },
     },
   },
@@ -1021,6 +1025,9 @@ export const ALargerFigureStillFits: Story = {
       </div>
       <div style={{ width: 480 }}>
         <ReqoreStatisticGroup className='strip-tight' figureSize={36} items={FIT_FIGURES} />
+      </div>
+      <div style={{ width: 480 }}>
+        <ReqoreStatisticGroup className='strip-smaller' figureSize={30} items={FIT_FIGURES} />
       </div>
     </ReqoreControlGroup>
   ),
@@ -1036,6 +1043,7 @@ export const ALargerFigureStillFits: Story = {
       expect(sizes[0]).toBeLessThan(36);
       expect(sizes[0]).toBeGreaterThanOrEqual(16);
       expectFiguresWhole(tight);
+      expect(figureSizes(groupIn(canvasElement, '.strip-smaller'))).toEqual(sizes);
     });
     expectFiguresWhole(roomy);
   },

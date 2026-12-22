@@ -27,6 +27,7 @@ import {
   statisticFigureRoom,
   statisticPeekWidth,
   statisticTileFloor,
+  stripFloorSize,
 } from '../../helpers/statisticStrip';
 import styled from '../../helpers/styled';
 import { useCombinedRefs } from '../../hooks/useCombinedRefs';
@@ -270,7 +271,13 @@ const sameList = <T,>(a: T[], b: T[], same: (x: T, y: T) => boolean) =>
  * is drawn at. The room is read when a statistic resizes, a frame later, and set only when it
  * changes.
  */
-const useStripFit = (element: { current?: HTMLElement | null }, figures: unknown) => {
+const useStripFit = (
+  element: { current?: HTMLElement | null },
+  figures: { width?: number; minWidth?: number }[],
+  /** The width the figures share, in px, and the least each takes: what their tiles are floored from. */
+  room: number,
+  minItemWidth: number
+) => {
   const [measures, setMeasures] = useState<(IStatisticStripMeasure | undefined)[]>([]);
   const [rooms, setRooms] = useState<(number | undefined)[]>([]);
 
@@ -361,8 +368,12 @@ const useStripFit = (element: { current?: HTMLElement | null }, figures: unknown
     [measures]
   );
   const floors = useMemo(
-    () => measures.map((measure) => (measure ? statisticTileFloor(measure, least) : 0)),
-    [measures, least]
+    () => {
+      const size = stripFloorSize(measures, figures, minItemWidth, room, least);
+
+      return measures.map((measure) => (measure ? statisticTileFloor(measure, size) : 0));
+    },
+    [measures, figures, minItemWidth, room, least]
   );
   const cap = useMemo(() => fitStripFigureSize(measures, rooms, least), [measures, rooms, least]);
   const [band, setBand] = useState<number>();
@@ -654,7 +665,12 @@ export const ReqoreStatisticGroup = memo(
       // One row that scrolls only when its figures do not fit, at every width; or the opt-in fold.
       const layout = narrowLayout === 'scroll' ? 'scroll' : isNarrow ? 'wrap' : 'row';
       const cut = useCutEdges(targetRef, layout === 'scroll', figures.length);
-      const { floors, cap, band } = useStripFit(targetRef, figures);
+      const { floors, cap, band } = useStripFit(
+        targetRef,
+        figures,
+        stripWidth - (leading ? leadingWidth : 0),
+        minItemWidth
+      );
       const peekShare = peek === true ? STATISTIC_GROUP_PEEK : peek ? Math.min(1, peek) : 0;
       // The width that keeps the next figure in view, once the figures no longer fit: from the
       // strip's width and the figures' floors, which the width it sets changes neither of.
