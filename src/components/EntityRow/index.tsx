@@ -3,7 +3,13 @@ import { forwardRef, memo, useMemo } from 'react';
 import { css } from 'styled-components';
 import { reqoreMedia } from '../../constants/breakpoints';
 import styled, { omitStyleProps, REQORE_CONTROL_GROUP_CHILD_PROPS } from '../../helpers/styled';
-import { PADDING_FROM_SIZE, RADIUS_FROM_SIZE, TOUCH_TARGET_PX, TSizes } from '../../constants/sizes';
+import {
+  PADDING_FROM_SIZE,
+  RADIUS_FROM_SIZE,
+  SIZE_TO_PX,
+  TOUCH_TARGET_PX,
+  TSizes,
+} from '../../constants/sizes';
 import { IReqoreTheme, TReqoreIntent } from '../../constants/theme';
 import {
   changeLightness,
@@ -12,8 +18,10 @@ import {
   getReadableColorOnFill,
   getSecondaryTextEffect,
 } from '../../helpers/colors';
+import { getTextSize } from '../../helpers/typeScale';
 import {
   getOneLessSize,
+  isStringSize,
   resolvePadding,
   TReqorePadded,
   withStoppedPropagation,
@@ -172,6 +180,13 @@ export interface IReqoreEntityRowProps
    * description: `'center'` (default) on the row's middle, or `'start'` on the label's line. A row whose
    * description runs to several lines takes `'start'`: centred, the mark and the actions drift to the
    * middle of the text, and the eye has to hunt for them beside the line they belong to.
+   *
+   * With `'start'`, actions beside the label have their middle on the middle of its first line, whatever
+   * their size. A button taller than the line reaches over the row's top padding, never past the row's
+   * edge: a row with less padding than that (`padded={false}`) gives its words the room that is missing.
+   * A `label` that is a node of its own is met at its first line of text, and one with no text in it (a
+   * picture alone) at its bottom edge: give such a row `'center'`. A label that is a flex row is met at its
+   * first item, so centre its items on each other.
    */
   verticalAlign?: 'center' | 'start';
   /** What the menu button of `narrowActions='menu'` is called (its accessible name and tooltip). */
@@ -241,6 +256,10 @@ interface IStyledRowProps {
   $padded: TReqorePadded;
   $paddingSize: TSizes;
   $verticalAlign: 'center' | 'start';
+  /** `verticalAlign='start'` with actions beside the label: the px of the tallest, which the row has room for. */
+  $lineActionsPx?: number;
+  /** An icon with no tile, centred on the label's first line. */
+  $iconOnLine?: boolean;
 }
 
 export const ICON_TILE_SIZE_FROM_SIZE: Record<TSizes, number> = {
@@ -251,6 +270,48 @@ export const ICON_TILE_SIZE_FROM_SIZE: Record<TSizes, number> = {
   big: 40,
   huge: 48,
   massive: 56,
+};
+
+/**
+ * The room a row keeps for a button `px` tall on its label's first line. The row's least height has the button
+ * between its paddings and borders. The actions' box is as tall as the button less what of it fits in the
+ * padding above and below, with the label's line in its middle: where the padding is enough it is that line
+ * alone, and where it is not, the words start that much lower and the button stays in the row. The leading
+ * mark goes down with them; a tile, taller than the line, only as far as it still ends where the button does.
+ */
+const roomForLineActions = (
+  px: number,
+  {
+    $padded,
+    $paddingSize,
+    $hasIcon,
+    $iconOnLine,
+    size,
+    flat,
+  }: Pick<
+    IStyledRowProps,
+    '$padded' | '$paddingSize' | '$hasIcon' | '$iconOnLine' | 'size' | 'flat'
+  >
+) => {
+  const padding =
+    $padded === true || $padded === 'vertical' ? PADDING_FROM_SIZE[$paddingSize] * 2 : 0;
+  const box = Math.max(0, px - padding * 2);
+  const markRoom = $iconOnLine ? box : Math.max(0, box - ICON_TILE_SIZE_FROM_SIZE[size]);
+
+  return css`
+    min-height: ${px + padding * 2 + (flat ? 0 : 2)}px;
+
+    > .reqore-entity-row-line-actions {
+      min-height: ${box}px;
+    }
+
+    ${$hasIcon &&
+    css`
+      > .reqore-entity-row-mark {
+        margin-top: clamp(0px, calc((${box}px - 1lh) / 2), ${markRoom}px);
+      }
+    `}
+  `;
 };
 
 const tintedBgFor = (theme: IReqoreTheme, intent?: TReqoreIntent) =>
@@ -363,6 +424,36 @@ const StyledRow = styled(StyledEffect).withConfig({
     align-self: start;
   }
 
+  /* verticalAlign='start', the actions beside the label: they are in a box of their own (StyledLineActions)
+     that is one line of the label's text and shares its baseline, so it is on that line whatever else the
+     line holds (a taller badge, a node of the caller's). The row keeps room for the tallest button, its
+     content in the middle of it (\`roomForLineActions\`), so a row of one line is as tall as its button. */
+  ${(props) =>
+    props.$lineActionsPx !== undefined &&
+    css`
+      ${roomForLineActions(props.$lineActionsPx, props)}
+      align-content: center;
+
+      > .reqore-entity-row-body,
+      > .reqore-entity-row-line-actions {
+        align-self: first baseline;
+      }
+
+      &[data-narrow='true'] > .reqore-entity-row-line-actions {
+        grid-column: -2 / -1;
+        grid-row: 1;
+      }
+
+      @media (pointer: coarse) {
+        &[data-narrow='true'] {
+          ${roomForLineActions(Math.max(props.$lineActionsPx, TOUCH_TARGET_PX), props)}
+        }
+        &[data-narrow='true'] .reqore-entity-row-line-actions > * > .reqore-button {
+          min-height: ${TOUCH_TARGET_PX}px;
+        }
+      }
+    `}
+
   ${({ $clickable, theme, $intent, $transparent }) =>
     $clickable &&
     css`
@@ -452,6 +543,42 @@ const StyledBody = styled.div<{ $lineEnd: boolean; $size: TSizes }>`
         }
       }
     `}
+`;
+
+/* The leading mark of a row aligned to its label's first line: as far down as that line is, which is measured
+   in the label's own text size. An icon with no tile is centred on the line, which it may be taller than. */
+const StyledMark = styled.div<{ $fontSize: string; $onLine: boolean }>`
+  display: flex;
+  font-size: ${({ $fontSize }) => $fontSize};
+  ${({ $onLine }) =>
+    $onLine &&
+    css`
+      height: 1lh;
+      align-items: center;
+    `}
+`;
+
+/* One line of the label's text, by a character with no width, and the actions centred on it. They take no
+   height of their own. The character is the box's first item, so the box's baseline is the line's. */
+const StyledLineActions = styled.div<{ $fontSize: string }>`
+  display: flex;
+  align-items: center;
+  font-size: ${({ $fontSize }) => $fontSize};
+
+  &::before {
+    content: '\\200b';
+    width: 0;
+  }
+
+  > .reqore-entity-row-actions {
+    height: 0;
+    align-items: center;
+
+    /* a fixed button sets its own align-self (flex-start), which would hang it from the line's middle */
+    > * {
+      align-self: center;
+    }
+  }
 `;
 
 const StyledLabelLine = styled.div<{ $wrap: boolean }>`
@@ -569,6 +696,26 @@ const ReqoreEntityRow = memo(
       // wide, under the words where the row asks for it (`actionsPosition`); narrow, `narrowActions` decides
       const actionsBelow = !isNarrow && actionsPosition === 'below' && !!flatActions?.length;
 
+      // `verticalAlign='start'`, and the actions are beside the label, not under it
+      const actionsOnLabelLine =
+        verticalAlign === 'start' &&
+        !!flatActions?.length &&
+        !actionsBelow &&
+        (!isNarrow || actionsAsMenu || loneActionAtLineEnd);
+      const lineActionsPx = useMemo(() => {
+        if (!actionsOnLabelLine) {
+          return undefined;
+        }
+        return actionsAsMenu
+          ? SIZE_TO_PX[size]
+          : Math.max(...flatActions!.map((action) => SIZE_TO_PX[action.size ?? size]));
+      }, [actionsOnLabelLine, actionsAsMenu, flatActions, size]);
+      const iconOnLabelLine = verticalAlign === 'start' && hasIcon && !resolvedIconHasBackground;
+      const labelTextSize = labelEffect?.textSize ?? size;
+      const labelFontSize = isStringSize(labelTextSize)
+        ? `${getTextSize(theme, labelTextSize as TSizes)}px`
+        : labelTextSize;
+
       const resolvedIconColor: TReqoreEffectColor = useMemo(() => {
         if (iconColor) return iconColor;
         if (intent) return theme.intents[intent] as TReqoreEffectColor;
@@ -676,6 +823,65 @@ const ReqoreEntityRow = memo(
         );
       };
 
+      const markElement = hasAvatar ? (
+        <ReqoreAvatar
+          size={size}
+          label={typeof label === 'string' ? label : undefined}
+          {...avatar}
+          className={`reqore-entity-row-avatar ${avatar?.className || ''}`.trim()}
+        />
+      ) : hasIcon ? (
+        resolvedIconHasBackground ? (
+          <StyledIconTile
+            theme={theme}
+            $intent={intent}
+            $size={size}
+            className='reqore-entity-row-icon-tile'
+          >
+            <ReqoreIcon
+              {...iconProps}
+              icon={icon}
+              image={iconImage}
+              size={size}
+              color={resolvedIconColor}
+            />
+          </StyledIconTile>
+        ) : (
+          <ReqoreIcon
+            {...iconProps}
+            icon={icon}
+            image={iconImage}
+            size={size}
+            color={resolvedIconColor}
+            className={`reqore-entity-row-icon ${iconProps?.className || ''}`.trim()}
+          />
+        )
+      ) : null;
+
+      const actionsElement = actionsAsMenu ? (
+        <ReqoreRowActionsMenu
+          className='reqore-entity-row-actions'
+          actions={flatActions}
+          size={size}
+          intent={intent}
+          label={actionsMenuLabel}
+          rowLabel={rowLabelText(label)}
+        />
+      ) : stackedActions?.length ? (
+        <ReqoreControlGroup
+          gapSize='small'
+          className='reqore-entity-row-actions'
+          /* narrow and stacked: one to a line, each the row's width in a container a phone's width or
+             narrower and as wide as its label in a wider one; narrow in a row: as wide as they are, onto
+             another line where they do not fit - a lone one the row's width as narrow as a phone */
+          vertical={actionsStacked}
+          fluid={actionsSpanRow}
+          wrap={(isNarrow || actionsBelow) && !actionsStacked && !loneActionAtLineEnd}
+        >
+          {(actionsStacked ? stackedActions : actions!).map((action, idx) => renderAction(action, idx))}
+        </ReqoreControlGroup>
+      ) : null;
+
       return (
         <StyledContainer ref={containerRef} $fluid={fluid} className='reqore-entity-row-container'>
           <ReqoreTooltipComponent
@@ -711,43 +917,22 @@ const ReqoreEntityRow = memo(
             $padded={padded}
             $paddingSize={paddingSize ?? size}
             $verticalAlign={verticalAlign}
+            $lineActionsPx={lineActionsPx}
+            $iconOnLine={iconOnLabelLine}
             effect={effect}
             className={`${className || ''} reqore-entity-row`}
           >
-            {hasAvatar && (
-              <ReqoreAvatar
-                size={size}
-                label={typeof label === 'string' ? label : undefined}
-                {...avatar}
-                className={`reqore-entity-row-avatar ${avatar?.className || ''}`.trim()}
-              />
+            {markElement && (actionsOnLabelLine || iconOnLabelLine) ? (
+              <StyledMark
+                $fontSize={labelFontSize}
+                $onLine={iconOnLabelLine}
+                className='reqore-entity-row-mark'
+              >
+                {markElement}
+              </StyledMark>
+            ) : (
+              markElement
             )}
-            {hasIcon &&
-              (resolvedIconHasBackground ? (
-                <StyledIconTile
-                  theme={theme}
-                  $intent={intent}
-                  $size={size}
-                  className='reqore-entity-row-icon-tile'
-                >
-                  <ReqoreIcon
-                    {...iconProps}
-                    icon={icon}
-                    image={iconImage}
-                    size={size}
-                    color={resolvedIconColor}
-                  />
-                </StyledIconTile>
-              ) : (
-                <ReqoreIcon
-                  {...iconProps}
-                  icon={icon}
-                  image={iconImage}
-                  size={size}
-                  color={resolvedIconColor}
-                  className={`reqore-entity-row-icon ${iconProps?.className || ''}`.trim()}
-                />
-              ))}
             <StyledBody
               className='reqore-entity-row-body'
               $lineEnd={lineEndMenus.length > 0}
@@ -790,29 +975,15 @@ const ReqoreEntityRow = memo(
                 </ReqoreRowText>
               )}
             </StyledBody>
-            {actionsAsMenu && (
-              <ReqoreRowActionsMenu
-                className='reqore-entity-row-actions'
-                actions={flatActions}
-                size={size}
-                intent={intent}
-                label={actionsMenuLabel}
-                rowLabel={rowLabelText(label)}
-              />
-            )}
-            {!actionsAsMenu && !!stackedActions?.length && (
-              <ReqoreControlGroup
-                gapSize='small'
-                className='reqore-entity-row-actions'
-                /* narrow and stacked: one to a line, each the row's width in a container a phone's width or
-                   narrower and as wide as its label in a wider one; narrow in a row: as wide as they are, onto
-                   another line where they do not fit - a lone one the row's width as narrow as a phone */
-                vertical={actionsStacked}
-                fluid={actionsSpanRow}
-                wrap={(isNarrow || actionsBelow) && !actionsStacked && !loneActionAtLineEnd}
+            {actionsOnLabelLine ? (
+              <StyledLineActions
+                $fontSize={labelFontSize}
+                className='reqore-entity-row-line-actions'
               >
-                {(actionsStacked ? stackedActions! : actions!).map((action, idx) => renderAction(action, idx))}
-              </ReqoreControlGroup>
+                {actionsElement}
+              </StyledLineActions>
+            ) : (
+              actionsElement
             )}
           </ReqoreTooltipComponent>
         </StyledContainer>

@@ -1776,7 +1776,11 @@ export const AlignedToTheFirstLine: Story = {
       (row.querySelector(selector) as HTMLElement).getBoundingClientRect().top;
     const label = top('.reqore-entity-row-label');
     await waitFor(() => expect(Math.abs(top('.reqore-entity-row-icon-tile') - label)).toBeLessThan(8));
-    await expect(Math.abs(top('.reqore-entity-row-actions') - label)).toBeLessThan(8);
+    const line = firstLineOf(row.querySelector('.reqore-entity-row-label')!);
+    const action = row.querySelector('.reqore-entity-row-actions .reqore-button')!.getBoundingClientRect();
+    await expect(
+      Math.abs(action.top + action.height / 2 - (line.top + line.height / 2))
+    ).toBeLessThanOrEqual(1);
   },
 };
 
@@ -2057,5 +2061,176 @@ export const ATextTagStartsOnTheTitlesEdge: Story = {
         'the icon is on the line of the title'
       ).toBeLessThanOrEqual(1);
     }
+  },
+};
+
+/** Rows whose actions sit on the first line of the label, in a box of each width. */
+const FIRST_LINE_WORDS: Pick<IReqoreEntityRowProps, 'label' | 'description' | 'metadata'> = {
+  label: 'Nightly backup',
+  description: 'Copies every customer table to cold storage.',
+  metadata: 'Last run 3 hours ago',
+};
+const FIRST_LINE_ACTION = { icon: 'PlayLine' as const, tooltip: 'Run now' };
+const FIRST_LINE_ACTIONS = [FIRST_LINE_ACTION, { icon: 'Edit2Line' as const, tooltip: 'Edit' }];
+
+const FirstLineRows = ({ width, size }: { width: number; size: TSizes }) => {
+  const row: Partial<IReqoreEntityRowProps> = {
+    size,
+    fluid: true,
+    verticalAlign: 'start',
+    narrowActions: 'menu',
+    className: 'first-line-row',
+  };
+  const boxed = { ...row, icon: 'Database2Line' as const };
+
+  return (
+    <StoryRowBox width={width} caption={`${size}, a ${width}px container`}>
+      <ReqoreControlGroup vertical fluid gapSize='big'>
+        <div className='clipping-box' style={{ overflow: 'hidden' }}>
+          <ReqoreEntityRow
+            {...boxed}
+            {...FIRST_LINE_WORDS}
+            transparent
+            padded={false}
+            actions={FIRST_LINE_ACTIONS}
+          />
+          <ReqoreEntityRow
+            {...boxed}
+            {...FIRST_LINE_WORDS}
+            transparent
+            padded={false}
+            actions={FIRST_LINE_ACTIONS}
+          />
+        </div>
+        <ReqoreEntityRow {...boxed} {...FIRST_LINE_WORDS} actions={FIRST_LINE_ACTIONS} />
+        <ReqoreEntityRow
+          {...boxed}
+          {...FIRST_LINE_WORDS}
+          badge={12}
+          actions={[
+            { ...FIRST_LINE_ACTION, size: 'tiny' },
+            { ...FIRST_LINE_ACTION, size: 'big' },
+          ]}
+        />
+        <ReqoreEntityRow
+          {...row}
+          label='One line'
+          padded={false}
+          className='first-line-row one-line-row'
+          actions={FIRST_LINE_ACTIONS}
+        />
+        <ReqoreEntityRow
+          {...boxed}
+          {...FIRST_LINE_WORDS}
+          label={
+            <span>
+              <GlowingDot intent='success' />A label of its own
+            </span>
+          }
+          actions={FIRST_LINE_ACTIONS}
+        />
+      </ReqoreControlGroup>
+    </StoryRowBox>
+  );
+};
+
+/** The first line of the words in an element, as it is drawn. */
+const firstLineOf = (element: Element): DOMRect => {
+  const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  let text = texts.nextNode();
+  while (text && !text.textContent?.trim()) {
+    text = texts.nextNode();
+  }
+  const range = document.createRange();
+  range.selectNodeContents(text!);
+  return range.getClientRects()[0];
+};
+
+/** Every action is centred on the first line of its row's label, and a row of one line is no taller than its button. */
+const expectActionsOnTheFirstLine = async (canvasElement: HTMLElement, count: number) => {
+  await waitFor(() => {
+    const rows = Array.from(canvasElement.querySelectorAll<HTMLElement>('.first-line-row'));
+    expect(rows).toHaveLength(count);
+
+    for (const row of rows) {
+      const line = firstLineOf(row.querySelector('.reqore-entity-row-label')!);
+      const middle = line.top + line.height / 2;
+      const buttons = Array.from(
+        row.querySelectorAll<HTMLElement>('.reqore-entity-row-actions .reqore-button')
+      );
+      expect(buttons.length).toBeGreaterThan(0);
+
+      const icon = row.querySelector('.reqore-entity-row-icon svg')?.getBoundingClientRect();
+      if (icon) {
+        expect(
+          Math.abs(icon.top + icon.height / 2 - middle),
+          `${row.textContent}: the icon is on the line of the label`
+        ).toBeLessThanOrEqual(1);
+      }
+
+      for (const button of buttons) {
+        const box = button.getBoundingClientRect();
+        expect(
+          Math.abs(box.top + box.height / 2 - middle),
+          `${row.textContent}: the action is on the line of the label`
+        ).toBeLessThanOrEqual(1);
+
+        const drawn = row.getBoundingClientRect();
+        expect(drawn.top - box.top, 'the button stays in the row').toBeLessThanOrEqual(0.5);
+        expect(box.bottom - drawn.bottom, 'the button stays in the row').toBeLessThanOrEqual(0.5);
+
+        if (row.classList.contains('one-line-row')) {
+          expect(Math.abs(drawn.height - box.height), 'as tall as its button').toBeLessThanOrEqual(1);
+        }
+      }
+    }
+  });
+};
+
+export const ActionsAreCenteredOnTheFirstLine: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders rows with `verticalAlign='start'`, small and normal, in a wide and in a narrow container: with a description, with a badge and actions of two sizes, with no padding in a box that clips, of one line, and with a label that is a node of its own. The middle of every action, and of an icon with no tile, is on the middle of the label's first line, no action reaches past its row, and a row of one line is as tall as its button.",
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup wrap gapSize='huge' verticalAlign='flex-start'>
+      {[560, 340].flatMap((width) =>
+        (['small', 'normal'] as const).map((size) => (
+          <FirstLineRows key={`${width}-${size}`} width={width} size={size} />
+        ))
+      )}
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    await expectActionsOnTheFirstLine(canvasElement, 24);
+  },
+};
+
+export const ActionsAreCenteredOnTheFirstLineOnAPhone: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          "Renders the same rows, small and normal, on a touch screen (390px), their actions folded into a menu button a finger's height: the button is centered on the label's first line, and a row of one line is as tall as the button.",
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical gapSize='big'>
+      <FirstLineRows width={340} size='small' />
+      <FirstLineRows width={340} size='normal' />
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    await withTouchScreen(async () => {
+      await expectActionsOnTheFirstLine(canvasElement, 12);
+    });
   },
 };

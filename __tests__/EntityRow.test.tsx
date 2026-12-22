@@ -1079,3 +1079,73 @@ test('Counts a group action by action: a lone group of two folds into the menu',
   });
   cleanup();
 });
+
+test.each([
+  ['wide', 'start', 'end', true],
+  ['wide, centered', 'center', 'end', false],
+  ['wide, the actions under the words', 'start', 'below', false],
+] as const)(
+  "<EntityRow /> keeps its actions in a box of the label's line: %s",
+  (_name, verticalAlign, actionsPosition, onTheLine) => {
+    const onClick = vi.fn();
+    render(
+      <ReqoreUIProvider>
+        <ReqoreLayoutContent>
+          <ReqoreContent>
+            <ReqoreEntityRow
+              label='Nightly backup'
+              verticalAlign={verticalAlign}
+              actionsPosition={actionsPosition}
+              padded={false}
+              actions={[{ label: 'Run' }, { label: 'Edit', size: 'big', onClick }]}
+            />
+          </ReqoreContent>
+        </ReqoreLayoutContent>
+      </ReqoreUIProvider>
+    );
+
+    const row = document.querySelector('.reqore-entity-row')!;
+    const box = row.querySelector('.reqore-entity-row-line-actions');
+    expect(!!box).toBe(onTheLine);
+    expect(row.querySelectorAll('.reqore-entity-row-actions .reqore-button')).toHaveLength(2);
+    // the row keeps room for its tallest action, a big one
+    expect(getComputedStyle(row).minHeight).toBe(onTheLine ? '48px' : 'auto');
+    // with no padding to reach over, the words make room for the whole button
+    expect(box && getComputedStyle(box).minHeight).toBe(onTheLine ? '48px' : null);
+
+    fireEvent.click(row.querySelectorAll('.reqore-button')[1]);
+    expect(onClick).toHaveBeenCalledTimes(1);
+  }
+);
+
+test('<EntityRow /> with verticalAlign="start" and no actions keeps no room for one', () => {
+  render(
+    <ReqoreUIProvider>
+      <ReqoreLayoutContent>
+        <ReqoreContent>
+          <ReqoreEntityRow label='Nightly backup' verticalAlign='start' actions={[]} />
+        </ReqoreContent>
+      </ReqoreLayoutContent>
+    </ReqoreUIProvider>
+  );
+
+  const row = document.querySelector('.reqore-entity-row')!;
+  expect(row.querySelector('.reqore-entity-row-line-actions')).toBeNull();
+  expect(getComputedStyle(row).minHeight).toBe('auto');
+});
+
+test('<EntityRow /> whose padding holds the button gives its words no more room', () => {
+  render(
+    <ReqoreUIProvider>
+      <ReqoreLayoutContent>
+        <ReqoreContent>
+          <ReqoreEntityRow label='Nightly backup' verticalAlign='start' actions={[{ label: 'Run' }]} />
+        </ReqoreContent>
+      </ReqoreLayoutContent>
+    </ReqoreUIProvider>
+  );
+
+  const box = document.querySelector('.reqore-entity-row-line-actions')!;
+  // less than the label's own 15px text, so the box is that line and the words stay where they are
+  expect(parseFloat(getComputedStyle(box).minHeight)).toBeLessThan(15);
+});
