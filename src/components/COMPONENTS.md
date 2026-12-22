@@ -193,6 +193,14 @@ and reads it through these helpers, which are exported for a consumer's own `Int
 - `resolveLocale(...tags)`: the first of the tags that `toLanguageTag` reads, or `undefined` (the runtime's
   own default) when none is: a caller's own tag first, then the browser's.
 
+## The surface behind an element (0.80.0)
+
+`getSurfaceBehind(element)` is the colour drawn behind an element, as an opaque `rgb()`: the background of its
+first opaque ancestor, with every translucent one between laid over it. It is `undefined` where nothing behind
+it paints one (the page's own canvas). A box that must hide what passes under it paints this, so at rest it is
+not seen: a sticky `ReqoreControlGroup` does, and the helper is exported for a host's own such box.
+`__tests__/controlGroupStickyFitContext.test.tsx`.
+
 ## Props and the DOM (0.78.5)
 
 Reqore styles its components with props, and none of those props is written onto an element:

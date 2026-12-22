@@ -7,10 +7,10 @@ import {
   ReqoreControlGroup,
   ReqoreLayoutContent,
   ReqoreUIProvider,
+  getSurfaceBehind,
   useReqoreControlGroup,
 } from '../src';
 import { CONTROL_GROUP_STICKY_Z_INDEX } from '../src/constants/controlGroup';
-import { getSurfaceBehind } from '../src/helpers/layout';
 
 /**
  * What a control group tells its children (`useReqoreControlGroup`), how it pins (`sticky`), and when it says
@@ -134,6 +134,7 @@ describe('ReqoreControlGroup sticky', () => {
   });
 });
 
+/* Read from the package's entry, as a host reads it. */
 describe('getSurfaceBehind', () => {
   it('lays every translucent background over the first opaque one', () => {
     const outer = document.createElement('div');

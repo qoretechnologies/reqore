@@ -156,6 +156,9 @@ export type { IReqoreHoverGate, IReqoreHoveringPointerEvent } from './helpers/ho
 /* Copying and UUIDs that work outside a secure context too (a page served over plain http),
    for a consumer's own copy controls to say when a copy did not happen. */
 export { ClipboardUnavailableError, copyText, randomUuid } from './helpers/secureContextApis';
+/* The colour drawn behind an element, for a consumer's own box that must hide what passes
+   under it, as a sticky control group does. */
+export { getSurfaceBehind } from './helpers/layout';
 export { ReqoreKeyValueTable } from './components/KeyValueTable';
 export * from './components/Label';
 export { default as ReqoreLayoutContent } from './components/Layout/content';

@@ -97,6 +97,7 @@ const parseCssColour = (value: string): [number, number, number, number] | undef
  * The colour drawn behind `element`: the background of its first opaque ancestor, with every translucent one
  * between laid over it, as an opaque `rgb()`. `undefined` where nothing behind it paints one (the page's own
  * canvas). A box that must hide what passes under it (a sticky group) paints this, so at rest it is not seen.
+ * Exported, for a host's own such box.
  */
 export const getSurfaceBehind = (element: HTMLElement): string | undefined => {
   const layers: [number, number, number, number][] = [];
