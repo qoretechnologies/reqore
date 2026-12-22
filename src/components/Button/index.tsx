@@ -33,7 +33,7 @@ import {
   getReadableColorFrom,
   isAchromatic,
 } from '../../helpers/colors';
-import { IReqoreSurface, ReqoreSurfaceContext } from '../../context/SurfaceContext';
+import { IReqoreSurface, ReqoreBackdropContext, ReqoreSurfaceContext } from '../../context/SurfaceContext';
 import { shortcutHasModifier, TReqoreKeyboardShortcut } from '../../helpers/shortcuts';
 import styled, {
   listReqoreStyleProps,
@@ -348,6 +348,8 @@ export interface IReqoreButtonStyle extends IReqoreButtonProps {
   color?: TReqoreHexColor;
   /** Rendered as an `<a>`: a disabled one says so with `aria-disabled`. */
   $isLink?: boolean;
+  /** What is drawn behind it where that is not its theme's surface (ReqoreBackdropContext). */
+  $backdrop?: TReqoreHexColor;
 }
 
 const getButtonMainColor = (
@@ -367,13 +369,13 @@ const getButtonMainColor = (
   return theme.main;
 };
 
-const getButtonTextColor = ({ minimal, transparent, color, theme }) =>
+const getButtonTextColor = ({ minimal, transparent, color, theme, $backdrop }) =>
   minimal || transparent
     ? isAchromatic(color)
       ? getReadableColorFrom(theme.originalMain, true)
       : saturate(1, tint(0.8, color))
     : // a translucent fill (the muted intent) is read as it is drawn, over the surface under the button
-      getReadableColorFrom(color, true, undefined, undefined, theme.originalMain);
+      getReadableColorFrom(color, true, undefined, undefined, $backdrop ?? theme.originalMain);
 
 export const StyledAnimatedTextWrapper = styled.span`
   min-width: 5px;
@@ -640,10 +642,10 @@ export const StyledButton = styled(StyledEffect).withConfig({
     return color;
   }};
 
-  color: ${({ color, minimal, transparent, theme, effect }) => {
+  color: ${({ color, minimal, transparent, theme, effect, $backdrop }) => {
     const finalColor = getButtonMainColor(theme, color, effect);
 
-    return getButtonTextColor({ minimal, transparent, color: finalColor, theme });
+    return getButtonTextColor({ minimal, transparent, color: finalColor, theme, $backdrop });
   }};
 
   ${InactiveIconScale};
@@ -672,13 +674,26 @@ export const StyledButton = styled(StyledEffect).withConfig({
               transparent ? 0.2 : 0.4
             )
           : changeLightness(getButtonMainColor(theme, color), 0.05)};
-      color: ${({ theme, color, minimal, transparent, effect }: IReqoreButtonStyle) => {
+      color: ${({
+        theme,
+        color,
+        minimal,
+        transparent,
+        effect,
+        $backdrop,
+      }: IReqoreButtonStyle) => {
         const finalColor = getButtonMainColor(theme, color, effect);
         return minimal || transparent
           ? isAchromatic(finalColor)
             ? getReadableColorFrom(theme.originalMain)
             : saturate(1, tint(0.9, finalColor))
-          : getReadableColorFrom(finalColor, undefined, undefined, undefined, theme.originalMain);
+          : getReadableColorFrom(
+              finalColor,
+              undefined,
+              undefined,
+              undefined,
+              $backdrop ?? theme.originalMain
+            );
       }};
       ${animate
         ? css`
@@ -731,7 +746,7 @@ export const StyledButton = styled(StyledEffect).withConfig({
     `;
   }};
 
-  ${({ active, flat, theme, color, effect }: IReqoreButtonStyle) => {
+  ${({ active, flat, theme, color, effect, $backdrop }: IReqoreButtonStyle) => {
     if (active) {
       return css`
         cursor: pointer;
@@ -740,7 +755,7 @@ export const StyledButton = styled(StyledEffect).withConfig({
           {
             main: changeLightness(getButtonMainColor(theme, color, effect), 0.1),
             // a translucent fill (the muted intent) is read over the surface under the button
-            originalMain: theme.originalMain,
+            originalMain: $backdrop ?? theme.originalMain,
           },
           undefined,
           undefined
@@ -824,8 +839,8 @@ export const StyledButton = styled(StyledEffect).withConfig({
     /* a word longer than the line (an identifier, a path) breaks at the edge instead of running
        past it; a one-line description still ellipsises */
     overflow-wrap: break-word;
-    color: ${({ theme, color, minimal, transparent }) =>
-      rgba(getButtonTextColor({ minimal, transparent, color, theme }), 0.7)};
+    color: ${({ theme, color, minimal, transparent, $backdrop }) =>
+      rgba(getButtonTextColor({ minimal, transparent, color, theme, $backdrop }), 0.7)};
   }
 
   /* An intent drawn as text (\`theme.buttons.intentLook\`) on an icon-only button: the ordinary
@@ -1275,6 +1290,7 @@ const ReqoreButton = memo(
          over the surface it sits on, when one is known, or the page's. A minimal or transparent
          button, or a gradient, is no one colour. */
       const outerSurface = useContext(ReqoreSurfaceContext);
+      const backdrop = useContext(ReqoreBackdropContext);
       const badgeSurface = useMemo<IReqoreSurface | null>(() => {
         if (minimal || transparent || intentOnIconOnly || memoEffect.gradient) {
           return null;
@@ -1288,7 +1304,7 @@ const ReqoreButton = memo(
               ? mix(
                   alpha,
                   getOpaqueColor(customColor),
-                  outerSurface?.surface ?? getMainBackgroundColor(baseTheme)
+                  outerSurface?.surface ?? backdrop ?? getMainBackgroundColor(baseTheme)
                 )
               : customColor,
           words:
@@ -1303,6 +1319,7 @@ const ReqoreButton = memo(
         memoEffect.gradient,
         customColor,
         outerSurface,
+        backdrop,
         baseTheme,
         intentTextColor,
         _children,
@@ -1387,6 +1404,7 @@ const ReqoreButton = memo(
             size,
             intent: fillIntent,
             color: customColor,
+            $backdrop: backdrop,
             animate,
             flat: _flat,
             active,

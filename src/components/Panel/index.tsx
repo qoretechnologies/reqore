@@ -9,6 +9,7 @@ import {
   memo,
   ReactElement,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -49,12 +50,13 @@ import {
   changeLightness,
   getMainBackgroundColor,
   getPanelBackgroundColor,
+  getGradientMix,
   getPanelHairlineColor,
   getReadableColorOnFill,
   getSecondaryTextEffect,
   getThemePanelSurface,
 } from '../../helpers/colors';
-import { IReqoreSurface, ReqoreSurfaceContext } from '../../context/SurfaceContext';
+import { IReqoreSurface, ReqoreBackdropContext, ReqoreSurfaceContext } from '../../context/SurfaceContext';
 import styled, {
   listReqoreStyleProps,
   omitStyleProps,
@@ -3230,6 +3232,18 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
     );
     const noHorizontalPadding = opacity === 0 && flat && !intent && !rest.raised;
 
+    /* What is drawn behind what the panel holds, for the words on a translucent fill (see
+       ReqoreBackdropContext): its gradient's mix, or, where the panel is see-through, what it sits on. */
+    const outerBackdrop = useContext(ReqoreBackdropContext);
+    const backdrop = useMemo<string | undefined>(() => {
+      const gradient = getPrimaryGradient(transformedContentEffect.gradient);
+
+      if (gradient) {
+        return getGradientMix(theme, gradient.colors);
+      }
+
+      return (opacity ?? 1) < 1 ? outerBackdrop : undefined;
+    }, [transformedContentEffect.gradient, theme, opacity, outerBackdrop]);
     // The media frame's outer corners follow the panel's INNER curve: its radius, less the 1px
     // border when it draws one — the same inset the sticky header and the accent strip take.
     const mediaRadius = rounded
@@ -4178,6 +4192,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
           ref={(node: any) => {
             handleRef(node);
             panelRef.current = node;
+        <ReqoreBackdropContext.Provider value={backdrop}>
           }}
           onPointerEnter={handlePointerEnter}
           onMouseEnter={handleMouseEnter}
@@ -4668,3 +4683,4 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
     );
   }
 );
+        </ReqoreBackdropContext.Provider>
