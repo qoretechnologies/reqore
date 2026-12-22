@@ -44,14 +44,13 @@ import {
 } from '../../helpers/layout';
 import { pressOnEnterOrSpace } from '../../helpers/press';
 import { ReqoreTypeScaleScope } from '../../containers/ThemeProvider';
-import { getTextMeasuringContext } from '../../helpers/measureText';
 import { IReqoreTheme, TReqoreIntent } from '../../constants/theme';
 import {
   changeLightness,
   getMainBackgroundColor,
   getPanelBackgroundColor,
-  getGradientMix,
   getPanelHairlineColor,
+  getGradientMix,
   getReadableColorOnFill,
   getSecondaryTextEffect,
   getThemePanelSurface,
@@ -64,12 +63,15 @@ import styled, {
   TReqoreStylePropKeys,
 } from '../../helpers/styled';
 import { getOneHigherSize, isActionShown, resolveAccentSize } from '../../helpers/utils';
+import { getTextMeasuringContext } from '../../helpers/measureText';
 import { useHoverGate } from '../../helpers/hoveringPointer';
 import { useCombinedRefs } from '../../hooks/useCombinedRefs';
 import { useReqoreProperty } from '../../hooks/useReqoreContext';
 import {
   FIT_TEXT_FLOOR_PX,
   textPaintingElement,
+  textWidthMeasurer,
+  titleFitsBesideBadges,
   useFitTextSize,
   wordsFitLines,
 } from '../../hooks/useFitTextSize';
@@ -3230,8 +3232,6 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
             },
       [opacity, transformedContentEffect.gradient, theme]
     );
-    const noHorizontalPadding = opacity === 0 && flat && !intent && !rest.raised;
-
     /* What is drawn behind what the panel holds, for the words on a translucent fill (see
        ReqoreBackdropContext): its gradient's mix, or, where the panel is see-through, what it sits on. */
     const outerBackdrop = useContext(ReqoreBackdropContext);
@@ -3244,6 +3244,8 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
 
       return (opacity ?? 1) < 1 ? outerBackdrop : undefined;
     }, [transformedContentEffect.gradient, theme, opacity, outerBackdrop]);
+    const noHorizontalPadding = opacity === 0 && flat && !intent && !rest.raised;
+
     // The media frame's outer corners follow the panel's INNER curve: its radius, less the 1px
     // border when it draws one — the same inset the sticky header and the accent strip take.
     const mediaRadius = rounded
@@ -3462,7 +3464,10 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
      * page never came back.
      *
      * So the line is kept: by this title with these badges at this size, until the bar is wider than
-     * it was when the line was taken - more room is the one thing that can let the badges back.
+     * it was when the line was taken, or until the line is measured to hold the title at its natural size
+     * with its badges beside it (the effect that measures the title's room gives it back). Room comes from
+     * more than the bar: an action beside the title goes, or the first measurement is of a page still being
+     * laid out, and a title that shrank for that one pass kept its badges under it for good.
      */
     const [ownLine, setOwnLine] = useState<{ key: string; width: number } | undefined>(undefined);
     const ownLineKey = [typeof label === 'string' ? label : '', badgeKey, labelNaturalPx, clampLines].join(
@@ -3471,6 +3476,8 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
     const titleShrunk = fitsLabel && labelFitPx < labelNaturalPx;
     const keepsOwnLine = !!ownLine && ownLine.key === ownLineKey && (width || 0) <= ownLine.width;
     const titleOwnsLine = titleShrunk || (fitsLabel && keepsOwnLine);
+    /** The measured state (`roomKey`) the line was last given back in: once each, so the two never take turns. */
+    const ownLineGivenBack = useRef<string | undefined>(undefined);
 
     useLayoutEffect(() => {
       if (titleShrunk && !keepsOwnLine) {
@@ -3553,20 +3560,21 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
          its items at their full width, and the title's natural size decides it: a title shrinks
          only once its badges are below it, and then keeps them there (`$ownLine`). */
       const nodeBox = node.getBoundingClientRect();
-      const besideTitle = Array.from(parent.children).filter(
-        (child) => child !== node && child.getBoundingClientRect().top < nodeBox.bottom - 1
+      const badges = Array.from(parent.children).filter((child) => child !== node);
+      const besideTitle = badges.filter(
+        (child) => child.getBoundingClientRect().top < nodeBox.bottom - 1
       );
       // By the room each takes on the line: a text badge is pulled back by its padding.
-      const siblings = besideTitle.reduce((total, child) => {
+      const roomTakenBy = (child: Element) => {
         const { marginLeft, marginRight } = getComputedStyle(child);
 
         return (
-          total +
           child.getBoundingClientRect().width / scale +
           (parseFloat(marginLeft) || 0) +
           (parseFloat(marginRight) || 0)
         );
-      }, 0);
+      };
+      const siblings = besideTitle.reduce((total, child) => total + roomTakenBy(child), 0);
       const gaps = gap * besideTitle.length;
       /* What the title could still gain, which the box measured above does not show: the box is
          only as wide as the title at its present size, so a title shrunk on a narrow bar measured
@@ -3636,7 +3644,28 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
       const room = seen.settled ?? next;
 
       setLabelAvailable((current) => (current === room ? current : room));
+
+      // The line the title kept, given back where the title and its badges fit it together.
+      if (
+        keepsOwnLine &&
+        !titleShrunk &&
+        !besideTitle.length &&
+        typeof label === 'string' &&
+        ownLineGivenBack.current !== roomKey
+      ) {
+        const name = textWidthMeasurer(node, labelNaturalPx)?.(label);
+
+        if (
+          name !== undefined &&
+          titleFitsBesideBadges({ name, badges: badges.map(roomTakenBy), gap, room })
+        ) {
+          ownLineGivenBack.current = roomKey;
+          setOwnLine(undefined);
+        }
+      }
     }, [
+      keepsOwnLine,
+      titleShrunk,
       fitLabel,
       label,
       width,
@@ -3682,15 +3711,12 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
 
       if (wrapActions && barIsARow && node && header && typeof label === 'string' && label.trim()) {
         // the font the name is drawn in: a `labelEffect` family or spacing is the span's, not the heading's
-        const style = getComputedStyle(textPaintingElement(node));
-        const px = labelEffect?.textSize ? parseFloat(style.fontSize) : labelNaturalPx;
-        const context = getTextMeasuringContext();
+        const px = labelEffect?.textSize
+          ? parseFloat(getComputedStyle(textPaintingElement(node)).fontSize)
+          : labelNaturalPx;
+        const measure = textWidthMeasurer(node, px);
 
-        if (context && px) {
-          context.font = `${style.fontStyle} ${style.fontWeight} ${px}px ${style.fontFamily}`;
-          const letterSpacing = parseFloat(style.letterSpacing) || 0;
-          const measure = (text: string) =>
-            context.measureText(text).width + letterSpacing * text.length;
+        if (measure) {
           const name = measure(label);
           /* Every box below in the bar's own px, as its padding, gaps and the canvas's widths are: a dialog
              scales in, and measured while it did, the title took three lines of a bar half its width, and the
@@ -4166,6 +4192,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
 
     return (
       <ReqoreErrorBoundary {...errorBoundaryOptions}>
+        <ReqoreBackdropContext.Provider value={backdrop}>
         <ReqoreTooltipComponent
           {...omit(rest, ['onResize'])}
           onClick={panelOnClick ? handlePanelClick : undefined}
@@ -4192,7 +4219,6 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
           ref={(node: any) => {
             handleRef(node);
             panelRef.current = node;
-        <ReqoreBackdropContext.Provider value={backdrop}>
           }}
           onPointerEnter={handlePointerEnter}
           onMouseEnter={handleMouseEnter}
@@ -4679,8 +4705,8 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
             panelBody
           )}
         </ReqoreTooltipComponent>
+        </ReqoreBackdropContext.Provider>
       </ReqoreErrorBoundary>
     );
   }
 );
-        </ReqoreBackdropContext.Provider>

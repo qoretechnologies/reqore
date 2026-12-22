@@ -2805,6 +2805,87 @@ export const ATitleSettlesWhenItsBoxFollowsItsText: Story = {
   },
 };
 
+/** A release's page title, whose wide action gives way to an icon once the release is approved. */
+const ReleaseTitle = () => {
+  const [approved, setApproved] = useState(false);
+
+  return (
+    <div style={{ width: 560 }}>
+      <Profiler id='release' onRender={() => countSettlingCommits('release')}>
+        <ReqorePanel
+          label='Supplier Payment Release'
+          labelSize={2}
+          badge='v1.0'
+          flat
+          padded
+          rounded
+          responsiveActions={false}
+          wrapActionsBelowTitle={false}
+          actions={[
+            approved
+              ? { icon: 'CheckLine', tooltip: 'Approved', className: 'release-approved' }
+              : {
+                  label: 'Approve this release and pay every supplier today',
+                  className: 'release-approve',
+                  onClick: () => setApproved(true),
+                },
+          ]}
+        >
+          Pays every supplier whose invoice is due this week.
+        </ReqorePanel>
+      </Profiler>
+    </div>
+  );
+};
+
+export const BadgesComeBackBesideATitleGivenRoom: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a page title with a version badge in a 560px panel. A wide action first leaves the title too little room, so it is drawn smaller and its badge goes under it. Once the action is an icon, the title is drawn at its own size with the badge beside it again, though the panel is no wider.',
+      },
+    },
+  },
+  beforeEach: () => {
+    settlingCommits.clear();
+  },
+  render: () => <ReleaseTitle />,
+  play: async ({ canvasElement }) => {
+    const titleBox = () => requiredElement('.reqore-panel-title-label-box', 'the title', canvasElement);
+    const badgeIsBeside = () => {
+      const badge = requiredElement(
+        ':scope > :not(.reqore-panel-title-label-box)',
+        'the badge',
+        titleBox().parentElement as HTMLElement
+      );
+
+      return badge.getBoundingClientRect().top < titleBox().getBoundingClientRect().bottom - 1;
+    };
+
+    const titleSize = () =>
+      Math.max(
+        ...[...titleBox().querySelectorAll('*')].map((element) =>
+          parseFloat(getComputedStyle(element).fontSize)
+        )
+      );
+
+    await waitFor(() => expect(badgeIsBeside(), 'no room: the badge is under the title').toBe(false));
+    await waitFor(() => expect(titleSize(), 'no room: a smaller title').toBeLessThan(24));
+    await userEvent.click(requiredElement('.release-approve', 'the wide action', canvasElement));
+    await waitFor(() => expect(canvasElement.querySelector('.release-approved')).toBeTruthy());
+    await waitFor(() => expect(badgeIsBeside(), 'room: the badge is beside the title').toBe(true));
+    expect(titleSize()).toBe(24);
+    await expectTitleWhole(canvasElement.querySelector('.reqore-panel') as HTMLElement);
+
+    // and it stays there: the title and its badge do not take turns on the line
+    const commits = settlingCommits.get('release');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(settlingCommits.get('release')).toBe(commits);
+    expect(badgeIsBeside()).toBe(true);
+  },
+};
+
 /** An app's titles: 16px at weight 600, in the platform's own face (its `TYPE_SCALE`). */
 const APP_TITLE_THEME = {
   fontFamily:
