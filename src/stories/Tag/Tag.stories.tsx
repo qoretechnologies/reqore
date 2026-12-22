@@ -1653,9 +1653,12 @@ export const AHostKnowsWhenALabelIsCut: Story = {
   },
 };
 
-const TAP_AREA_TAG_LABELS = ['orders-db', 'billing-api', 'nightly-export'];
+const TAP_AREA_TAG_LABELS = ['orders-db', 'billing-api'];
 
-/** A compact list's tags, each with Edit and Remove, with a finger's area (`tapArea`) or without one. */
+/**
+ * A compact list's tags, each with Edit and Remove, and a filter's tag with its remove cross, with a
+ * finger's area (`tapArea`, `removeTapArea`) or without one.
+ */
 const TagsWithActions = ({ withArea }: { withArea: boolean }) => (
   <ReqoreControlGroup
     vertical
@@ -1679,6 +1682,12 @@ const TagsWithActions = ({ withArea }: { withArea: boolean }) => (
         ]}
       />
     ))}
+    <ReqoreTag
+      label='failed'
+      labelKey='status'
+      onRemoveClick={noop}
+      removeTapArea={withArea || undefined}
+    />
   </ReqoreControlGroup>
 );
 
@@ -1690,7 +1699,7 @@ export const ActionsTakeAFingersTapOnAPhone: Story = {
     docs: {
       description: {
         story:
-          "Renders, on a phone (390px), a list of three tags, the first a key/value tag, each with an Edit and a Remove action that has a finger's area (`tapArea`, 44px each way), and the same list without one. The actions are drawn at their own size and the key keeps the tag's corners; a finger that lands just above, below or past the end of one still reaches it, past the area it does not.",
+          "Renders, on a phone (390px), two tags, the first a key/value tag, each with an Edit and a Remove action that has a finger's area (`tapArea`, 44px each way), and a filter's key/value tag whose remove cross has one (`removeTapArea`); then the same list without them. The actions and the cross are drawn at their own size and the key keeps the tag's corners; a finger that lands just above, below or past the end of one still reaches it, past the area it does not.",
       },
     },
   },
@@ -1711,23 +1720,34 @@ export const ActionsTakeAFingersTapOnAPhone: Story = {
         '.tags-without-area .reqore-tag-action'
       );
       await expect(without).toHaveLength(withArea.length);
+      const cross = canvasElement.querySelector<HTMLElement>('.tags-with-area .reqore-tag-remove')!;
+      const crossWithout = canvasElement.querySelector<HTMLElement>(
+        '.tags-without-area .reqore-tag-remove'
+      )!;
 
-      for (const [index, action] of Array.from(withArea).entries()) {
+      for (const [control, twinControl] of [
+        ...Array.from(withArea).map((action, index) => [action, without[index]]),
+        [cross, crossWithout],
+      ]) {
         // drawn as its twin without the area: the area is not drawn, nor does it take room
-        const box = action.getBoundingClientRect();
-        const twin = without[index].getBoundingClientRect();
+        const box = control.getBoundingClientRect();
+        const twin = twinControl.getBoundingClientRect();
         await expect(Math.abs(box.width - twin.width)).toBeLessThan(0.5);
         await expect(Math.abs(box.height - twin.height)).toBeLessThan(0.5);
       }
 
       // under a coarse pointer the tag no longer clips, and its key's surface keeps the tag's round corners
       if (window.matchMedia('(pointer: coarse)').matches) {
-        const keyed = canvasElement.querySelector<HTMLElement>('.tags-with-area .reqore-tag')!;
-        const key = keyed.querySelector<HTMLElement>('.reqore-tag-key-content')!;
-        await expect(getComputedStyle(keyed).overflow).toBe('visible');
-        await expect(getComputedStyle(key).borderTopLeftRadius).toBe(
-          getComputedStyle(keyed).borderTopLeftRadius
-        );
+        for (const keyed of [
+          canvasElement.querySelector<HTMLElement>('.tags-with-area .reqore-tag')!,
+          cross.closest<HTMLElement>('.reqore-tag')!,
+        ]) {
+          const key = keyed.querySelector<HTMLElement>('.reqore-tag-key-content')!;
+          await expect(getComputedStyle(keyed).overflow).toBe('visible');
+          await expect(getComputedStyle(key).borderTopLeftRadius).toBe(
+            getComputedStyle(keyed).borderTopLeftRadius
+          );
+        }
       }
 
       // the area is a touch screen's: where the browser is not one, there is nothing to reach
@@ -1741,6 +1761,10 @@ export const ActionsTakeAFingersTapOnAPhone: Story = {
         await expect(tapBesideReaches(without[index], 'top', 4)).toBe(false);
       }
       await expectTapAreaBeside(withArea[1], 'right');
+      await expectTapAreaBeside(cross, 'top');
+      await expectTapAreaBeside(cross, 'bottom');
+      await expectTapAreaBeside(cross, 'right');
+      await expect(tapBesideReaches(crossWithout, 'top', 4)).toBe(false);
     });
   },
 };

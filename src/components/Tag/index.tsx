@@ -314,6 +314,12 @@ export interface IReqoreCustomTagProps
    * is set. Defaults to `'Remove'`.
    */
   removeTooltip?: string;
+  /**
+   * The remove cross's area for a finger, where the primary pointer is coarse, as an action's
+   * `tapArea`: `true` for 44px each way, a number for px of its own. What is drawn does not change;
+   * the tag stops clipping what it holds there, so the area reaches past the tag's edge.
+   */
+  removeTapArea?: TReqoreTapArea;
 }
 export interface IReqoreTagProps
   extends
@@ -342,7 +348,8 @@ export interface IReqoreTagStyle extends IReqoreTagProps {
   $minimalColours?: IReqoreMinimalTagColours;
   /** A minimal tag coloured `transparent`: it draws no wash. */
   $transparent?: boolean;
-  /** An action of the tag has a tap area (`tapArea`): under a coarse pointer the tag stops clipping it. */
+  /** An action or the remove cross has a tap area (`tapArea`): under a coarse pointer the tag
+      stops clipping it. */
   $tapAreaRoom?: boolean;
 }
 
@@ -391,6 +398,7 @@ export const REQORE_TAG_STYLE_PROPS = listReqoreStyleProps<
   readOnly: true,
   removable: true,
   removeTooltip: true,
+  removeTapArea: true,
   rightIcon: true,
   rightIconColor: true,
   rightIconProps: true,
@@ -844,8 +852,9 @@ export const StyledTag = styled(StyledEffect).withConfig({
       line-height: inherit;
     `}
 
-  /* An action's area for a finger (tapArea) reaches past the tag: under a coarse pointer the tag does not
-     clip it, and the key's surface keeps the tag's corners, which the clip used to give it. */
+  /* An action's or the remove cross's area for a finger (tapArea) reaches past the tag: under a
+     coarse pointer the tag does not clip it, and the key's surface keeps the tag's corners, which
+     the clip used to give it. */
   ${({ $tapAreaRoom }) => TapAreaRoom($tapAreaRoom)}
   ${({ $tapAreaRoom }) =>
     $tapAreaRoom &&
@@ -1173,6 +1182,7 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
       compact,
       readOnly,
       removeTooltip = 'Remove',
+      removeTapArea,
       appearance = 'solid',
       flush,
       ...rest
@@ -1280,9 +1290,12 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
       [intent, interactive, effectColorIsTagColor, JSON.stringify(rest.effect)]
     );
 
-    const actionsTakeAFinger = useMemo(
-      () => !!actions?.some((action) => action.show !== false && getTapAreaSize(action.tapArea)),
-      [actions]
+    const removable = !!onRemoveClick && !rest.disabled;
+    const controlsTakeAFinger = useMemo(
+      () =>
+        (removable && !!getTapAreaSize(removeTapArea)) ||
+        !!actions?.some((action) => action.show !== false && getTapAreaSize(action.tapArea)),
+      [actions, removable, removeTapArea]
     );
 
     return (
@@ -1301,7 +1314,7 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
         $flush={isFlush}
         $minimalColours={minimalColours}
         $transparent={transparentColour}
-        $tapAreaRoom={actionsTakeAFinger}
+        $tapAreaRoom={controlsTakeAFinger}
         className={`${className || ''} reqore-tag`}
         size={size}
         ref={ref}
@@ -1490,7 +1503,7 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
                 </React.Fragment>
               ))
           : null}
-        {onRemoveClick && !rest.disabled ? (
+        {removable ? (
           <ReqorePopover
             component={StyledButtonWrapper}
             componentProps={{
@@ -1500,6 +1513,8 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
               onClick: onRemoveClick,
               effect: rest.effect,
               $appearanceColors: appearanceColors,
+              $tapArea: removeTapArea,
+              ...tapAreaMark(removeTapArea),
             }}
             isReqoreComponent
             content={removeTooltip}
