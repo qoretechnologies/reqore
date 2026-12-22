@@ -71,6 +71,11 @@ export interface IReqoreInputProps
    * reaches past its edge; with a mouse nothing changes.
    */
   clearButtonTapArea?: TReqoreTapArea;
+  /**
+   * Keeps the clear button of a read-only field: one whose value is picked, not typed (a date field on a touch
+   * screen), can still be emptied. Default `false`: a read-only field is not the reader's to change.
+   */
+  clearWhileReadOnly?: boolean;
   maxLength?: number;
   icon?: IReqoreIconName;
   rightIcon?: IReqoreIconName;
@@ -316,6 +321,7 @@ const ReqoreInput = forwardRef<HTMLDivElement, IReqoreInputProps>(
       onClearClick,
       clearLabel,
       clearButtonTapArea,
+      clearWhileReadOnly = false,
       icon,
       rightIcon,
       iconColor,
@@ -356,7 +362,7 @@ const ReqoreInput = forwardRef<HTMLDivElement, IReqoreInputProps>(
     const hasRightIcon = rightIcon || rightIconProps?.image;
     const clearable =
       !rest?.disabled &&
-      !readOnly &&
+      (!readOnly || clearWhileReadOnly) &&
       !!(onClearClick && (rest.as || rest.children || rest?.onChange));
     const showShortcutHint =
       !!focusRules?.shortcut &&

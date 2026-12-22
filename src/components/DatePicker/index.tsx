@@ -781,6 +781,9 @@ export const DatePicker = <T extends TDateValue>({
               fluid,
               value,
               readOnly: readOnlyInputOnTouch && hasTouchPrimaryInput,
+              // Read-only for a finger so that no keyboard opens over the calendar; its date is still
+              // the reader's to clear.
+              clearWhileReadOnly: hasTouchPrimaryInput,
               inputMode: readOnlyInputOnTouch && hasTouchPrimaryInput ? 'none' : undefined,
               rounded,
               size,

@@ -4,6 +4,7 @@ import { expect, userEvent, waitFor } from 'storybook/test';
 import { TDateValue } from '../../components/DatePicker';
 import ReqoreInput, { IReqoreInputProps } from '../../components/Input';
 import { SIZE_TO_PX } from '../../constants/sizes';
+import { sleep } from '../../helpers/utils';
 import {
   DatePicker,
   ReqoreButton,
@@ -764,6 +765,14 @@ export const AClearButtonTakesAFingersTap: Story = {
           canvasElement.querySelector<HTMLInputElement>('input[aria-label="Search"]')?.value
         ).toBe('')
       );
+
+      // a date field is read-only for a finger, so no keyboard opens over its calendar: its cross stays, and empties it
+      const dateCross = () =>
+        canvasElement
+          .querySelector('.clearable-date')
+          ?.querySelector<HTMLElement>('.reqore-clear-input-button');
+      await sleep(500);
+      expect(dateCross(), 'the date field keeps its cross').toBeTruthy();
     });
   },
 };

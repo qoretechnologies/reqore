@@ -30,3 +30,25 @@ describe("a field's clear button", () => {
     expect(screen.getByRole('button', { name: 'Effacer' })).toBeTruthy();
   });
 });
+
+test('a read-only field has a clear button only where its value is picked, not typed', () => {
+  const draw = (clearWhileReadOnly?: boolean) =>
+    render(
+      <ReqoreUIProvider>
+        <ReqoreInput
+          value='2026-10-17'
+          readOnly
+          clearWhileReadOnly={clearWhileReadOnly}
+          onChange={() => undefined}
+          onClearClick={() => undefined}
+        />
+      </ReqoreUIProvider>
+    );
+
+  const plain = draw();
+  expect(document.querySelector('.reqore-clear-input-button')).toBeNull();
+  plain.unmount();
+
+  draw(true);
+  expect(document.querySelector('.reqore-clear-input-button')).toBeTruthy();
+});
