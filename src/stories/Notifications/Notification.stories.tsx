@@ -460,7 +460,7 @@ export const Padding: Story = {
     docs: {
       description: {
         story:
-          '`padded` (`true`, `false`, `horizontal`, `vertical`) and `paddingSize` (defaults to `size`), long form and compact.',
+          '`padded` (`true`, `false`, `horizontal`, `vertical`) and `paddingSize` (defaults to `size`), long form and compact. With no padding under them the actions keep a gap to the bottom edge, as large as the one over them.',
       },
     },
   },
@@ -484,6 +484,24 @@ export const Padding: Story = {
   ),
   play: async () => {
     await waitFor(() => expect(countNotifications()).toBe(10));
+
+    const gapsOf = (notification: Element) => {
+      const actions = notification.querySelector('.reqore-notification-actions')!;
+      const box = actions.getBoundingClientRect();
+
+      return {
+        above: box.top - actions.previousElementSibling!.getBoundingClientRect().bottom,
+        below: notification.getBoundingClientRect().bottom - box.bottom,
+      };
+    };
+    const [none, horizontal] = Array.from(
+      document.querySelectorAll('.reqore-notification:not(.reqore-notification-compact)')
+    ).map(gapsOf);
+
+    for (const { above, below } of [none, horizontal]) {
+      await expect(above).toBeGreaterThan(0);
+      await expect(Math.abs(below - above)).toBeLessThanOrEqual(1);
+    }
   },
 };
 

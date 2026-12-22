@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ReqoreUIProvider, useReqoreProperty } from '../src/index';
 
 const AddButton = (props: any) => {
@@ -482,6 +482,35 @@ test("A notification's action has an outline, unless it asks for none", () => {
   expect(parseFloat(later.borderTopWidth) || 0).toBe(0);
 });
 
+/** With no padding under it, an action's outline lay on the notification's bottom edge. */
+test("A notification's actions keep the gap over them under them where it has no padding there", () => {
+  const marginsFor = (props: Record<string, unknown>) => {
+    act(() => {
+      render(
+        <ReqoreUIProvider>
+          <AddButton id='padding' title='Saved' actions={[{ label: 'Open' }]} {...props} />
+        </ReqoreUIProvider>
+      );
+    });
+    fireEvent.click(screen.getByText('Add Notification'));
+    act(() => vi.advanceTimersByTime(500));
+    const { style } = document.querySelector<HTMLElement>('.reqore-notification-actions')!;
+    const margins = [parseFloat(style.marginTop), parseFloat(style.marginBottom) || 0];
+    cleanup();
+
+    return margins;
+  };
+
+  for (const padded of [false, 'horizontal']) {
+    const [above, below] = marginsFor({ padded });
+    // and the 2px the notification leaves between its lines
+    expect(below).toBe(above + 2);
+  }
+
+  for (const padded of [true, 'vertical', undefined]) {
+    expect(marginsFor({ padded })[1]).toBe(0);
+  }
+});
 
 test('Notification draws an image icon from iconProps', async () => {
   const logo = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg"/%3E';
