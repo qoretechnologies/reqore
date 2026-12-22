@@ -461,6 +461,27 @@ test("A notification's actions are quiet unless they set their own intent", asyn
   expect(rollBack).not.toBe(copy);
 });
 
+/** On the frosted surface a flat action had almost no edge left and read as loose text. */
+test("A notification's action has an outline, unless it asks for none", () => {
+  act(() => {
+    render(
+      <ReqoreUIProvider>
+        <AddButton id='outlined' actions={[{ label: 'Show log' }, { label: 'Later', flat: true }]} />
+      </ReqoreUIProvider>
+    );
+  });
+
+  fireEvent.click(screen.getByText('Add Notification'));
+  act(() => vi.advanceTimersByTime(500));
+
+  const [log, later] = Array.from(
+    document.querySelectorAll<HTMLElement>('.reqore-notification-actions button')
+  ).map((button) => getComputedStyle(button));
+  expect(log.borderTopWidth).toBe('1px');
+  expect(log.borderTopStyle).toBe('solid');
+  expect(parseFloat(later.borderTopWidth) || 0).toBe(0);
+});
+
 
 test('Notification draws an image icon from iconProps', async () => {
   const logo = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg"/%3E';

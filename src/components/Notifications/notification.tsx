@@ -148,7 +148,7 @@ export interface IReqoreNotificationProps
   paddingSize?: TSizes;
   /** The one-line pill form. It shows no `actions`: a pill answers to `onClick` and its close. */
   compact?: boolean;
-  /** Buttons under the content, `minimal flat raised compact` by default. Not shown when `compact`. */
+  /** Buttons under the content, `minimal compact` with an outline by default. Not shown when `compact`. */
   actions?: IReqoreNotificationAction[];
   /**
    * Holds the auto-dismiss timer while the pointer is over the notification,
@@ -758,8 +758,7 @@ const ReqoreNotification = forwardRef<HTMLDivElement, IReqoreNotificationProps>(
             key={`${label}-${index}`}
             size={controlSize}
             minimal
-            flat
-            raised
+            flat={false}
             compact
             /* An action is quiet unless it sets its own intent (in `rest`): the toast's intent is its
                bloom, its icon and its timer line, never its buttons. A failure toast's "Copy details"

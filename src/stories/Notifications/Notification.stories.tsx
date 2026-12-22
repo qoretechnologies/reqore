@@ -9,6 +9,7 @@ import { sleep } from '../../helpers/utils';
 import { ReqoreCallout, ReqoreTag } from '../../index';
 import { StoryMeta } from '../utils';
 import { IDragPointerOptions, dragPointer } from '../utils/pointer';
+import { PHONE_STORY } from '../utils/touchScreen';
 import { Backdrop, DANGER, Grid, Row, SAMPLES, STATIC, sampleProps } from './samples';
 
 /*
@@ -25,6 +26,23 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 const countNotifications = () => document.querySelectorAll('.reqore-notification').length;
+
+/** Every action has an outline of its own on all four sides. */
+const expectActionsHaveAnEdge = () => {
+  const actions = Array.from(
+    document.querySelectorAll<HTMLElement>('.reqore-notification-actions button')
+  );
+  expect(actions.length).toBeGreaterThan(0);
+
+  for (const action of actions) {
+    const { borderTopWidth, borderBottomWidth, borderLeftWidth, borderRightWidth, borderTopStyle } =
+      getComputedStyle(action);
+    expect([borderTopWidth, borderRightWidth, borderBottomWidth, borderLeftWidth]).toEqual(
+      Array(4).fill('1px')
+    );
+    expect(borderTopStyle).toBe('solid');
+  }
+};
 
 export const Intents: Story = {
   parameters: {
@@ -237,7 +255,7 @@ export const Actions: Story = {
     docs: {
       description: {
         story:
-          'Actions are minimal, flat, raised, compact buttons, quiet unless an action sets its own intent: a failure toast\'s actions are not red. One, two and three (they wrap), with an icon, with an intent of its own, one that leaves the notification open (`closeOnClick: false`), a notification with no close, one that is clickable as a whole. The compact pill never shows actions — it answers to a click on itself and to its close — so the pill rows here are clickable, without a close, without an icon, and with neither: a pill is symmetric, the icon sits as far from its end as the close from its own, and an end without a control gives the text the same inset.',
+          'Actions are minimal, compact buttons with an outline, so each one reads as a button on the notification, quiet unless an action sets its own intent: a failure toast\'s actions are not red. One, two and three (they wrap), with an icon, with an intent of its own, one that leaves the notification open (`closeOnClick: false`), a notification with no close, one that is clickable as a whole. The compact pill never shows actions — it answers to a click on itself and to its close — so the pill rows here are clickable, without a close, without an icon, and with neither: a pill is symmetric, the icon sits as far from its end as the close from its own, and an end without a control gives the text the same inset.',
       },
     },
   },
@@ -312,7 +330,34 @@ export const Actions: Story = {
     const bareBox = bare.getBoundingClientRect();
     expect(Math.round(text.left - bareBox.left)).toBe(Math.round(bareBox.right - text.right));
     expect(document.querySelectorAll('.reqore-notification-actions button')).toHaveLength(9);
+    expectActionsHaveAnEdge();
     expect(document.querySelectorAll('.reqore-notification-compact .reqore-notification-actions')).toHaveLength(0);
+  },
+};
+
+export const ActionsOnAPhone: Story = {
+  ...PHONE_STORY,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          'Renders a notification with two actions on each surface (default, bordered, minimal, opaque, not lifted) at a phone width. Every action has an outline, so it reads as a button on all of them.',
+      },
+    },
+  },
+  render: () => (
+    <Grid columns={1}>
+      {[{}, { flat: false }, { minimal: true }, { opaque: true }, { lift: false }].map(
+        (surface, index) => (
+          <ReqoreNotification key={index} {...STATIC} {...sampleProps(DANGER)} {...surface} />
+        )
+      )}
+    </Grid>
+  ),
+  play: async () => {
+    await waitFor(() => expect(countNotifications()).toBe(5));
+    expectActionsHaveAnEdge();
   },
 };
 
