@@ -1085,7 +1085,7 @@ test.each([
   ['wide, centered', 'center', 'end', false],
   ['wide, the actions under the words', 'start', 'below', false],
 ] as const)(
-  "<EntityRow /> keeps its actions in a box of the label's line: %s",
+  "<EntityRow /> keeps actions with no edge in a box of the label's line: %s",
   (_name, verticalAlign, actionsPosition, onTheLine) => {
     const onClick = vi.fn();
     render(
@@ -1097,7 +1097,10 @@ test.each([
               verticalAlign={verticalAlign}
               actionsPosition={actionsPosition}
               padded={false}
-              actions={[{ label: 'Run' }, { label: 'Edit', size: 'big', onClick }]}
+              actions={[
+                { label: 'Run', flat: true, minimal: true },
+                { label: 'Edit', size: 'big', flat: true, minimal: true, onClick },
+              ]}
             />
           </ReqoreContent>
         </ReqoreLayoutContent>
@@ -1139,7 +1142,11 @@ test('<EntityRow /> whose padding holds the button gives its words no more room'
     <ReqoreUIProvider>
       <ReqoreLayoutContent>
         <ReqoreContent>
-          <ReqoreEntityRow label='Nightly backup' verticalAlign='start' actions={[{ label: 'Run' }]} />
+          <ReqoreEntityRow
+            label='Nightly backup'
+            verticalAlign='start'
+            actions={[{ label: 'Run', flat: true, minimal: true }]}
+          />
         </ReqoreContent>
       </ReqoreLayoutContent>
     </ReqoreUIProvider>
@@ -1148,4 +1155,58 @@ test('<EntityRow /> whose padding holds the button gives its words no more room'
   const box = document.querySelector('.reqore-entity-row-line-actions')!;
   // less than the label's own 15px text, so the box is that line and the words stay where they are
   expect(parseFloat(getComputedStyle(box).minHeight)).toBeLessThan(15);
+});
+
+test('<EntityRow /> aligned to its first line starts a button one can see where its words start', () => {
+  render(
+    <ReqoreUIProvider>
+      <ReqoreLayoutContent>
+        <ReqoreContent>
+          <ReqoreEntityRow
+            label='Nightly backup'
+            verticalAlign='start'
+            padded={false}
+            actions={[{ label: 'Run' }, { icon: 'Edit2Line', flat: true, minimal: true }]}
+          />
+        </ReqoreContent>
+      </ReqoreLayoutContent>
+    </ReqoreUIProvider>
+  );
+
+  const row = document.querySelector('.reqore-entity-row')!;
+  // one button with an edge is enough: none of them is centred on the label's line
+  expect(row.querySelector('.reqore-entity-row-line-actions')).toBeNull();
+  // the words get no room above them: only the button's height, for a label lower than it
+  expect(getComputedStyle(row).minHeight).toBe('auto');
+  expect(getComputedStyle(row.querySelector('.reqore-entity-row-body')!).minHeight).toBe('38px');
+});
+
+test.each([
+  ['an icon with no edge', { flat: true, minimal: true }, {}, true],
+  ['an icon with no edge or wash', { flat: true, transparent: true }, {}, true],
+  ['a bordered icon', {}, {}, false],
+  ['a filled icon', { flat: true }, {}, false],
+  ['an icon washed in its intent', { flat: true, minimal: true, intent: 'danger' }, {}, false],
+  ['words', { flat: true, minimal: true, label: 'Remove' }, {}, false],
+  ['an icon in a row with no padding', { flat: true, minimal: true }, { padded: false }, false],
+] as const)('<EntityRow /> ending in %s', (_name, action, props, reaches) => {
+  render(
+    <ReqoreUIProvider>
+      <ReqoreLayoutContent>
+        <ReqoreContent>
+          <ReqoreEntityRow
+            label='Nightly backup'
+            {...props}
+            actions={[{ icon: 'DeleteBin7Line', tooltip: 'Remove', ...action }]}
+          />
+        </ReqoreContent>
+      </ReqoreLayoutContent>
+    </ReqoreUIProvider>
+  );
+
+  const actions = document.querySelector('.reqore-entity-row-actions')!;
+  const marginRight = parseFloat(getComputedStyle(actions).marginRight) || 0;
+  // the button's unseen box reaches into the row's padding (24px), never past it
+  expect(marginRight < 0).toBe(reaches);
+  expect(marginRight).toBeGreaterThanOrEqual(-24);
 });

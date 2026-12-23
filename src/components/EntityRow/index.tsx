@@ -1,9 +1,12 @@
 import { rgba } from 'polished';
-import { forwardRef, memo, useMemo } from 'react';
+import { forwardRef, memo, useCallback, useMemo } from 'react';
 import { css } from 'styled-components';
 import { reqoreMedia } from '../../constants/breakpoints';
 import styled, { omitStyleProps, REQORE_CONTROL_GROUP_CHILD_PROPS } from '../../helpers/styled';
 import {
+  CONTROL_HORIZONTAL_PADDING_FROM_SIZE,
+  CONTROL_VERTICAL_PADDING_FROM_SIZE,
+  ICON_FROM_SIZE,
   PADDING_FROM_SIZE,
   RADIUS_FROM_SIZE,
   SIZE_TO_PX,
@@ -26,9 +29,16 @@ import {
   TReqorePadded,
   withStoppedPropagation,
 } from '../../helpers/utils';
+import { useGlyphEnd } from '../../hooks/useGlyphEnd';
 import { useNarrowContainer } from '../../hooks/useNarrowContainer';
 import { useReqoreTheme } from '../../hooks/useTheme';
-import { DisabledElement, RaisedElement } from '../../styles';
+import {
+  DisabledElement,
+  getTapAreaSize,
+  INACTIVE_ICON_SCALE,
+  RaisedElement,
+  TAP_AREA_ATTRIBUTE,
+} from '../../styles';
 import {
   IReqoreDisabled,
   IReqoreIntent,
@@ -60,7 +70,7 @@ import ReqoreRowActionsMenu, {
   TReqoreNarrowRowActions,
 } from '../RowActionsMenu';
 import { ReqoreTooltipComponent } from '../TooltipComponent';
-import { IReqoreAvatarProps, ReqoreAvatar } from '../Avatar';
+import { AVATAR_SIZE_FROM_SIZE, IReqoreAvatarProps, ReqoreAvatar } from '../Avatar';
 import { ReqoreRowText } from '../RowText';
 
 export interface IReqoreEntityRowAction
@@ -113,6 +123,60 @@ const isSubActionShown = ({ show }: IReqorePanelSubAction) => show !== false;
  */
 const isIconOnlyMenu = (action: IReqoreEntityRowAction): boolean =>
   !!action.actions?.length && !hasRowActionLabel(action.label);
+
+/**
+ * Whether an action is drawn with no edge and no fill at rest: `flat`, and `minimal` or `transparent`. A minimal
+ * one is washed in its intent or its own colour, and that is a fill - except where the theme draws the intent as
+ * words or as an outline, which an icon alone gets no box from (`theme.buttons.intentLook`). A group has the one
+ * outline of its buttons.
+ */
+const isEdgeless = (
+  action: IReqoreEntityRowAction,
+  theme: IReqoreTheme,
+  rowIntent?: TReqoreIntent
+): boolean => {
+  if (action.group?.length) {
+    return action.group.every((child) => isEdgeless(child, theme, rowIntent));
+  }
+  if (!action.flat || action.active || !(action.minimal || action.transparent)) {
+    return false;
+  }
+
+  const intent = action.intent ?? rowIntent;
+  const intentLook = intent ? theme.buttons?.intentLook?.[intent] : undefined;
+  if (intentLook === 'outline' && hasRowActionLabel(action.label) && !action.transparent) {
+    return false;
+  }
+
+  return (
+    !!action.transparent ||
+    ((!intent || !!intentLook) && !action.effect?.gradient && !action.customTheme?.main)
+  );
+};
+
+/** Whether all an action draws is its icon. */
+const isIconOnly = (action: IReqoreEntityRowAction): boolean =>
+  !!action.icon &&
+  !hasRowActionLabel(action.label) &&
+  !action.group?.length &&
+  !action.rightIcon &&
+  !action.description &&
+  !action.leading &&
+  !(action.shortcut && action.shortcutHint !== false) &&
+  !action.leftIconProps &&
+  !(action.badge || action.badge === 0);
+
+/** The last action of a row, drawn with no edge: how its icon alone ends on the edge of the row's content. */
+interface ILineEndGlyph {
+  /** The width of the button, px. */
+  width: number;
+  /** From the button's middle to the end of what its icon draws, px. */
+  reach: number;
+  /** The button's own padding at its sides, px. */
+  padding: number;
+  /** The px a finger's area is asked to be, where the button has one. */
+  tapArea?: number;
+}
 
 export interface IReqoreEntityRowProps
   extends
@@ -181,13 +245,18 @@ export interface IReqoreEntityRowProps
    * description runs to several lines takes `'start'`: centred, the mark and the actions drift to the
    * middle of the text, and the eye has to hunt for them beside the line they belong to.
    *
-   * With `'start'`, actions beside the label have their middle on the middle of its first line, whatever
-   * their size. A button taller than the line reaches over the row's top padding, never past the row's
-   * edge: a row with less padding than that (`padded={false}`) gives its words the room that is missing,
-   * which makes one with a description about 7px taller at `small` and 10px at `normal`.
-   * A `label` that is a node of its own is met at its first line of text, and one with no text in it (a
-   * picture alone) at its bottom edge: give such a row `'center'`. A label that is a flex row is met at its
-   * first item, so centre its items on each other; a dot beside words leaves the actions about 1.5px off.
+   * With `'start'`, an action beside the label that has an edge or a fill has its top edge on the top of the
+   * label's line, where the icon tile starts too: the space above the button is the space above the words. An
+   * action with neither (`flat` and `minimal`) is centred on that button. Words lower than the button (a label
+   * alone) are centred on it, and it on them.
+   *
+   * Where no action beside the label has an edge, there is none to line up: their middle is on the middle of the
+   * label's first line, whatever their size. One taller than the line reaches over the row's top padding, never
+   * past the row's edge: a row with less padding than that (`padded={false}`) gives its words the room that is
+   * missing, which makes one with a description about 7px taller at `small` and 10px at `normal`. A `label` that
+   * is a node of its own is met at its first line of text, and one with no text in it (a picture alone) at its
+   * bottom edge: give such a row `'center'`. A label that is a flex row is met at its first item, so centre its
+   * items on each other; a dot beside words leaves the actions about 1.5px off.
    */
   verticalAlign?: 'center' | 'start';
   /** What the menu button of `narrowActions='menu'` is called (its accessible name and tooltip). */
@@ -257,8 +326,12 @@ interface IStyledRowProps {
   $padded: TReqorePadded;
   $paddingSize: TSizes;
   $verticalAlign: 'center' | 'start';
-  /** `verticalAlign='start'` with actions beside the label: the px of the tallest, which the row has room for. */
+  /** `verticalAlign='start'` with actions of no edge beside the label: the px of the tallest, which the row has room for. */
   $lineActionsPx?: number;
+  /** `verticalAlign='start'` with an action one can see the edge of beside the label: what shares its top edge. */
+  $topEdge?: ITopEdge;
+  /** The last action is an icon with no edge: it ends where the row's content does. */
+  $lineEndGlyph?: ILineEndGlyph;
   /** An icon with no tile, centred on the label's first line. */
   $iconOnLine?: boolean;
 }
@@ -310,6 +383,104 @@ const roomForLineActions = (
     css`
       > .reqore-entity-row-mark {
         margin-top: clamp(0px, calc((${box}px - 1lh) / 2), ${markRoom}px);
+      }
+    `}
+  `;
+};
+
+/** What stands beside the words of a row aligned to its label's line, where an action has an edge. */
+interface ITopEdge {
+  /** Each action as it is drawn, in order: its height, and whether it has an edge or a fill. */
+  actions: { px: number; edgeless: boolean }[];
+  /** The height of the leading mark: a tile's, an avatar's, or one line for an icon with no tile. */
+  mark?: string;
+  /** The same in px, for a mark that has a size of its own. */
+  markPx: number;
+}
+
+/**
+ * The label's line, the leading mark and every action with an edge start on one line, and an action with none is
+ * centred on the tallest button. Where the words are lower than the tallest of them, all are centred on each other
+ * instead. No size is measured: the words are at least as tall as the tallest, in the middle of that room, and the
+ * others read the row's own height (`100%`): as tall as the tallest, the words fit beside it, and they move down
+ * to its middle; any taller, and they stay at the top.
+ */
+const alignTopEdges = ({ actions, mark, markPx }: ITopEdge, leastPx = 0) => {
+  const drawn = actions.map(({ px, edgeless }) => ({ px: Math.max(px, leastPx), edgeless }));
+  const button = Math.max(...drawn.filter(({ edgeless }) => !edgeless).map(({ px }) => px));
+  const tallest = Math.max(markPx, ...drawn.map(({ px }) => px));
+  /* 0 under words taller than the tallest, `down` beside lower ones */
+  const besideLowWords = (down: string) =>
+    `clamp(0px, calc((${tallest + 0.5}px - 100%) * 999), ${down})`;
+
+  return css`
+    > .reqore-entity-row-body {
+      min-height: ${tallest}px;
+      justify-content: center;
+      align-content: center;
+    }
+
+    > .reqore-entity-row-mark {
+      position: relative;
+      top: ${besideLowWords(`calc((${tallest}px - ${mark ?? '0px'}) / 2)`)};
+    }
+
+    > .reqore-entity-row-actions {
+      align-self: stretch;
+      align-items: flex-start;
+
+      > * {
+        align-self: flex-start;
+      }
+
+      ${drawn.map(({ px, edgeless }, index) => {
+        const rest = edgeless ? (button - px) / 2 : 0;
+
+        return css`
+          > *:nth-child(${index + 1}) {
+            top: calc(${rest}px + ${besideLowWords(`${(tallest - px) / 2 - rest}px`)});
+          }
+        `;
+      })}
+    }
+  `;
+};
+
+/**
+ * A last action drawn as its icon alone, with no edge: what one sees of it, the icon, ends on the edge of the
+ * row's content, as the words start on the other. Its unseen box, and a finger's area around it, reach into the
+ * row's padding and never past the row's edge: where the padding is less than the box needs, the icon goes the
+ * rest of the way inside its box. A row with no padding at its side has nowhere to reach, and is left as it is.
+ */
+const endOnContentEdge = ({ width, reach, padding, tapArea }: ILineEndGlyph, room: number) => {
+  if (!room) {
+    return undefined;
+  }
+
+  const past = Math.max(0, width / 2 - reach);
+  const over = Math.min(past, room);
+  const inside = past - over;
+  const areaPast = tapArea ? Math.max(0, (tapArea - width) / 2) : 0;
+  const areaEnd = Math.min(areaPast, room - over);
+
+  return css`
+    margin-right: -${over}px;
+
+    ${inside > 0 &&
+    css`
+      > .reqore-button:last-child {
+        padding-left: ${padding + inside * 2}px;
+      }
+    `}
+
+    /* a finger's area as wide as asked, moved back into the row */
+    ${areaEnd < areaPast &&
+    css`
+      @media ${reqoreMedia.coarsePointer} {
+        > .reqore-button[${TAP_AREA_ATTRIBUTE}]:last-child::after {
+          left: -${areaPast * 2 - areaEnd}px;
+          right: -${areaEnd}px;
+        }
       }
     `}
   `;
@@ -454,6 +625,44 @@ const StyledRow = styled(StyledEffect).withConfig({
         }
       }
     `}
+
+  /* verticalAlign='start', an action beside the label that has an edge (\`alignTopEdges\`) */
+  ${({ $topEdge }) =>
+    $topEdge &&
+    css`
+      ${alignTopEdges($topEdge)}
+
+      @media (pointer: coarse) {
+        &[data-narrow='true'] {
+          ${alignTopEdges($topEdge, TOUCH_TARGET_PX)}
+        }
+      }
+    `}
+
+  ${({ $lineEndGlyph, $padded, $paddingSize }) => {
+    if (!$lineEndGlyph) {
+      return undefined;
+    }
+    const room =
+      $padded === true || $padded === 'horizontal' ? PADDING_FROM_SIZE[$paddingSize] * 3 : 0;
+
+    return css`
+      .reqore-entity-row-actions-end,
+      .reqore-entity-row-actions {
+        ${endOnContentEdge($lineEndGlyph, room)}
+      }
+
+      /* a finger's button (ReqoreRowActionsMenu) */
+      @media (pointer: coarse) {
+        .reqore-row-actions-menu {
+          ${endOnContentEdge(
+            { ...$lineEndGlyph, width: Math.max($lineEndGlyph.width, TOUCH_TARGET_PX) },
+            room
+          )}
+        }
+      }
+    `;
+  }}
 
   ${({ $clickable, theme, $intent, $transparent }) =>
     $clickable &&
@@ -703,15 +912,82 @@ const ReqoreEntityRow = memo(
         !!flatActions?.length &&
         !actionsBelow &&
         (!isNarrow || actionsAsMenu || loneActionAtLineEnd);
-      const lineActionsPx = useMemo(() => {
-        if (!actionsOnLabelLine) {
+      const iconOnLabelLine = verticalAlign === 'start' && hasIcon && !resolvedIconHasBackground;
+      // the actions as they are drawn beside the label: a menu of them is one button, as `ReqoreRowActionsMenu`'s
+      const besideActions = useMemo(
+        (): IReqoreEntityRowAction[] =>
+          actionsAsMenu ? [{ icon: 'More2Line', flat: true, minimal: true }] : (actions ?? []),
+        [actions, actionsAsMenu]
+      );
+      const drawnActions = useMemo(
+        () =>
+          besideActions.map((action) => ({
+            px: SIZE_TO_PX[action.size ?? size],
+            edgeless: isEdgeless(action, theme, intent),
+          })),
+        [besideActions, size, theme, intent]
+      );
+      const hasEdge = actionsOnLabelLine && drawnActions.some(({ edgeless }) => !edgeless);
+      const markPx = hasAvatar
+        ? AVATAR_SIZE_FROM_SIZE[avatar!.size ?? size]
+        : hasIcon && !iconOnLabelLine
+          ? ICON_TILE_SIZE_FROM_SIZE[size]
+          : 0;
+      const topEdge = useMemo(
+        (): ITopEdge | undefined =>
+          hasEdge
+            ? { actions: drawnActions, mark: iconOnLabelLine ? '1lh' : `${markPx}px`, markPx }
+            : undefined,
+        [hasEdge, drawnActions, iconOnLabelLine, markPx]
+      );
+      const lineActionsPx =
+        actionsOnLabelLine && !hasEdge ? Math.max(...drawnActions.map(({ px }) => px)) : undefined;
+
+      /* The last thing at the end of the row, or of the label's line: an icon with no edge, which ends where the
+         row's content does (`endOnContentEdge`). */
+      const actionsAtRowEnd =
+        !!flatActions?.length && !actionsBelow && (!isNarrow || actionsAsMenu || loneActionAtLineEnd);
+      const lastAction = lineEndMenus.length
+        ? lineEndMenus[lineEndMenus.length - 1]
+        : actionsAtRowEnd
+          ? besideActions[besideActions.length - 1]
+          : undefined;
+      const lineEndIcon =
+        lastAction && isIconOnly(lastAction) && isEdgeless(lastAction, theme, intent)
+          ? lastAction.icon
+          : undefined;
+      const getLineEndSvg = useCallback(
+        () =>
+          // a loading action draws another icon meanwhile
+          lastAction?.loading
+            ? undefined
+            : Array.from(
+                containerRef.current?.querySelectorAll<SVGSVGElement>(
+                  '.reqore-entity-row-actions-end .reqore-button svg, .reqore-entity-row-actions .reqore-button svg'
+                ) ?? []
+              ).pop(),
+        [containerRef, lastAction]
+      );
+      const glyphEnd = useGlyphEnd(lineEndIcon, getLineEndSvg);
+      const lineEndGlyph = useMemo((): ILineEndGlyph | undefined => {
+        if (!lineEndIcon) {
           return undefined;
         }
-        return actionsAsMenu
-          ? SIZE_TO_PX[size]
-          : Math.max(...flatActions!.map((action) => SIZE_TO_PX[action.size ?? size]));
-      }, [actionsOnLabelLine, actionsAsMenu, flatActions, size]);
-      const iconOnLabelLine = verticalAlign === 'start' && hasIcon && !resolvedIconHasBackground;
+        const buttonSize = lastAction!.size ?? size;
+        const compact = lastAction!.compact ?? theme.buttons?.compact ?? true;
+        const padding = lastAction!.square
+          ? 0
+          : (compact ? CONTROL_VERTICAL_PADDING_FROM_SIZE : CONTROL_HORIZONTAL_PADDING_FROM_SIZE)[
+              buttonSize
+            ];
+
+        return {
+          width: Math.max(SIZE_TO_PX[buttonSize], ICON_FROM_SIZE[buttonSize] + padding * 2),
+          reach: ICON_FROM_SIZE[buttonSize] * INACTIVE_ICON_SCALE * (glyphEnd - 0.5),
+          padding,
+          tapArea: getTapAreaSize(lastAction!.tapArea ?? lineEndMenus.length > 0),
+        };
+      }, [lineEndIcon, lastAction, size, theme, glyphEnd, lineEndMenus]);
       const labelTextSize = labelEffect?.textSize ?? size;
       const labelFontSize = isStringSize(labelTextSize)
         ? `${getTextSize(theme, labelTextSize as TSizes)}px`
@@ -919,6 +1195,8 @@ const ReqoreEntityRow = memo(
             $paddingSize={paddingSize ?? size}
             $verticalAlign={verticalAlign}
             $lineActionsPx={lineActionsPx}
+            $topEdge={topEdge}
+            $lineEndGlyph={lineEndGlyph}
             $iconOnLine={iconOnLabelLine}
             effect={effect}
             className={`${className || ''} reqore-entity-row`}
@@ -976,7 +1254,7 @@ const ReqoreEntityRow = memo(
                 </ReqoreRowText>
               )}
             </StyledBody>
-            {actionsOnLabelLine ? (
+            {actionsOnLabelLine && !hasEdge ? (
               <StyledLineActions
                 $fontSize={labelFontSize}
                 className='reqore-entity-row-line-actions'
