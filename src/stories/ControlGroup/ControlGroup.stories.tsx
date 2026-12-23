@@ -1141,6 +1141,8 @@ const scrollAreaOf = (element: HTMLElement): HTMLElement => {
 
 export const AToolbarStaysPinnedOverItsList: Story = {
   parameters: {
+    // the play is the check: the picture shows nothing of its own
+    qlip: { skip: true },
     docs: {
       description: {
         story:

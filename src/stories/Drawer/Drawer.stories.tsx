@@ -1562,6 +1562,8 @@ export const ThePageStaysPutUnderAnOpenDrawer: Story = {
   tags: ['scrollbars'],
   args: { options: { drawers: { lockPageScroll: true } } } as IReqoreDrawerProps,
   parameters: {
+    // the play is the check: the picture shows nothing of its own
+    qlip: { skip: true },
     docs: {
       description: {
         story:
