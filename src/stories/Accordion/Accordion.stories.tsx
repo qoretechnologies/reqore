@@ -1,5 +1,5 @@
 import { StoryObj } from '@storybook/react';
-import { useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   IReqoreAccordionItem,
   IReqoreAccordionProps,
@@ -961,6 +961,104 @@ export const ALateSectionKeepsTheOthersAsTheyWere: Story = {
       )
     ).toEqual(['Warnings', 'Summary', 'Errors', 'Log']);
     await expect(canvas.getByText('Started at 09:00, finished at 09:02.')).toBeVisible();
+    (document.activeElement as HTMLElement | null)?.blur();
+  },
+};
+
+const NAMED_SECTIONS = [
+  'Overview',
+  'Orders',
+  'Invoices',
+  'Payments',
+  'Refunds',
+  'Returns',
+  'Shipping',
+  'Inventory',
+  'Partners',
+  'Reports',
+];
+
+/* A page that shows one section on request: it opens the item it keeps open by id, then finds the
+   item by its data-reqore-accordion-item-id and scrolls it to the top of the box. */
+const SectionsShownByName = () => {
+  const box = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState<(string | number)[]>([]);
+  const items = useMemo<IReqoreAccordionItem[]>(
+    () =>
+      NAMED_SECTIONS.map((name) => ({
+        id: name.toLowerCase(),
+        label: name,
+        content: `Everything about ${name.toLowerCase()}.`,
+      })),
+    []
+  );
+
+  useLayoutEffect(() => {
+    const [id] = open;
+
+    if (id === undefined) {
+      return;
+    }
+    const item = box.current?.querySelector<HTMLElement>(`[data-reqore-accordion-item-id="${id}"]`);
+
+    // the box alone scrolls: scrollIntoView would move the page too
+    if (box.current && item) {
+      box.current.scrollTop +=
+        item.getBoundingClientRect().top - box.current.getBoundingClientRect().top;
+    }
+  }, [open]);
+
+  return (
+    <ReqoreControlGroup vertical>
+      <ReqoreButton fixed onClick={() => setOpen(['returns'])}>
+        Show returns
+      </ReqoreButton>
+      <div
+        ref={box}
+        className='story-sections'
+        style={{ width: 360, height: 240, overflowY: 'auto' }}
+      >
+        <ReqoreAccordion
+          items={items}
+          openItems={open}
+          onItemToggle={(_index, isOpen, id) => setOpen(isOpen && id ? [id] : [])}
+        />
+      </div>
+    </ReqoreControlGroup>
+  );
+};
+
+export const AHostFindsAnItemByItsId: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders ten sections in a box that scrolls, each with an id. Show returns opens the Returns section and scrolls it to the top of the box: the page finds it by its `data-reqore-accordion-item-id`.',
+      },
+    },
+  },
+  render: () => <SectionsShownByName />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await userEvent.click(await canvas.findByRole('button', { name: 'Show returns' }));
+
+    const box = canvasElement.querySelector<HTMLElement>('.story-sections')!;
+    const returns = () =>
+      canvasElement.querySelector<HTMLElement>('[data-reqore-accordion-item-id="returns"]')!;
+
+    await waitFor(() =>
+      expect(returns().querySelector('.reqore-accordion-header')).toHaveAttribute(
+        'aria-expanded',
+        'true'
+      )
+    );
+    await expect(box.scrollTop).toBeGreaterThan(0);
+    // the section's header is at the top of the box
+    const header = returns().querySelector('.reqore-accordion-header')!.getBoundingClientRect();
+    const shown = box.getBoundingClientRect();
+
+    await expect(Math.abs(header.top - shown.top)).toBeLessThan(2);
     (document.activeElement as HTMLElement | null)?.blur();
   },
 };

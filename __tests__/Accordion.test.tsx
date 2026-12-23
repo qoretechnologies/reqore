@@ -713,3 +713,28 @@ test("contentInset='edge' gives an open item's content its header's sides; 'text
   const text = sidesOf();
   expect(parseFloat(text.body)).toBeGreaterThan(parseFloat(text.header));
 });
+
+test('An item with an id carries it as data-reqore-accordion-item-id', () => {
+  render(
+    <ReqoreUIProvider>
+      <ReqoreLayoutContent>
+        <ReqoreContent>
+          <ReqoreAccordion
+            items={[
+              { id: 'orders', label: 'Orders', content: 'Every order' },
+              { label: 'Notes', content: 'Every note' },
+            ]}
+          />
+        </ReqoreContent>
+      </ReqoreLayoutContent>
+    </ReqoreUIProvider>
+  );
+
+  const items = document.querySelectorAll('.reqore-accordion-item');
+
+  expect(items[0]).toHaveAttribute('data-reqore-accordion-item-id', 'orders');
+  expect(items[1]).not.toHaveAttribute('data-reqore-accordion-item-id');
+  expect(
+    document.querySelector('[data-reqore-accordion-item-id="orders"] .reqore-accordion-title')
+  ).toHaveTextContent('Orders');
+});

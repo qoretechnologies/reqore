@@ -1,16 +1,29 @@
 import { StoryFn, StoryObj } from '@storybook/react';
 import { noop } from 'lodash';
-import { useState } from 'react';
+import { forwardRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import styled from 'styled-components';
 import { expect, fireEvent, userEvent, waitFor } from 'storybook/test';
 import { _testsWaitForText } from '../../../__tests__/utils';
 import ReqoreButton from '../../components/Button';
-import { ReqoreControlGroup, ReqoreMessage, ReqoreVerticalSpacer } from '../../index';
+import {
+  ReqoreCardStack,
+  ReqoreControlGroup,
+  ReqoreDropdown,
+  ReqoreKeyboardShortcut,
+  ReqoreMessage,
+  ReqorePanel,
+  ReqoreVerticalSpacer,
+} from '../../index';
 import { StoryMeta } from '../utils';
 import { StoryForm, storyFormText } from '../utils/formPreview';
 import { ALL_SIZES, IconArg, RadiusSizeArg, SizeArg } from '../utils/args';
 import { expectControlsInside, expectWordsWhole } from '../utils/controlsInside';
 import { StoryRowBox } from '../utils/rowBoxes';
-import { PHONE_STORY } from '../utils/touchScreen';
+import { requiredElement } from '../utils/required';
+import { expectTapAreaBeside, tapBesideReaches } from '../utils/tapArea';
+import { PHONE_STORY, withTouchScreen } from '../utils/touchScreen';
+import { IReqoreIconName } from '../../types/icons';
 
 import { ThemedSurfaceComparison } from '../utils/themedSurface';
 const meta = {
@@ -1082,6 +1095,114 @@ export const AsLink: Story = {
   },
 };
 
+/** A router's link, as a host gives one to a button's `as`: an `<a>` of its own making. */
+const StoryRouterLink = forwardRef<
+  HTMLAnchorElement,
+  React.AnchorHTMLAttributes<HTMLAnchorElement>
+>((props, ref) => <a ref={ref} {...props} />);
+
+/** A box drawn outside the app's layout, as a popover's is: the browser's link style applies. */
+const StoryOutsideTheLayout = styled.div`
+  position: fixed;
+  top: 20px;
+  left: 20px;
+  padding: 12px;
+  border: 1px dashed #777;
+
+  /* as the box a popover opens in sizes what it holds */
+  * {
+    box-sizing: border-box;
+  }
+`;
+
+export const LinksAreNeverUnderlined: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders three buttons drawn as links in a box outside the app's layout, as a menu in a popover is, where the browser underlines links: one given an `href`, and one drawn by a router's link component given as `as`. Neither is underlined. The third asks for an underline with `effect.underline` and draws it.",
+      },
+    },
+  },
+  render: () =>
+    createPortal(
+      <StoryOutsideTheLayout>
+        <ReqoreControlGroup vertical fluid={false}>
+          <ReqoreButton href='#orders' icon='FileListLine' className='story-page-link'>
+            Orders
+          </ReqoreButton>
+          <ReqoreButton
+            as={StoryRouterLink}
+            href='#invoices'
+            icon='BillLine'
+            className='story-page-link'
+          >
+            Invoices
+          </ReqoreButton>
+          <ReqoreButton
+            href='#terms'
+            icon='FileTextLine'
+            effect={{ underline: true }}
+            className='story-page-link'
+          >
+            Terms
+          </ReqoreButton>
+        </ReqoreControlGroup>
+      </StoryOutsideTheLayout>,
+      document.body
+    ),
+  play: async () => {
+    const links = await waitFor(() => {
+      const found = Array.from(document.querySelectorAll<HTMLElement>('.story-page-link'));
+      expect(found).toHaveLength(3);
+      return found;
+    });
+
+    expect(links.map((link) => link.tagName)).toEqual(['A', 'A', 'A']);
+    expect(links.map((link) => getComputedStyle(link).textDecorationLine)).toEqual([
+      'none',
+      'none',
+      'underline',
+    ]);
+  },
+};
+
+export const KeepsTheAppsThemeInAThemedCardStack: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders a button on its own, and a 360px card stack with a theme of its own (purple), which its cards and what they hold take, holding a card with two buttons, one under the other: the first takes the stack's theme, the second keeps the app's (`inheritCustomTheme={false}`) and is drawn as the one on its own.",
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical fluid={false}>
+      <ReqoreButton className='story-outside'>On its own</ReqoreButton>
+      <div style={{ width: 360, maxWidth: '100%' }}>
+        <ReqoreCardStack itemNames={['Billing']} customTheme={{ main: '#6b2a8a' }}>
+          <ReqorePanel label='Billing' padded>
+            <ReqoreControlGroup vertical>
+              <ReqoreButton className='story-inherits'>Takes the stack's theme</ReqoreButton>
+              <ReqoreButton className='story-apart' inheritCustomTheme={false}>
+                Keeps the app's theme
+              </ReqoreButton>
+            </ReqoreControlGroup>
+          </ReqorePanel>
+        </ReqoreCardStack>
+      </div>
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    const fill = (selector: string) =>
+      getComputedStyle(requiredElement(selector, selector, canvasElement)).backgroundColor;
+
+    await waitFor(() => expect(canvasElement.querySelector('.story-apart')).toBeTruthy());
+    expect(fill('.story-inherits')).not.toBe(fill('.story-outside'));
+    expect(fill('.story-apart')).toBe(fill('.story-outside'));
+  },
+};
+
 export const FormAttributesMobile: Story = {
   parameters: {
     viewport: { defaultViewport: 'mobile1' },
@@ -1271,4 +1392,528 @@ export const ThemedPanelSurface: Story = {
       </ReqoreControlGroup>
     </ThemedSurfaceComparison>
   ),
+};
+
+const CHOICES: {
+  label: string;
+  description: string;
+  recommended?: boolean;
+  animated?: boolean;
+}[] = [
+  {
+    label: 'Restart the service',
+    description: 'Stops it, waits for the requests it is serving, then starts it again.',
+    recommended: true,
+    // one label drawn once, not animated, so both ways of drawing it are measured
+    animated: false,
+  },
+  {
+    label: 'Restart the service and clear what it has cached, so the next requests read fresh data',
+    description: 'Slower to come back: the first requests rebuild what the cache held.',
+    recommended: true,
+  },
+  {
+    label: 'Leave it running',
+    description: 'Nothing changes, and the error may come back.',
+  },
+];
+
+/** The choices, each led by its number: an icon, or (`keyed`) the key that picks it. */
+const Choices = ({ keyed = false }: { keyed?: boolean }) => (
+  <ReqoreControlGroup vertical fluid>
+    {CHOICES.map((choice, index) => (
+      <ReqoreButton
+        key={choice.label}
+        className='story-choice'
+        wrap
+        fluid
+        textAlign='left'
+        icon={keyed ? undefined : (`Number${index + 1}` as IReqoreIconName)}
+        leading={keyed ? <ReqoreKeyboardShortcut shortcut={String(index + 1)} /> : undefined}
+        description={choice.description}
+        badge={
+          choice.recommended
+            ? { label: keyed ? 'Suggested' : 'Recommended', intent: 'success' }
+            : undefined
+        }
+        badgeBesideLabel
+        // a leading node puts the description at the label of itself
+        descriptionUnderLabel={keyed ? undefined : true}
+        animated={choice.animated}
+      >
+        {choice.label}
+      </ReqoreButton>
+    ))}
+  </ReqoreControlGroup>
+);
+
+/** The lines of what an element holds, top to bottom, as the page draws them. */
+const linesOf = (element: Element) => {
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  return Array.from(range.getClientRects()).filter((rect) => rect.width > 0);
+};
+
+/** The key that leads an answer has its middle on the middle of the label's first line (within 1px). */
+const expectKeyOnTheFirstLine = async (key: Element, firstLine: DOMRect) => {
+  const box = key.getBoundingClientRect();
+  await expect(box.right).toBeLessThan(firstLine.left);
+  await expect(
+    Math.abs((box.top + box.bottom) / 2 - (firstLine.top + firstLine.bottom) / 2)
+  ).toBeLessThanOrEqual(1);
+};
+
+/**
+ * Every choice's badge is on its label's last line, beside the last word, unless that line has no
+ * room left for it, and then it starts the next line where the label does; every description
+ * starts where its label does.
+ */
+const expectChoicesByTheirLabel = async (
+  root: HTMLElement,
+  // in a box too narrow for any badge beside its label's last word, every badge starts a line
+  { aBadgeBesideItsLabel = true }: { aBadgeBesideItsLabel?: boolean } = {}
+) => {
+  const choices = Array.from(root.querySelectorAll<HTMLElement>('.story-choice'));
+  await expect(choices).toHaveLength(CHOICES.length);
+  let besideALabel = 0;
+  for (const choice of choices) {
+    // the label as it is seen: the one copy, or the one at rest when the label animates
+    const label = choice.querySelector(
+      '.reqore-button-text-content:not(.reqore-active):not(.reqore-invisible)'
+    )!;
+    const lines = linesOf(label);
+    const first = lines[0];
+    const last = lines[lines.length - 1];
+    const badge = choice.querySelector('.reqore-button-badge');
+    if (badge) {
+      const box = badge.getBoundingClientRect();
+      const middle = (box.top + box.bottom) / 2;
+      if (middle >= last.top && middle <= last.bottom) {
+        besideALabel += 1;
+        await expect(box.left).toBeGreaterThan(last.right);
+        await expect(Math.abs(middle - (last.top + last.bottom) / 2)).toBeLessThanOrEqual(2);
+      } else {
+        // it went on only because the line had run out, and starts the next one at the label's edge
+        const style = getComputedStyle(choice);
+        const contentRight =
+          choice.getBoundingClientRect().right -
+          parseFloat(style.paddingRight) -
+          parseFloat(style.borderRightWidth);
+        // the room after the last word could not hold the badge and the gap before it
+        const gap = choice.querySelector('.reqore-button-badge-beside-label')?.previousElementSibling;
+        const gapWidth = gap?.getBoundingClientRect().width ?? 0;
+        await expect(box.top).toBeGreaterThanOrEqual(last.bottom - 1);
+        await expect(contentRight - last.right).toBeLessThan(gapWidth + box.width);
+        await expect(Math.abs(box.left - first.left)).toBeLessThanOrEqual(1);
+      }
+    }
+    const descriptionLines = linesOf(choice.querySelector('.reqore-button-description')!);
+    const description = descriptionLines[0];
+    await expect(Math.abs(description.left - first.left)).toBeLessThanOrEqual(1);
+    // and ends inside the button: beside a key's room it takes what is left of the row, not all of it
+    const choiceStyle = getComputedStyle(choice);
+    const insideRight =
+      choice.getBoundingClientRect().right -
+      parseFloat(choiceStyle.paddingRight) -
+      parseFloat(choiceStyle.borderRightWidth);
+    for (const line of descriptionLines) {
+      await expect(line.right).toBeLessThanOrEqual(insideRight + 0.5);
+    }
+    // a key that leads the choice comes before its label, on the label's first line
+    const key = choice.querySelector('.reqore-button-leading .reqore-keyboard-shortcut');
+    if (key) {
+      await expectKeyOnTheFirstLine(key, first);
+    }
+  }
+  if (aBadgeBesideItsLabel) {
+    await expect(besideALabel).toBeGreaterThan(0);
+  }
+  // the long label wraps, so a description under a label of more than one line is checked too
+  await expect(
+    linesOf(choices[1].querySelector('.reqore-button-text-content:not(.reqore-active)')!).length
+  ).toBeGreaterThan(1);
+};
+
+export const ChoicesKeepTheirBadgeAndDescriptionByTheLabel: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders three answer choices in a 560px panel, each a wrapping button with a number icon, a label and a description, the first two with a Recommended badge (`badgeBesideLabel`, `descriptionUnderLabel`; the first label is not animated, the others are). Each badge sits on its label line, after the last word, and goes on to the next line only when that line has no room left; each description starts where its label does, not under the number.',
+      },
+    },
+  },
+  render: () => (
+    <StoryRowBox className='choices-box' width={560} caption='A 560px panel'>
+      <Choices />
+    </StoryRowBox>
+  ),
+  play: async ({ canvasElement }) => {
+    await expectChoicesByTheirLabel(
+      canvasElement.querySelector<HTMLElement>('.choices-box .story-row-box-frame')!
+    );
+  },
+};
+
+export const ChoicesKeepTheirBadgeAndDescriptionByTheLabelOnAPhone: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          'The same three choices on a phone (390px): the long label takes more lines, each badge still follows its label on the line it ends, moving on only when that line has run out, and each description starts where its label does.',
+      },
+    },
+  },
+  render: () => (
+    <div className='choices-page'>
+      <Choices />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await expectChoicesByTheirLabel(canvasElement.querySelector<HTMLElement>('.choices-page')!);
+  },
+};
+
+export const AnswersLedByTheirKey: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders the same three choices in a 560px panel, each led by the key that picks it (`leading`, a keyboard key 1, 2 or 3) instead of a number icon, the first two with a Suggested badge. The key sits before the label, on its first line, each badge follows its label on the line it ends, and each description starts where its label does, not under the key.',
+      },
+    },
+  },
+  render: () => (
+    <StoryRowBox className='keyed-choices-box' width={560} caption='A 560px panel'>
+      <Choices keyed />
+    </StoryRowBox>
+  ),
+  play: async ({ canvasElement }) => {
+    const box = canvasElement.querySelector<HTMLElement>('.keyed-choices-box .story-row-box-frame')!;
+    await expect(box.querySelectorAll('.reqore-button-leading')).toHaveLength(CHOICES.length);
+    await expectChoicesByTheirLabel(box);
+  },
+};
+
+export const AnswersLedByTheirKeyOnAPhone: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          'The same keyed choices on a phone (390px): the long label takes more lines and its key stays on the first of them, each badge still follows its label on the line it ends, and each description starts where its label does.',
+      },
+    },
+  },
+  render: () => (
+    <div className='keyed-choices-page'>
+      <Choices keyed />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const page = canvasElement.querySelector<HTMLElement>('.keyed-choices-page')!;
+    await expect(page.querySelectorAll('.reqore-button-leading')).toHaveLength(CHOICES.length);
+    await expectChoicesByTheirLabel(page);
+  },
+};
+
+export const KeyedAnswersInANarrowBox: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders the keyed choices in a 260px box, where each description takes several lines beside the room its key keeps and each Suggested badge starts the line under its label. Each key is on the first line of its label, whatever stands under it, and every line of every description ends inside its button.',
+      },
+    },
+  },
+  render: () => (
+    <StoryRowBox className='narrow-keyed-choices-box' width={260} caption='A 260px box'>
+      <Choices keyed />
+    </StoryRowBox>
+  ),
+  play: async ({ canvasElement }) => {
+    const box = await waitFor(() =>
+      requiredElement('.narrow-keyed-choices-box .story-row-box-frame', 'the box', canvasElement)
+    );
+    await expect(box.querySelectorAll('.reqore-button-leading')).toHaveLength(CHOICES.length);
+    // the descriptions are long enough here to fill their row
+    for (const description of Array.from(
+      box.querySelectorAll<HTMLElement>('.reqore-button-description')
+    )) {
+      await expect(linesOf(description).length).toBeGreaterThan(1);
+    }
+    await expectChoicesByTheirLabel(box, { aBadgeBesideItsLabel: false });
+  },
+};
+
+/** One paragraph of a description that holds more than one: a line of its own, a step below. */
+const StoryParagraph = styled.span`
+  display: block;
+
+  &:not(:first-child) {
+    margin-top: 0.5em;
+  }
+`;
+
+/** An answer to a question, as a chat's question bar draws it: two paragraphs under its label. */
+const KeyedAnswerWithParagraphs = () => (
+  <ReqoreButton
+    className='story-paragraph-answer'
+    wrap
+    flat={false}
+    textAlign='left'
+    leading={<ReqoreKeyboardShortcut shortcut='1' />}
+    badge={{ label: 'Suggested', intent: 'success' }}
+    description={
+      <>
+        <StoryParagraph>
+          The limit and the review hold decide which payments wait; this keeps the same-day release
+          wherever the two agree.
+        </StoryParagraph>
+        <StoryParagraph>
+          Same-day release then applies only to payments within the limit, and the rule
+          releaseEveryPaymentWithinItsPayersLimitOnTheDayItArrives replaces the old one.
+        </StoryParagraph>
+      </>
+    }
+  >
+    Release within the limit the same day; hold the rest
+  </ReqoreButton>
+);
+
+export const AKeyedAnswerWithTwoParagraphsOnAPhone: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          'Renders an answer led by its key on a phone (390px): a label of two lines with the key on the first and a Suggested badge under them, and a description of two paragraphs, one holding a long unbroken word. The description starts where the label does and every line of it, the long word broken where it must be, ends inside the button.',
+      },
+    },
+  },
+  render: () => (
+    <div className='paragraph-answer-page'>
+      <KeyedAnswerWithParagraphs />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const answer = await waitFor(() =>
+      requiredElement('.story-paragraph-answer', 'the answer', canvasElement)
+    );
+    const style = getComputedStyle(answer);
+    const box = answer.getBoundingClientRect();
+    const insideRight =
+      box.right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth);
+    const label = answer.querySelector(
+      '.reqore-button-text-content:not(.reqore-active):not(.reqore-invisible)'
+    )!;
+    const labelLines = linesOf(label);
+    const description = answer.querySelector('.reqore-button-description')!;
+    const descriptionLines = linesOf(description);
+
+    // the label and the description each take more than one line at this width
+    await expect(labelLines.length).toBeGreaterThan(1);
+    // the key is on the first of them, and the badge on a line of its own under the last
+    const key = requiredElement('.reqore-button-leading .reqore-keyboard-shortcut', 'the key', answer);
+    await expectKeyOnTheFirstLine(key, labelLines[0]);
+    await expect(
+      requiredElement('.reqore-button-badge', 'the badge', answer).getBoundingClientRect().top
+    ).toBeGreaterThanOrEqual(labelLines[labelLines.length - 1].bottom - 1);
+    await expect(descriptionLines.length).toBeGreaterThan(3);
+    await expect(Math.abs(descriptionLines[0].left - labelLines[0].left)).toBeLessThanOrEqual(1);
+    for (const line of [...labelLines, ...descriptionLines]) {
+      await expect(line.right).toBeLessThanOrEqual(insideRight + 0.5);
+    }
+    // nothing it holds is wider than the button lets it be
+    await expect(description.getBoundingClientRect().right).toBeLessThanOrEqual(insideRight + 0.5);
+  },
+};
+
+const KEYED_LABELS = [
+  { lines: 1, label: 'Wait' },
+  { lines: 2, label: 'Restart the service and clear its cache' },
+  { lines: 3, label: 'Restart the service, clear its cache and tell everyone who is waiting for it' },
+];
+
+export const AKeyStaysOnTheFirstLineOfItsLabel: Story = {
+  parameters: {
+    // Measured in the play; `Keyed Answers In A Narrow Box` pictures it.
+    qlip: { skip: true },
+    docs: {
+      description: {
+        story:
+          'Renders answers led by their key in a 260px box, with labels of one, two and three lines, each alone, with a badge on a line of its own, and with a description. The middle of every key is on the middle of the first line of its label.',
+      },
+    },
+  },
+  render: () => (
+    <StoryRowBox className='key-lines-box' width={260} caption='A 260px box'>
+      <ReqoreControlGroup vertical fluid>
+        {KEYED_LABELS.flatMap(({ lines, label }) =>
+          [{}, { badge: 'Suggested' }, { description: 'What it does.' }].map((props, index) => (
+            <ReqoreButton
+              key={`${lines}-${index}`}
+              className='story-keyed-label'
+              data-lines={lines}
+              wrap
+              fluid
+              textAlign='left'
+              leading={<ReqoreKeyboardShortcut shortcut={String(index + 1)} />}
+              {...props}
+            >
+              {label}
+            </ReqoreButton>
+          ))
+        )}
+      </ReqoreControlGroup>
+    </StoryRowBox>
+  ),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => requiredElement('.story-keyed-label', 'an answer', canvasElement));
+    const answers = Array.from(canvasElement.querySelectorAll<HTMLElement>('.story-keyed-label'));
+    await expect(answers).toHaveLength(KEYED_LABELS.length * 3);
+    for (const answer of answers) {
+      const lines = linesOf(
+        requiredElement(
+          '.reqore-button-text-content:not(.reqore-active):not(.reqore-invisible)',
+          'the label',
+          answer
+        )
+      );
+      await expect(lines).toHaveLength(Number(answer.dataset.lines));
+      await expectKeyOnTheFirstLine(
+        requiredElement('.reqore-button-leading .reqore-keyboard-shortcut', 'the key', answer),
+        lines[0]
+      );
+      if (lines.length > 1) {
+        // a key taller than the line reaches over the button's padding: it moves no words down
+        const style = getComputedStyle(answer);
+        const label = requiredElement('.reqore-button-text-content', 'the label', answer);
+        await expect(
+          label.parentElement!.getBoundingClientRect().top - answer.getBoundingClientRect().top
+        ).toBeCloseTo(parseFloat(style.paddingTop) + parseFloat(style.borderTopWidth), 0);
+      }
+      const badge = answer.querySelector('.reqore-button-badge');
+      if (badge) {
+        await expect(badge.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+          lines[lines.length - 1].bottom - 1
+        );
+      }
+    }
+  },
+};
+
+const TAP_TOOLS: { icon: IReqoreIconName; label: string }[] = [
+  { icon: 'RefreshLine', label: 'Refresh' },
+  { icon: 'DownloadLine', label: 'Download' },
+  { icon: 'Settings3Line', label: 'Settings' },
+];
+
+/** A toolbar of small icon buttons and a menu, with a finger's area (`tapArea`) or without one. */
+const SmallTools = ({ withArea }: { withArea: boolean }) => (
+  <ReqoreControlGroup
+    className={withArea ? 'tools-with-area' : 'tools-without-area'}
+    gapSize='big'
+  >
+    {TAP_TOOLS.map(({ icon, label }) => (
+      <ReqoreButton
+        key={label}
+        size='small'
+        icon={icon}
+        tooltip={label}
+        aria-label={label}
+        tapArea={withArea || undefined}
+      />
+    ))}
+    <ReqoreDropdown
+      size='small'
+      icon='MoreLine'
+      showCaret={false}
+      aria-label='More'
+      items={[{ label: 'Rename' }, { label: 'Duplicate' }]}
+      tapArea={withArea || undefined}
+    />
+  </ReqoreControlGroup>
+);
+
+export const SmallControlsTakeAFingersTap: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          'Renders, on a phone (390px), a toolbar of small icon buttons and a menu with a tap area (`tapArea`, 44px each way), the same toolbar without one, and a small panel whose collapse button has one (`collapseButtonProps`). Each is drawn at its own size; a finger that lands just outside one of the first toolbar\'s buttons still reaches it, past the area it does not, and a tap beside the collapse button folds the panel.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical gapSize='huge'>
+      <StoryRowBox className='tap-area-box' width={340} caption='With a tap area'>
+        <SmallTools withArea />
+      </StoryRowBox>
+      <StoryRowBox className='no-tap-area-box' width={340} caption='Without'>
+        <SmallTools withArea={false} />
+      </StoryRowBox>
+      <ReqorePanel
+        className='rules-panel'
+        label='Rules'
+        size='small'
+        collapsible
+        collapseButtonProps={{ tapArea: true }}
+      >
+        Three rules apply to this queue.
+      </ReqorePanel>
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    await withTouchScreen(async (touch) => {
+      const withArea = await waitFor(() => {
+        const found = canvasElement.querySelectorAll<HTMLElement>('.tools-with-area .reqore-button');
+        expect(found).toHaveLength(TAP_TOOLS.length + 1);
+        return found;
+      });
+      const without = canvasElement.querySelectorAll<HTMLElement>(
+        '.tools-without-area .reqore-button'
+      );
+      await expect(without).toHaveLength(withArea.length);
+
+      for (const [index, button] of Array.from(withArea).entries()) {
+        // drawn as its twin without the area: the area is not drawn, nor does it take room
+        const box = button.getBoundingClientRect();
+        const twin = without[index].getBoundingClientRect();
+        await expect(Math.abs(box.width - twin.width)).toBeLessThan(0.5);
+        await expect(Math.abs(box.height - twin.height)).toBeLessThan(0.5);
+      }
+
+      // the area is a touch screen's: where the browser is not one, there is nothing to reach
+      if (!touch.real) {
+        return;
+      }
+
+      for (const [index, button] of Array.from(withArea).entries()) {
+        await expectTapAreaBeside(button, 'top');
+        await expectTapAreaBeside(button, 'bottom');
+        await expect(tapBesideReaches(without[index], 'top', 4)).toBe(false);
+      }
+
+      const collapse = canvasElement
+        .querySelector('.rules-panel [aria-label="Hide"]')!
+        .closest<HTMLElement>('.reqore-button')!;
+      await expectTapAreaBeside(collapse, 'left');
+      const box = collapse.getBoundingClientRect();
+      await touch.tap({ x: box.left - 4, y: box.top + box.height / 2 });
+      await waitFor(() =>
+        expect(canvasElement.querySelector('.rules-panel .reqore-panel-content')).toBeNull()
+      );
+    });
+  },
 };

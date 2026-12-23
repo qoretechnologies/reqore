@@ -6,6 +6,8 @@ export {
   ReqoreAvatar,
 } from './components/Avatar';
 export type { IReqoreAvatarProps } from './components/Avatar';
+export { AVATAR_GROUP_RING_PX, ReqoreAvatarGroup } from './components/AvatarGroup';
+export type { IReqoreAvatarGroupProps } from './components/AvatarGroup';
 export { default as ReqoreBreadcrumbs } from './components/Breadcrumbs';
 export { default as ReqoreBreadcrumbsItem } from './components/Breadcrumbs/item';
 export { ReqoreBubble, ReqoreBubbleGroup } from './components/Bubble';
@@ -54,7 +56,10 @@ export {
   reqoreUnwrapEnvelope,
 } from './components/DataView';
 export * from './components/DatePicker';
-export { ReqoreDescriptionList } from './components/DescriptionList';
+export {
+  DESCRIPTION_LIST_LABEL_COLUMN_VAR,
+  ReqoreDescriptionList,
+} from './components/DescriptionList';
 export { ReqoreDrawer } from './components/Drawer';
 /* The resize floors, published because a consumer has to be able to REASON
    about its own `minSize` / `minWidth` / `minHeight` against them — and because
@@ -110,6 +115,7 @@ export { ReqoreMarkdownBlock } from './components/MarkdownBlock';
 export type { IReqoreMarkdownBlockProps } from './components/MarkdownBlock';
 export { ReqoreModalsWrapper } from './components/GlobalModalsWrapper';
 export {
+  getSectionHeadingEffect,
   ReqoreH1,
   ReqoreH2,
   ReqoreH3,
@@ -150,6 +156,9 @@ export type { IReqoreHoverGate, IReqoreHoveringPointerEvent } from './helpers/ho
 /* Copying and UUIDs that work outside a secure context too (a page served over plain http),
    for a consumer's own copy controls to say when a copy did not happen. */
 export { ClipboardUnavailableError, copyText, randomUuid } from './helpers/secureContextApis';
+/* The colour drawn behind an element, for a consumer's own box that must hide what passes
+   under it, as a sticky control group does. */
+export { getSurfaceBehind } from './helpers/layout';
 export { ReqoreKeyValueTable } from './components/KeyValueTable';
 export * from './components/Label';
 export { default as ReqoreLayoutContent } from './components/Layout/content';
@@ -181,7 +190,12 @@ export type {
   IReqoreNotificationProps,
 } from './components/Notifications/notification';
 export { ReqorePagination } from './components/Paging';
-export { ReqorePanel, ReqorePanelSkeleton } from './components/Panel';
+export {
+  PANEL_PINNED_OVERLAP_PX,
+  PANEL_TITLE_GAP_VAR,
+  ReqorePanel,
+  ReqorePanelSkeleton,
+} from './components/Panel';
 export { ReqoreP, ReqoreP as ReqoreParagraph } from './components/Paragraph';
 export { ReqorePopover } from './components/Popover';
 export { default as ReqoreProgress } from './components/Progress';
@@ -207,7 +221,12 @@ export { ReqoreHorizontalSpacer, ReqoreSpacer, ReqoreVerticalSpacer } from './co
 export { ReqoreSpan } from './components/Span';
 export { ReqoreSpinner } from './components/Spinner';
 export { default as ReqoreStackedBar } from './components/StackedBar';
-export { default as ReqoreStatistic } from './components/Statistic';
+export { default as ReqoreStatistic, STATISTIC_FIGURE_CAP_VAR } from './components/Statistic';
+export type {
+  IReqoreStatisticProps,
+  IReqoreStatisticTrend,
+  TReqoreStatisticValueElement,
+} from './components/Statistic';
 export {
   ReqoreStatisticGroup,
   STATISTIC_GROUP_CUT_FADE_PX,
@@ -218,7 +237,11 @@ export type {
   IReqoreStatisticGroupProps,
 } from './components/StatisticGroup';
 export { default as ReqoreTable } from './components/Table';
-export type { TReqoreTableCellAction } from './components/Table';
+export type {
+  IReqoreTableExpandedRowContext,
+  TReqoreTableCellAction,
+  TReqoreTableRowEffect,
+} from './components/Table';
 export { ReqoreTableBodyCell } from './components/Table/cell';
 export { ReqoreTableHeaderCell } from './components/Table/headerCell';
 export { default as ReqoreTableRow } from './components/Table/row';
@@ -262,6 +285,8 @@ export type { IReqoreTypeScale } from './constants/theme';
    element that has to sit at the same size as the Reqore text beside it. */
 export {
   getControlTextSize,
+  getDisplaySize,
+  getDisplayWeight,
   getHeadingSize,
   getTagTextSize,
   getTextSize,
@@ -273,12 +298,20 @@ export type {
   IReqoreConfirmationModal,
 } from './containers/ReqoreProvider';
 export { default as ReqoreUIProvider } from './containers/UIProvider';
+export { ReqoreTypeScaleScope } from './containers/ThemeProvider';
+export type { IReqoreTypeScaleScopeProps } from './containers/ThemeProvider';
 export { default as ReqoreContext } from './context/ReqoreContext';
 export { NARROW_DIALOG_WIDTHS } from './context/ReqoreContext';
-export type { IReqoreDialogWidths, IReqorePanelDefaults } from './context/ReqoreContext';
+export type {
+  IReqoreDialogWidths,
+  IReqoreDrawerDefaults,
+  IReqorePanelDefaults,
+} from './context/ReqoreContext';
 export { default as ReqoreThemeContext } from './context/ThemeContext';
 export { ReqoreSurfaceContext } from './context/SurfaceContext';
 export type { IReqoreSurface } from './context/SurfaceContext';
+export { useReqoreControlGroup } from './context/ControlGroupContext';
+export type { IReqoreControlGroupContext } from './context/ControlGroupContext';
 export { useCloneThroughFragments } from './hooks/useCloneThroughFragments';
 export { default as useLatestZIndex } from './hooks/useLatestZIndex';
 export { useReqorePaging } from './hooks/usePaging';

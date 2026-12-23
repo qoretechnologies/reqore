@@ -46,6 +46,17 @@ const StyledTabsContent = styled.div`
     padded === 'left' ? `${PADDING_FROM_SIZE[size]}px` : undefined};
   padding-right: ${({ padded, size }: IReqoreTabsContent) =>
     padded === 'right' ? `${PADDING_FROM_SIZE[size]}px` : undefined};
+
+  /* The content still on screen while the chosen tab's is on its way (ReqoreTabs): it dims a
+     moment later, so a switch that takes no time never flickers. */
+  &[aria-busy='true'] {
+    opacity: 0.5;
+    transition: opacity 0.2s ease-out 0.15s;
+
+    @media (prefers-reduced-motion: reduce) {
+      transition: opacity 0s linear 0.15s;
+    }
+  }
 `;
 
 const ReqoreTabsContent = ({

@@ -142,13 +142,15 @@ export interface IReqoreNotificationProps
    * - `false`: no padding
    * - `'horizontal'`: only left/right padding
    * - `'vertical'`: only top/bottom padding
+   *
+   * With no padding under them, `actions` keep a gap to the bottom edge as large as the one over them.
    */
   padded?: TReqorePadded;
   /** Size of the notification's padding. Defaults to `size`. */
   paddingSize?: TSizes;
   /** The one-line pill form. It shows no `actions`: a pill answers to `onClick` and its close. */
   compact?: boolean;
-  /** Buttons under the content, `minimal flat raised compact` by default. Not shown when `compact`. */
+  /** Buttons under the content, `minimal compact` with an outline by default. Not shown when `compact`. */
   actions?: IReqoreNotificationAction[];
   /**
    * Holds the auto-dismiss timer while the pointer is over the notification,
@@ -428,6 +430,9 @@ const StyledNotificationIconTile = styled.div<{
   background: ${({ $tinted, $color }) => ($tinted ? rgba($color, 0.2) : 'transparent')};
 `;
 
+/** The px between a notification's title, its text and its actions. */
+const BODY_GAP = 2;
+
 const StyledNotificationBody = styled.div<{ $compact?: boolean }>`
   position: relative;
   z-index: 1;
@@ -436,7 +441,7 @@ const StyledNotificationBody = styled.div<{ $compact?: boolean }>`
   flex-flow: ${({ $compact }) => ($compact ? 'row wrap' : 'column')};
   align-items: ${({ $compact }) => ($compact ? 'baseline' : 'stretch')};
   justify-content: center;
-  gap: ${({ $compact }) => ($compact ? '0 6px' : '2px')};
+  gap: ${({ $compact }) => ($compact ? '0 6px' : `${BODY_GAP}px`)};
   align-self: center;
   overflow-wrap: anywhere;
 `;
@@ -739,6 +744,10 @@ const ReqoreNotification = forwardRef<HTMLDivElement, IReqoreNotificationProps>(
     const hasIcon = !!(icon || iconProps?.image || resolvedIntent);
     const tinted = iconHasBackground ?? !compact;
     const controlSize = getOneLessSize(size);
+    const actionsMargin = PADDING_FROM_SIZE[controlSize];
+    // With no padding under them the actions' outlines would lie on the notification's edge, so they
+    // keep as much room under them as there is over them.
+    const actionsNeedRoomBelow = padded === false || padded === 'horizontal';
     const progressVisible = !!duration && (showProgress ?? !compact);
     const iconNode =
       resolvedIntent === 'pending' && !icon && !iconProps?.image ? (
@@ -758,8 +767,7 @@ const ReqoreNotification = forwardRef<HTMLDivElement, IReqoreNotificationProps>(
             key={`${label}-${index}`}
             size={controlSize}
             minimal
-            flat
-            raised
+            flat={false}
             compact
             /* An action is quiet unless it sets its own intent (in `rest`): the toast's intent is its
                bloom, its icon and its timer line, never its buttons. A failure toast's "Copy details"
@@ -872,7 +880,10 @@ const ReqoreNotification = forwardRef<HTMLDivElement, IReqoreNotificationProps>(
                   size={controlSize}
                   gapSize='small'
                   wrap
-                  style={{ marginTop: PADDING_FROM_SIZE[controlSize] }}
+                  style={{
+                    marginTop: actionsMargin,
+                    marginBottom: actionsNeedRoomBelow ? actionsMargin + BODY_GAP : undefined,
+                  }}
                   className='reqore-notification-actions'
                 >
                   {actionButtons}

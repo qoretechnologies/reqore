@@ -110,6 +110,19 @@ describe('ReqoreStatisticGroup', () => {
     expect(items()[0].querySelector('.reqore-statistic.mine')).not.toBeNull();
   });
 
+  test('Gives its figures the room of paddingSize, apart from size', () => {
+    const padding = () => getComputedStyle(items()[1]).padding;
+    const { unmount } = renderGroup(<ReqoreStatisticGroup items={FIGURES} />);
+
+    // Normal: 8px over, 10px beside and under.
+    expect(padding()).toBe('8px 10px 10px');
+    unmount();
+    renderGroup(<ReqoreStatisticGroup items={FIGURES} paddingSize='big' />);
+    // Big room, normal figures: the figure's size is the group's.
+    expect(padding()).toBe('11px 13.75px 13.75px');
+    expect(items()[1].querySelector('.reqore-statistic-value')!.tagName).toBe('H2');
+  });
+
   test('Hands its custom theme to its figures', () => {
     const valueColor = () =>
       getComputedStyle(document.querySelector('.reqore-statistic-value') as HTMLElement).color;

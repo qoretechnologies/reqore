@@ -612,6 +612,36 @@ export const Basic: Story = {
   },
 };
 
+const COLUMNS_ONE_WITHOUT_A_HEADER: IReqoreTableColumn[] = [
+  { dataId: 'id', header: { label: 'ID' }, width: 60 },
+  // `header` is optional: this column has none
+  { dataId: 'firstName', grow: 1 },
+  { dataId: 'lastName', header: { label: 'Last name' }, grow: 1 },
+];
+
+export const AColumnWithoutAHeader: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story: `Renders Table with a column that has no header. The table draws its rows and an empty header cell above that column, and the column shows its values.`,
+      },
+    },
+  },
+  args: {
+    columns: COLUMNS_ONE_WITHOUT_A_HEADER,
+    data: slice(tableData.data, 0, 5),
+    height: 300,
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(() =>
+      expect(canvasElement.querySelectorAll('.reqore-table-row').length).toBeGreaterThan(0)
+    );
+    await expect(canvasElement.querySelectorAll('.reqore-table-header-cell')).toHaveLength(3);
+    const firstName = String((tableData.data as { firstName: string }[])[0].firstName);
+    await expect(within(canvasElement).getAllByText(firstName).length).toBeGreaterThan(0);
+  },
+};
+
 const WIDE_ONLY_COLUMNS: IReqoreTableColumn[] = [
   { dataId: 'id', header: { label: 'ID' }, width: 60 },
   { dataId: 'firstName', header: { label: 'First name' }, grow: 1 },
@@ -938,6 +968,63 @@ export const GroupedColumns: Story = {
       await expect(Math.abs(rowRect.width - headerRect.width)).toBeLessThanOrEqual(1);
     }
   },
+};
+
+/** Nothing in a header is cut off: every header cell, a group's included, ends inside the header. */
+const expectHeaderNotClipped = async (canvasElement: HTMLElement) => {
+  await waitFor(() =>
+    expect(canvasElement.querySelectorAll('.reqore-table-column-group').length).toBeGreaterThan(0)
+  );
+  const header = canvasElement.querySelector('.reqore-table-header-wrapper') as HTMLElement;
+  const bottom = header.getBoundingClientRect().bottom;
+  const cells = Array.from(
+    header.querySelectorAll('.reqore-table-header-cell, .reqore-table-column-group-header')
+  ) as HTMLElement[];
+  expect(cells.length).toBeGreaterThan(0);
+  for (const cell of cells) {
+    const label = cell.textContent?.trim() || 'a header cell';
+    expect(
+      Math.round(cell.getBoundingClientRect().bottom),
+      `"${label}" ends inside the header`
+    ).toBeLessThanOrEqual(Math.round(bottom));
+  }
+  expect(header.scrollHeight, 'the header holds all it draws').toBeLessThanOrEqual(
+    header.clientHeight + 1
+  );
+};
+
+export const GroupedColumnsAtSizeTiny: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story: `Renders the grouped columns at size tiny: the group headers, the column headers under them and the column with a description are all whole, none cut off at the bottom of the header.`,
+      },
+    },
+  },
+  args: {
+    columns: defaultColumns,
+    data: tableData.data,
+    height: 320,
+    size: 'tiny',
+    label: 'Grouped columns, tiny',
+  },
+  play: async ({ canvasElement }) => expectHeaderNotClipped(canvasElement),
+};
+
+export const GroupedColumnsAtSizeMicro: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story: `Renders the grouped columns at size micro, the smallest: every header is whole, none cut off at the bottom of the header.`,
+      },
+    },
+  },
+  args: {
+    ...GroupedColumnsAtSizeTiny.args,
+    size: 'micro',
+    label: 'Grouped columns, micro',
+  },
+  play: async ({ canvasElement }) => expectHeaderNotClipped(canvasElement),
 };
 
 export const CompactCenteredRuntimeColumns: Story = {
@@ -3296,6 +3383,13 @@ export const LongContentClampedToMaxCellHeight: Story = {
       if (!overlays.length) throw new Error('no "Show more" overlay rendered');
     });
 
+    /* What a capped cell folds is its end: the cell starts at its first line, whole. */
+    for (const overlay of canvasElement.querySelectorAll('.reqore-table-cell-expand')) {
+      const cell = overlay.parentElement!;
+      const first = cell.firstElementChild!.getBoundingClientRect();
+      expect(first.top).toBeGreaterThanOrEqual(cell.getBoundingClientRect().top);
+    }
+
     await expectTableContentWithinItsRows(canvasElement);
   },
 };
@@ -4498,5 +4592,242 @@ export const ScrollsSidewaysWithAFadeOnAPhoneAtTheEnd: Story = {
     // the header follows the body to its end, and fades on the same edge
     await waitFor(() => expect(header.scrollLeft).toBe(body.scrollLeft));
     expect(maskOf(body)).toContain('linear-gradient');
+  },
+};
+
+/** Queues, one just removed: a pinned id column, a column of actions, and a row struck through. */
+const REMOVED_ROW_COLUMNS: IReqoreTableColumn[] = [
+  { dataId: 'id', header: { label: 'ID' }, width: 70, pin: 'left' },
+  { dataId: 'name', header: { label: 'Queue' }, width: 220 },
+  { dataId: 'owner', header: { label: 'Owner' }, width: 160 },
+  {
+    dataId: 'restore',
+    header: { icon: 'ArrowGoBackLine', tooltip: 'Restore' },
+    align: 'center',
+    pin: 'right',
+    cell: { actions: () => [{ icon: 'ArrowGoBackLine', tooltip: 'Restore this queue' }] },
+  },
+];
+
+const REMOVED_ROW_DATA: IReqoreTableRowData[] = [
+  { id: 1, name: 'Order dispatch', owner: 'Warehouse' },
+  { id: 2, name: 'Order returns', owner: 'Support', _effect: { lineThrough: true, opacity: 0.55 } },
+  { id: 3, name: 'Carrier booking', owner: 'Logistics' },
+];
+
+const cellIn = (row: Element, dataId: string) =>
+  requiredElement<HTMLElement>(
+    `.reqore-table-cell[data-reqore-table-column-id='${dataId}']`,
+    `the ${dataId} cell`,
+    row
+  );
+
+export const ARemovedRowIsStruckThrough: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders a 380px table of three queues scrolled a little sideways, its ID column pinned left and its Restore column right. The removed queue's row (`_effect: { lineThrough: true, opacity: 0.55 }`) is struck through and dimmed in every cell; its pinned ID cell stays opaque, so the column scrolling under it does not show through, and its Restore button is drawn as it is, not dimmed.",
+      },
+    },
+    setWidths: { columns: REMOVED_ROW_COLUMNS },
+  },
+  render: () => (
+    <div style={{ width: 380 }}>
+      <ReqoreTable
+        className='removed-row'
+        label='Queues'
+        columns={REMOVED_ROW_COLUMNS}
+        data={REMOVED_ROW_DATA}
+        virtualized={false}
+      />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const rows = await waitFor(() => {
+      const found = canvasElement.querySelectorAll<HTMLElement>('.removed-row .reqore-table-row');
+      expect(found).toHaveLength(3);
+      return [...found];
+    });
+    const body = requiredElement<HTMLElement>('.removed-row .reqore-table-body', 'the body');
+    // the Queue column under the pinned ID column
+    await expect(body.scrollWidth - body.clientWidth).toBeGreaterThan(60);
+    body.scrollLeft = 60;
+    await waitFor(() => expect(body.scrollLeft).toBe(60));
+
+    const [kept, removed] = rows;
+    for (const dataId of ['name', 'owner']) {
+      const style = getComputedStyle(cellIn(removed, dataId));
+      await expect(style.textDecorationLine).toBe('line-through');
+      await expect(style.opacity).toBe('0.55');
+    }
+    await expect(getComputedStyle(cellIn(kept, 'name')).textDecorationLine).toBe('none');
+    await expect(getComputedStyle(cellIn(kept, 'name')).opacity).toBe('1');
+
+    // the pinned cell is opaque, its words dimmed by its own paint laid over them
+    const pinned = cellIn(removed, 'id');
+    await expect(getComputedStyle(pinned).textDecorationLine).toBe('line-through');
+    await expect(getComputedStyle(pinned).opacity).toBe('1');
+    await expect(parseFloat(getComputedStyle(pinned, '::before').opacity)).toBeCloseTo(0.45, 2);
+
+    // an enabled button is never drawn dim
+    const restore = cellIn(removed, 'restore');
+    await expect(getComputedStyle(restore).opacity).toBe('1');
+    await expect(getComputedStyle(restore).textDecorationLine).toBe('none');
+  },
+};
+
+/** A detail that reads the row it opened from, through `rowRef`, and its cells by column. */
+const OpenedFrom = ({ rowRef }: { rowRef: React.RefObject<HTMLElement> }) => {
+  const [says, setSays] = useState('');
+
+  React.useEffect(() => {
+    const row = rowRef.current;
+    const textOf = (dataId: string) =>
+      row?.querySelector(`[data-reqore-table-column-id='${dataId}']`)?.textContent ?? '';
+
+    setSays(row ? `Opened from ${textOf('name')}, owned by ${textOf('owner')}` : '');
+  }, [rowRef]);
+
+  return (
+    <div style={{ padding: 10 }}>
+      <ReqoreP className='opened-from'>{says}</ReqoreP>
+    </div>
+  );
+};
+
+const RowsTakeTheirHeight = () => {
+  const [height, setHeight] = useState<number>();
+  const [body, setBody] = useState<HTMLDivElement | null>(null);
+
+  React.useEffect(() => {
+    if (!body) {
+      return undefined;
+    }
+    let frame = 0;
+    // read on the next frame: the tag it writes must not change the layout it was told of
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => setHeight(body.scrollHeight));
+    });
+    observer.observe(body);
+
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [body]);
+
+  return (
+    <ReqoreControlGroup vertical gapSize='small' style={{ width: 480 }}>
+      <ReqoreTag className='rows-take' label={`The rows take ${height ?? '…'}px`} />
+      <ReqoreTable
+        className='open-row-reads'
+        label='Queues'
+        columns={REMOVED_ROW_COLUMNS.slice(0, 3)}
+        data={REMOVED_ROW_DATA.map(({ _effect, ...row }) => row)}
+        virtualized={false}
+        bodyRef={setBody}
+        expanderPosition='none'
+        renderExpandedRow={(_row, { rowRef }) => <OpenedFrom rowRef={rowRef} />}
+      />
+    </ReqoreControlGroup>
+  );
+};
+
+export const AnOpenRowReadsItsOwnRow: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a table of three queues with expandable rows, and a tag above it saying how tall its rows are, measured from the table\'s body (`bodyRef`). Clicking "Order returns" opens its detail, which reads the row it opened from (`rowRef`) by column and says "Opened from Order returns, owned by Support"; the tag grows with the open row.',
+      },
+    },
+    setWidths: { columns: REMOVED_ROW_COLUMNS.slice(0, 3) },
+  },
+  render: () => <RowsTakeTheirHeight />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = await waitFor(() =>
+      requiredElement<HTMLElement>('.open-row-reads .reqore-table-body', 'the body')
+    );
+    const says = () => canvasElement.querySelector('.rows-take')?.textContent;
+    await waitFor(() => expect(says()).toBe(`The rows take ${body.scrollHeight}px`));
+    const closed = body.scrollHeight;
+
+    await userEvent.click(await canvas.findByText('Order returns'));
+    await waitFor(() =>
+      expect(canvasElement.querySelector('.opened-from')).toHaveTextContent(
+        'Opened from Order returns, owned by Support'
+      )
+    );
+    await waitFor(() => expect(body.scrollHeight).toBeGreaterThan(closed));
+    await waitFor(() => expect(says()).toBe(`The rows take ${body.scrollHeight}px`));
+  },
+};
+
+/** A status as a dot with a soft glow, and its words: a group, as a cell holds one. */
+const GlowingStatus = ({ intent, words }: { intent: 'danger' | 'warning' | 'success'; words: string }) => (
+  <ReqoreControlGroup gapSize='small' verticalAlign='center' className='glowing-status'>
+    <StyledEffect
+      as='span'
+      style={{ flex: '0 0 auto', width: 8, height: 8, borderRadius: 4, backgroundColor: 'currentColor' }}
+      effect={{ color: intent, glow: { color: intent, blur: 8, size: 1, opacity: 0.6 } }}
+    />
+    <ReqoreSpan effect={{ noWrap: true }}>{words}</ReqoreSpan>
+  </ReqoreControlGroup>
+);
+const GLOWING_COLUMNS: IReqoreTableColumn[] = [
+  { dataId: 'order', header: { label: 'Order' }, width: 140 },
+  {
+    dataId: 'status',
+    header: { label: 'Status' },
+    width: 180,
+    cell: { content: ({ intent, status }) => <GlowingStatus intent={intent} words={status} /> },
+  },
+  { dataId: 'owner', header: { label: 'Owner' }, width: 140 },
+];
+const GLOWING_DATA = [
+  { order: '#982144', status: 'Error', intent: 'danger', owner: 'Support' },
+  { order: '#982145', status: 'Waiting for the supplier to answer', intent: 'warning', owner: 'Finance' },
+  { order: '#982146', status: 'Paid', intent: 'success', owner: 'Finance' },
+];
+
+export const AStatusDotKeepsItsGlow: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a table of three orders whose status is a colored dot with a soft glow, then words. The glow is round on every side, and the long status of the second row ends in an ellipsis inside its own column.',
+      },
+    },
+    setWidths: { columns: GLOWING_COLUMNS },
+  },
+  render: () => (
+    <div style={{ width: 480 }}>
+      <ReqoreTable label='Orders' columns={GLOWING_COLUMNS} data={GLOWING_DATA} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const groups = await waitFor(() => {
+      const found = Array.from(canvasElement.querySelectorAll<HTMLElement>('.glowing-status'));
+      expect(found).toHaveLength(3);
+      return found;
+    });
+
+    for (const group of groups) {
+      const cell = group.closest<HTMLElement>('.reqore-table-cell')!;
+      const style = getComputedStyle(group);
+      const box = group.getBoundingClientRect();
+      const cellBox = cell.getBoundingClientRect();
+      const margin = parseFloat(style.getPropertyValue('overflow-clip-margin'));
+
+      expect(style.overflowX).toBe('clip');
+      // room for the glow, and never past the cell
+      expect(margin).toBeGreaterThanOrEqual(9);
+      expect(style.clipPath).toBe('inset(-10px 0px -10px -10px)');
+      expect(box.right).toBeLessThanOrEqual(cellBox.right - 9);
+      expect(box.left - margin).toBeGreaterThanOrEqual(cellBox.left - 0.5);
+    }
   },
 };

@@ -40,18 +40,72 @@ export const getReadableColor: (
   const shouldDim = theme.text?.dim && dimmed;
   const from = fallback || theme.main!;
 
-  return getReadableColorFrom(from, shouldDim, ifLight, ifDark);
+  // a translucent main (an intent such as muted) is read as it is drawn, over the surface under it
+  return getReadableColorFrom(from, shouldDim, ifLight, ifDark, theme.originalMain);
 };
 
+/**
+ * The words for a surface that paints its theme's main through polished's `rgba(colour, opacity)`,
+ * as a panel, an accordion, a statistic's tile and a row do. `rgba` puts `opacity` in place of the
+ * colour's own alpha, so a translucent main (the muted intent's, or a host's `customTheme`) is
+ * painted opaque, and its words are read from it as it is painted. `getReadableColor` reads a
+ * translucent main as it shows over the page, which is right where the main is painted as it is
+ * (a button, a tag) and where the surface paints nothing (`painted` false: a transparent row, an
+ * opacity of 0). Read that way on a painted surface, a muted empty state drew light words on the
+ * near-white tile it paints on a dark theme (1.03:1). An opaque main reads the same either way.
+ */
+export const getReadableColorOnFill = (
+  theme: Partial<IReqoreTheme>,
+  dimmed?: boolean,
+  painted: boolean = true
+): TReqoreHexColor =>
+  getReadableColor(
+    painted ? { ...theme, originalMain: undefined } : theme,
+    undefined,
+    undefined,
+    dimmed
+  );
+
+/**
+ * `color` as it is drawn over `backdrop`: a translucent colour (Reqore's muted intent is `#44444450`)
+ * mixed with what shows through it, as one opaque colour. Read without what shows through it, a light
+ * surface's muted button drew white words on what was drawn light grey (1.4:1). An opaque colour is
+ * itself, and so is one either side does not give as a hex or `rgba()` (a name, an `rgb()`).
+ */
+export const getColorOver = (
+  color: TReqoreMultiTypeColor,
+  backdrop: TReqoreMultiTypeColor
+): TReqoreMultiTypeColor => {
+  const top = getRGBAFromHex(color);
+  const under = getRGBAFromHex(backdrop);
+  const read = [top.r, top.g, top.b, top.a, under.r, under.g, under.b].every(Number.isFinite);
+
+  if (!read || top.a >= 1) {
+    return color;
+  }
+
+  const channel = (over: number, below: number) =>
+    Math.round(over * top.a + below * (1 - top.a))
+      .toString(16)
+      .padStart(2, '0');
+
+  return `#${channel(top.r, under.r)}${channel(top.g, under.g)}${channel(top.b, under.b)}` as TReqoreHexColor;
+};
+
+/**
+ * Light or dark words for `from`. A translucent `from` is judged as it is drawn over `over` (the surface under it,
+ * `getColorOver`), where that is given; alone, by its hue.
+ */
 export const getReadableColorFrom = (
   from: TReqoreHexColor,
   dim?: boolean,
   ifLight?: TReqoreHexColor,
-  ifDark?: TReqoreHexColor
+  ifDark?: TReqoreHexColor,
+  over?: TReqoreMultiTypeColor
 ): TReqoreHexColor => {
   const returnIfLight = ifLight || lighten(dim ? 0.05 : 0, Colors.DARK);
   const returnIfDark = ifDark || darken(dim ? 0.05 : 0, Colors.LIGHT);
-  const fixedColor = hexAToRGBA(from);
+  const fixedColor = hexAToRGBA(over ? getColorOver(from, over) : from);
 
   return readableColor(fixedColor, returnIfLight, returnIfDark, false) as TReqoreHexColor;
 };
@@ -253,14 +307,21 @@ export const mergeThemes = (element: string, theme: IReqoreTheme, customTheme: a
     return clonedTheme;
   }
 
+  // A custom theme's text sizes are the theme's for what it holds, as its colours are; the sizes
+  // it leaves out keep the theme's.
   if (element === 'main') {
     merge(clonedTheme, {
       main: customTheme.main,
       originalMain: clonedTheme.main,
       text: customTheme.text,
+      typeScale: customTheme.typeScale,
     });
   } else {
-    merge(clonedTheme, { [element]: customTheme, text: customTheme.text });
+    merge(clonedTheme, {
+      [element]: customTheme,
+      text: customTheme.text,
+      typeScale: customTheme.typeScale,
+    });
   }
 
   return clonedTheme;

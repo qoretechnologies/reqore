@@ -151,7 +151,16 @@ export interface IReqoreEffectGradient {
 }
 
 export interface IReqoreEffectGlow {
+  /**
+   * The spread in px (a non-text glow). Default 2, and `0` means 2 as well: for an exact one,
+   * `spread`.
+   */
   size?: number;
+  /**
+   * The exact spread in px (a non-text glow), in place of `size`: `0` for a halo of blur alone, a
+   * negative one for a shadow drawn inside the element's edge.
+   */
+  spread?: number;
   color: TReqoreEffectColor;
   inset?: boolean;
   blur?: number;
@@ -160,8 +169,16 @@ export interface IReqoreEffectGlow {
   x?: number;
   /** Vertical offset in px (a non-text glow). Default 0: centred. */
   y?: number;
-  when?: 'always' | 'hover' | 'focus' | 'active';
+  /**
+   * When the glow is drawn: `'always'` (the default), `'hover'` (under a pointer that hovers),
+   * `'focus'`, `'active'`, or `'rest'`: while the element is not hovered, so a resting halo gives
+   * way to a hover ring; where nothing hovers (a phone), it stays. In a list each glow keeps its
+   * own `when`, and one without follows the first glow's.
+   */
+  when?: TReqoreGlowWhen;
 }
+
+export type TReqoreGlowWhen = 'always' | 'rest' | 'hover' | 'focus' | 'active';
 
 export interface IReqoreEffect extends IReqoreEffectFilters {
   /**
@@ -200,6 +217,11 @@ export interface IReqoreEffect extends IReqoreEffectFilters {
    */
   fontFamily?: TReqoreFontFamilyShorthand | string;
   textSize?: TSizes | string;
+  /**
+   * Unitless line height: the space a line of these words takes, as a multiple of their size (`1.05` sets
+   * large type tight). Unset, the words take the line height around them.
+   */
+  lineHeight?: number;
   textAlign?: 'left' | 'center' | 'right';
   /**
    * How a border is drawn, for any component that draws one.
@@ -329,11 +351,11 @@ export const getGlowBoxShadow = (
       const color = getColorFromMaybeString(theme, g.color);
       const painted = g.opacity !== undefined && g.opacity < 1 ? rgba(color, g.opacity) : color;
 
-      // `size` 0 still means the default 2px spread, as it always has.
+      // `size` 0 still means the default 2px spread, as it always has; `spread` is exact.
       // An offset is written only when set, so a centred glow is the same CSS as ever.
       const offset = (v?: number) => (v ? `${v}px` : '0');
       return `${g.inset ? 'inset ' : ''}${offset(g.x)} ${offset(g.y)} ${g.blur || 0}px ${
-        g.size || 2
+        g.spread ?? (g.size || 2)
       }px ${painted}`;
     })
     .join(', ');
@@ -344,7 +366,10 @@ export const normalizeGlows = (glow?: IReqoreEffectGlow | IReqoreEffectGlow[]): 
   return Array.isArray(glow) ? glow : [glow];
 };
 
-/** The first glow: the one whose `when` triggers the list, and the one a text glow paints. */
+/**
+ * The first glow: the one whose `when` a glow without its own follows, and the one a text glow
+ * paints.
+ */
 export const getPrimaryGlow = (
   glow?: IReqoreEffectGlow | IReqoreEffectGlow[]
 ): IReqoreEffectGlow | undefined => normalizeGlows(glow)[0];
@@ -357,49 +382,89 @@ export const getPrimaryGlow = (
  * composed into one declaration instead, under the glow's own trigger state
  * when it has one. Shared by `ReqoreNavRail` and `ReqoreButtonRail`.
  */
-export const withGlow = (theme: IReqoreTheme, effect: IReqoreEffect | undefined, own: string) => {
-  const base = css`
-    box-shadow: ${own};
-  `;
+export const withGlow = (theme: IReqoreTheme, effect: IReqoreEffect | undefined, own: string) =>
+  getGlowCss(getGlowShadows(theme, effect?.glow, own));
 
-  const primaryGlow = getPrimaryGlow(effect?.glow);
+/** A state of an element that changes which of its glows are drawn. */
+export type TReqoreGlowState = 'hover' | 'focus' | 'active';
 
-  if (!effect?.glow || !primaryGlow) {
-    return base;
-  }
+const GLOW_STATES: TReqoreGlowState[] = ['hover', 'focus', 'active'];
 
-  const both = css`
-    box-shadow: ${getGlowBoxShadow(theme, effect.glow)}, ${own};
-  `;
+/** When each glow of a list is drawn: by its own `when`, or else by the first glow's. */
+const getGlowWhens = (glows: IReqoreEffectGlow[]): TReqoreGlowWhen[] => {
+  const first = glows[0]?.when ?? 'always';
 
-  switch (primaryGlow.when) {
-    case 'hover':
-      return css`
-        ${base}
-        @media ${reqoreMedia.hover} {
-          &:hover {
-            ${both}
-          }
-        }
-      `;
-    case 'focus':
-      return css`
-        ${base}
-        &:focus {
-          ${both}
-        }
-      `;
-    case 'active':
-      return css`
-        ${base}
-        &:active {
-          ${both}
-        }
-      `;
-    default:
-      return both;
-  }
+  return glows.map((glow, index) => (index ? glow.when : undefined) ?? first);
 };
+
+/** Whether a glow drawn by `when` is drawn while `states` hold. */
+const isGlowDrawn = (when: TReqoreGlowWhen, states: TReqoreGlowState[]) =>
+  when === 'always' ||
+  // a resting glow gives way to the pointer: drawn until the element is hovered
+  (when === 'rest' ? !states.includes('hover') : states.includes(when));
+
+export interface IReqoreGlowShadows {
+  /** The `box-shadow` drawn at rest, when there is one to draw. */
+  rest?: string;
+  /**
+   * The `box-shadow` in each combination of states that changes what is drawn, fewest states
+   * first: a rule for more states is more specific, so it wins where they all hold.
+   */
+  states: { states: TReqoreGlowState[]; shadow: string }[];
+}
+
+/**
+ * The `box-shadow` of a glow list in each state: what a surface draws at rest, hovered, focused
+ * and pressed, and in each combination of them. Each glow is drawn by its own `when` (the first
+ * glow's when it has none), and `own`, a surface's own shadow layers, is drawn under the glows in
+ * every state. A list whose glows all share one `when` gives one rule for that state, as ever.
+ */
+export const getGlowShadows = (
+  theme: IReqoreTheme,
+  glow?: IReqoreEffectGlow | IReqoreEffectGlow[],
+  own?: string
+): IReqoreGlowShadows => {
+  const glows = normalizeGlows(glow);
+  const whens = getGlowWhens(glows);
+  const shadowOf = (states: TReqoreGlowState[]) => {
+    const drawn = glows.filter((_, index) => isGlowDrawn(whens[index], states));
+    const layers = [drawn.length ? getGlowBoxShadow(theme, drawn) : '', own ?? ''];
+
+    return layers.filter(Boolean).join(', ');
+  };
+  // the states that change what is drawn: a resting glow is one of hover's
+  const relevant = GLOW_STATES.filter((state) =>
+    whens.some((when) => when === state || (state === 'hover' && when === 'rest'))
+  );
+  const combinations = relevant
+    .reduce<TReqoreGlowState[][]>(
+      (sets, state) => [...sets, ...sets.map((set) => [...set, state])],
+      [[]]
+    )
+    .filter((set) => set.length)
+    .sort((a, b) => a.length - b.length);
+
+  return {
+    rest: shadowOf([]) || undefined,
+    states: combinations.map((states) => ({ states, shadow: shadowOf(states) || 'none' })),
+  };
+};
+
+/**
+ * The CSS of `getGlowShadows`: the shadow at rest, and one rule for each combination of states.
+ * A rule that needs a hover holds only where the pointer hovers (`reqoreMedia.hover`), so a
+ * finger's tap leaves no ring behind and a resting glow stays where nothing hovers.
+ */
+export const getGlowCss = ({ rest, states }: IReqoreGlowShadows) => css`
+  ${rest ? `box-shadow: ${rest};` : ''}
+  ${states
+    .map(({ states: held, shadow }) => {
+      const rule = `&${held.map((state) => `:${state}`).join('')} { box-shadow: ${shadow}; }`;
+
+      return held.includes('hover') ? `@media ${reqoreMedia.hover} { ${rule} }` : rule;
+    })
+    .join('\n')}
+`;
 
 /**
  * Props every effect-based component styles itself with, and nothing it renders should get.
@@ -409,6 +474,168 @@ export const withGlow = (theme: IReqoreTheme, effect: IReqoreEffect | undefined,
  * Components built on `StyledEffect` inherit this filter (styled-components combines it with
  * their own `shouldForwardProp`).
  */
+/**
+ * What an effect does to the words of the box it is drawn on, and to how that box is drawn: their
+ * spacing, case, weight, style, line, colour and type, the box's size and alignment of text, and its
+ * filters and opacity. `StyledEffect` draws it, and so does a box that is no effect element (a table
+ * row's cells, from the row's `_effect`), from this one place.
+ */
+/**
+ * The line an effect draws through or under its words (`lineThrough`, else `underline`; a string
+ * is the whole `text-decoration`), or `undefined` where it asks for none.
+ */
+export const getEffectTextDecoration = (effect?: IReqoreEffect): string | undefined => {
+  if (effect?.lineThrough) {
+    return typeof effect.lineThrough === 'string' ? effect.lineThrough : '2px solid line-through';
+  }
+
+  if (effect?.underline) {
+    return typeof effect.underline === 'string' ? effect.underline : 'underline';
+  }
+
+  return undefined;
+};
+
+export const getEffectWordsCss = (effect: IReqoreEffect, theme: IReqoreTheme) => {
+  const weight = !effect.weight
+    ? undefined
+    : typeof effect.weight === 'number'
+      ? effect.weight
+      : WEIGHT_TO_NUMBER[effect.weight];
+
+  return css`
+    ${effect.spaced
+      ? css`
+          letter-spacing: ${effect.spaced}px;
+        `
+      : undefined}
+
+    ${effect.uppercase
+      ? css`
+          text-transform: uppercase;
+        `
+      : undefined}
+
+    ${weight
+      ? css`
+          font-weight: ${weight} !important;
+        `
+      : undefined}
+
+    ${effect.italic
+      ? css`
+          font-style: italic;
+        `
+      : undefined}
+
+    ${getEffectTextDecoration(effect)
+      ? css`
+          text-decoration: ${getEffectTextDecoration(effect)};
+        `
+      : undefined}
+
+    ${effect.noWrap
+      ? css`
+          white-space: nowrap;
+          text-overflow: ellipsis;
+          overflow: hidden;
+        `
+      : undefined}
+
+    ${effect.tabularNums
+      ? css`
+          font-variant-numeric: tabular-nums;
+        `
+      : undefined}
+
+    ${effect.color
+      ? css`
+          color: ${getColorFromMaybeString(theme, effect.color)} !important;
+        `
+      : undefined}
+
+    ${effect.fontFamily
+      ? css`
+          font-family: ${getFontFamily(effect.fontFamily)} !important;
+        `
+      : undefined}
+
+    ${effect.borderStyle
+      ? css`
+          border-style: ${effect.borderStyle} !important;
+        `
+      : undefined}
+
+    ${effect.textSize
+      ? css`
+          font-size: ${isStringSize(effect.textSize)
+            ? `${getTextSize(theme, effect.textSize as TSizes)}px`
+            : effect.textSize} !important;
+        `
+      : undefined}
+
+    ${effect.lineHeight !== undefined
+      ? css`
+          line-height: ${effect.lineHeight};
+        `
+      : undefined}
+
+    ${effect.textAlign
+      ? css`
+          width: 100%;
+          text-align: ${effect.textAlign};
+        `
+      : undefined}
+
+    ${effect.grayscale
+      ? css`
+          filter: grayscale(100%);
+        `
+      : undefined}
+    ${effect.blur
+      ? css`
+          filter: blur(${effect.blur}px);
+        `
+      : undefined}
+    ${effect.backgroundBlur
+      ? css`
+          backdrop-filter: blur(${effect.backgroundBlur}px);
+          -webkit-backdrop-filter: blur(${effect.backgroundBlur}px);
+        `
+      : undefined}
+    ${effect.sepia
+      ? css`
+          filter: sepia(100%);
+        `
+      : undefined}
+    ${effect.invert
+      ? css`
+          filter: invert(100%);
+        `
+      : undefined}
+    ${effect.opacity || effect.opacity === 0
+      ? css`
+          opacity: ${effect.opacity};
+        `
+      : undefined}
+    ${effect.brightness
+      ? css`
+          filter: brightness(${effect.brightness}%);
+        `
+      : undefined}
+    ${effect.contrast
+      ? css`
+          filter: contrast(${effect.contrast}%);
+        `
+      : undefined}
+    ${effect.saturate
+      ? css`
+          filter: saturate(${effect.saturate}%);
+        `
+      : undefined}
+  `;
+};
+
 const REQORE_EFFECT_STYLE_PROPS = ['color', 'effect', 'intent', 'isText', 'theme'];
 
 export const StyledEffect = styled.span.withConfig({
@@ -569,32 +796,43 @@ export const StyledEffect = styled.span.withConfig({
       return undefined;
     }
 
-    let glow;
-
+    // a box glow: each glow in the states its own `when` names
     if (!isText) {
-      glow = css`
-        box-shadow: ${getGlowBoxShadow(theme, effect.glow)};
-      `;
-    } else {
-      const color = getColorFromMaybeString(
-        theme,
-        primaryGlow.color === 'main' ? 'main:lighten:2' : primaryGlow.color
-      );
-      const blur = primaryGlow.blur || 0;
-      const opacity = primaryGlow.opacity || 1;
-
-      glow = css`
-        color: ${Colors.LIGHT};
-        text-shadow: 0 0 ${blur}px ${rgba(color, opacity)},
-          0 0 ${blur + 5}px ${rgba(color, opacity)}, 0 0 ${blur + 10}px ${rgba(color, opacity)},
-          0 0 1px ${rgba(getReadableColorFrom(color), opacity)},
-          0 0 2px ${rgba(getReadableColorFrom(color), opacity)},
-          0 0 3px ${rgba(getReadableColorFrom(color), opacity)};
-      `;
+      return getGlowCss(getGlowShadows(theme, effect.glow));
     }
+
+    // a text glow paints the first glow, in the states its `when` names
+    const color = getColorFromMaybeString(
+      theme,
+      primaryGlow.color === 'main' ? 'main:lighten:2' : primaryGlow.color
+    );
+    const blur = primaryGlow.blur || 0;
+    const opacity = primaryGlow.opacity || 1;
+    const glow = css`
+      color: ${Colors.LIGHT};
+      text-shadow: 0 0 ${blur}px ${rgba(color, opacity)},
+        0 0 ${blur + 5}px ${rgba(color, opacity)}, 0 0 ${blur + 10}px ${rgba(color, opacity)},
+        0 0 1px ${rgba(getReadableColorFrom(color), opacity)},
+        0 0 2px ${rgba(getReadableColorFrom(color), opacity)},
+        0 0 3px ${rgba(getReadableColorFrom(color), opacity)};
+    `;
 
     if (primaryGlow.when === 'always' || !primaryGlow.when) {
       return glow;
+    }
+
+    // a resting text glow: always where nothing hovers, and where something does until it hovers
+    if (primaryGlow.when === 'rest') {
+      return css`
+        @media not ${reqoreMedia.hover} {
+          ${glow}
+        }
+        @media ${reqoreMedia.hover} {
+          &:not(:hover) {
+            ${glow}
+          }
+        }
+      `;
     }
 
     if (primaryGlow.when === 'hover') {
@@ -624,165 +862,8 @@ export const StyledEffect = styled.span.withConfig({
     }
   }}
 
-  ${({ effect }: IReqoreTextEffectProps) =>
-    effect && effect.spaced
-      ? css`
-          letter-spacing: ${effect.spaced}px;
-        `
-      : undefined}
-
-  ${({ effect }: IReqoreTextEffectProps) =>
-    effect && effect.uppercase
-      ? css`
-          text-transform: uppercase;
-        `
-      : undefined}
-
-  ${({ effect }: IReqoreTextEffectProps) => {
-    if (!effect || !effect.weight) {
-      return undefined;
-    }
-
-    const weight =
-      typeof effect.weight === 'number' ? effect.weight : WEIGHT_TO_NUMBER[effect.weight];
-
-    return css`
-      font-weight: ${weight} !important;
-    `;
-  }}
-
-${({ effect }: IReqoreTextEffectProps) =>
-    effect && effect.italic
-      ? css`
-          font-style: italic;
-        `
-      : undefined}
-
-${({ effect }: IReqoreTextEffectProps) =>
-    effect?.underline
-      ? css`
-          text-decoration: ${typeof effect.underline === 'string' ? effect.underline : 'underline'};
-        `
-      : undefined}
-
-${({ effect }: IReqoreTextEffectProps) =>
-    effect?.lineThrough
-      ? css`
-          text-decoration: ${typeof effect.lineThrough === 'string'
-            ? effect.lineThrough
-            : '2px solid line-through'};
-        `
-      : undefined}
-
-  ${({ effect }: IReqoreTextEffectProps) =>
-    effect && effect.noWrap
-      ? css`
-          white-space: nowrap;
-          text-overflow: ellipsis;
-          overflow: hidden;
-        `
-      : undefined}
-
-  ${({ effect }: IReqoreTextEffectProps) =>
-    effect?.tabularNums
-      ? css`
-          font-variant-numeric: tabular-nums;
-        `
-      : undefined}
-
   ${({ effect, theme }: IReqoreTextEffectProps) =>
-    effect && effect.color
-      ? css`
-          color: ${getColorFromMaybeString(theme, effect.color)} !important;
-        `
-      : undefined}
-
-  ${({ effect }: IReqoreTextEffectProps) =>
-    effect && effect.fontFamily
-      ? css`
-          font-family: ${getFontFamily(effect.fontFamily)} !important;
-        `
-      : undefined}
-
-  ${({ effect }: IReqoreTextEffectProps) =>
-    effect && effect.borderStyle
-      ? css`
-          border-style: ${effect.borderStyle} !important;
-        `
-      : undefined}
-
-  ${({ effect, theme }: IReqoreTextEffectProps) =>
-    effect && effect.textSize
-      ? css`
-          font-size: ${isStringSize(effect.textSize)
-            ? `${getTextSize(theme, effect.textSize as TSizes)}px`
-            : effect.textSize} !important;
-        `
-      : undefined}
-
-  ${({ effect }: IReqoreTextEffectProps) =>
-    effect && effect.textAlign
-      ? css`
-          width: 100%;
-          text-align: ${effect.textAlign};
-        `
-      : undefined}
-
-  ${({ effect }) =>
-    effect &&
-    effect.grayscale &&
-    css`
-      filter: grayscale(100%);
-    `};
-  ${({ effect }) =>
-    effect &&
-    effect.blur &&
-    css`
-      filter: blur(${effect.blur}px);
-    `};
-  ${({ effect }) =>
-    effect &&
-    effect.backgroundBlur &&
-    css`
-      backdrop-filter: blur(${effect.backgroundBlur}px);
-      -webkit-backdrop-filter: blur(${effect.backgroundBlur}px);
-    `};
-  ${({ effect }) =>
-    effect &&
-    effect.sepia &&
-    css`
-      filter: sepia(100%);
-    `};
-  ${({ effect }) =>
-    effect &&
-    effect.invert &&
-    css`
-      filter: invert(100%);
-    `};
-  ${({ effect }) =>
-    effect && (effect.opacity || effect.opacity === 0)
-      ? css`
-          opacity: ${effect.opacity};
-        `
-      : undefined};
-  ${({ effect }) =>
-    effect &&
-    effect.brightness &&
-    css`
-      filter: brightness(${effect.brightness}%);
-    `};
-  ${({ effect }) =>
-    effect &&
-    effect.contrast &&
-    css`
-      filter: contrast(${effect.contrast}%);
-    `};
-  ${({ effect }) =>
-    effect &&
-    effect.saturate &&
-    css`
-      filter: saturate(${effect.saturate}%);
-    `};
+    effect ? getEffectWordsCss(effect, theme) : undefined}
 `;
 
 // `attrs` only needs to add `isText` — styled-components already forwards all

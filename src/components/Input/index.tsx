@@ -25,6 +25,8 @@ import {
   DisabledElement,
   InactiveIconScale,
   ReadOnlyElement,
+  TapAreaRoom,
+  TReqoreTapArea,
 } from '../../styles';
 import {
   IReqoreDisabled,
@@ -63,6 +65,17 @@ export interface IReqoreInputProps
   onClearClick?: () => void;
   /** What the clear button is called, for a screen reader and a test (`Clear` unless given): a host's own words. */
   clearLabel?: string;
+  /**
+   * The clear button's area for a finger, where the primary pointer is coarse (its `tapArea`:
+   * `true` for 44px each way, or px of its own). The field stops clipping there, so the area
+   * reaches past its edge; with a mouse nothing changes.
+   */
+  clearButtonTapArea?: TReqoreTapArea;
+  /**
+   * Keeps the clear button of a read-only field: one whose value is picked, not typed (a date field on a touch
+   * screen), can still be emptied. Default `false`: a read-only field is not the reader's to change.
+   */
+  clearWhileReadOnly?: boolean;
   maxLength?: number;
   icon?: IReqoreIconName;
   rightIcon?: IReqoreIconName;
@@ -123,6 +136,8 @@ export interface IReqoreInputStyle extends IReqoreInputProps {
   hasIcon?: boolean;
   hasShortcutHint?: boolean;
   hasPasswordToggle?: boolean;
+  /** Room past the field's edge for its clear button's tap area. */
+  $tapArea?: TReqoreTapArea;
 }
 
 // `width` is the field's CSS width; on a `div` it is not an attribute.
@@ -156,6 +171,8 @@ export const StyledInputWrapper = styled.div.withConfig({
 
     ${ActiveIconScale}
   }
+
+  ${({ $tapArea }) => TapAreaRoom($tapArea)}
 `;
 
 const StyledIconWrapper = styled.div.withConfig({
@@ -303,6 +320,8 @@ const ReqoreInput = forwardRef<HTMLDivElement, IReqoreInputProps>(
       className,
       onClearClick,
       clearLabel,
+      clearButtonTapArea,
+      clearWhileReadOnly = false,
       icon,
       rightIcon,
       iconColor,
@@ -343,7 +362,7 @@ const ReqoreInput = forwardRef<HTMLDivElement, IReqoreInputProps>(
     const hasRightIcon = rightIcon || rightIconProps?.image;
     const clearable =
       !rest?.disabled &&
-      !readOnly &&
+      (!readOnly || clearWhileReadOnly) &&
       !!(onClearClick && (rest.as || rest.children || rest?.onChange));
     const showShortcutHint =
       !!focusRules?.shortcut &&
@@ -408,6 +427,7 @@ const ReqoreInput = forwardRef<HTMLDivElement, IReqoreInputProps>(
         style={wrapperStyle}
         pill={pill}
         tooltip={rest.tooltip}
+        $tapArea={clearButtonTapArea}
       >
         {hasLeftIcon && (
           <StyledIconWrapper _size={size}>
@@ -457,6 +477,7 @@ const ReqoreInput = forwardRef<HTMLDivElement, IReqoreInputProps>(
           hasRightIcon={!!rightIcon}
           rightOffset={passwordToggleWidth}
           size={size}
+          tapArea={clearButtonTapArea}
           show={rest?.value && rest.value !== '' ? true : false}
         />
         {hasRightIcon && (

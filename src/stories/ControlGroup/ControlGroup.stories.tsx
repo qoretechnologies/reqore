@@ -11,13 +11,16 @@ import {
   ReqoreControlGroupItem,
   ReqoreDropdown,
   ReqoreInput,
+  ReqoreP,
   ReqorePanel,
   ReqoreTag,
   ReqoreVerticalSpacer,
+  useReqoreControlGroup,
 } from '../../index';
 import { StoryMeta } from '../utils';
 import { GapSizeArg, MinimalArg, SizeArg, argManager } from '../utils/args';
 import { expectControlsInside, expectWordsWhole } from '../utils/controlsInside';
+import { requiredElement } from '../utils/required';
 import { StoryRowBox } from '../utils/rowBoxes';
 import { PHONE_STORY } from '../utils/touchScreen';
 
@@ -1121,5 +1124,167 @@ export const StackedFlatButtonsShowTheSeam: Story = {
     for (const button of buttonsOf('seam-default')) await expect(seamOf(button)).toBe('none');
     // the line is a shade darker than the fill: a wash of black, never a light line on a dark button
     await expect(seamOf(buttonsOf('seam-row')[1])).toMatch(/^rgba\(0, 0, 0, 0\.3\) /);
+  },
+};
+
+const SHIPMENTS = Array.from({ length: 32 }, (_, index) => `Shipment ${1001 + index}, ready to leave`);
+
+/** The element `element` scrolls in. */
+const scrollAreaOf = (element: HTMLElement): HTMLElement => {
+  let area = element.parentElement;
+  while (area && !['auto', 'scroll'].includes(getComputedStyle(area).overflowY)) {
+    area = area.parentElement;
+  }
+  if (!area) throw new Error('the toolbar scrolls in nothing');
+  return area;
+};
+
+export const AToolbarStaysPinnedOverItsList: Story = {
+  parameters: {
+    // the play is the check: the picture shows nothing of its own
+    qlip: { skip: true },
+    docs: {
+      description: {
+        story:
+          "Renders a panel whose list scrolls under a toolbar pinned to its top (`sticky`). Scrolled, the toolbar " +
+          "sits at the top edge of the scrolling area, not below its padding, spans the panel and paints the " +
+          "panel's colour, so the rows passing under it do not show through or beside it.",
+      },
+    },
+  },
+  render: () => (
+    <ReqorePanel label='Shipments' className='pinned-list' flat={false} style={{ width: 420, height: 320 }}>
+      <ReqoreControlGroup sticky className='pinned-toolbar'>
+        <ReqoreButton icon='AddLine'>New shipment</ReqoreButton>
+        <ReqoreButton icon='FilterLine'>Filter</ReqoreButton>
+      </ReqoreControlGroup>
+      {SHIPMENTS.map((shipment) => (
+        <ReqoreP key={shipment}>{shipment}</ReqoreP>
+      ))}
+    </ReqorePanel>
+  ),
+  play: async ({ canvasElement }) => {
+    const toolbar = await waitFor(() => requiredElement('.pinned-toolbar', 'the toolbar', canvasElement));
+    const panel = requiredElement('.pinned-list', 'the panel', canvasElement);
+    const area = scrollAreaOf(toolbar);
+    // the area has padding above the toolbar: the gap a toolbar pinned below it left open
+    await expect(parseFloat(getComputedStyle(area).paddingTop)).toBeGreaterThan(0);
+    // it spans the area, so no row shows beside it
+    const areaStyle = getComputedStyle(area);
+    const across = area.clientWidth - parseFloat(areaStyle.paddingLeft) - parseFloat(areaStyle.paddingRight);
+    await expect(Math.abs(toolbar.getBoundingClientRect().width - across)).toBeLessThanOrEqual(1);
+    area.scrollTop = 220;
+    await waitFor(() => expect(area.scrollTop).toBeGreaterThan(200));
+    const edge = area.getBoundingClientRect().top + parseFloat(getComputedStyle(area).borderTopWidth);
+    await waitFor(() =>
+      expect(Math.abs(toolbar.getBoundingClientRect().top - edge)).toBeLessThanOrEqual(1)
+    );
+    // it paints the panel's colour, and is drawn over the rows passing under it
+    await expect(getComputedStyle(toolbar).backgroundColor).toBe(getComputedStyle(panel).backgroundColor);
+    const [first, second] = Array.from(toolbar.querySelectorAll<HTMLElement>(':scope > .reqore-button'));
+    const between = document.elementFromPoint(
+      (first.getBoundingClientRect().right + second.getBoundingClientRect().left) / 2,
+      toolbar.getBoundingClientRect().top + toolbar.getBoundingClientRect().height / 2
+    );
+    await expect(toolbar.contains(between)).toBe(true);
+  },
+};
+
+/** A bar of actions in a box of `width`, with what its `onFitChange` last said under it. */
+const BarThatSaysWhetherItFits = ({ name, width }: { name: string; width: number }) => {
+  const [fits, setFits] = useState<boolean>();
+  return (
+    <ReqoreControlGroup vertical gapSize='small'>
+      <div className={`fit-box-${name}`} style={{ width }}>
+        <ReqoreControlGroup fluid className={`fit-bar-${name}`} onFitChange={setFits}>
+          <ReqoreButton icon='PlayLine' fixed>
+            Run
+          </ReqoreButton>
+          <ReqoreButton icon='UploadCloud2Line'>Publish to every region</ReqoreButton>
+        </ReqoreControlGroup>
+      </div>
+      <ReqoreTag
+        className={`fit-report-${name}`}
+        intent={fits === false ? 'warning' : fits ? 'success' : undefined}
+        label={fits === undefined ? 'Measuring' : fits ? 'Every action shows whole' : 'An action is cut'}
+      />
+    </ReqoreControlGroup>
+  );
+};
+
+export const ABarSaysWhetherEveryActionFits: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders the same bar of actions twice, in a wide box and a narrow one, each with what its ' +
+          '`onFitChange` last said under it: the wide bar shows every action whole, the narrow one cuts a label. ' +
+          'Widened, the narrow bar says it fits; narrowed again, that it does not.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical gapSize='big'>
+      <BarThatSaysWhetherItFits name='wide' width={560} />
+      <BarThatSaysWhetherItFits name='narrow' width={240} />
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    const report = (name: string) => requiredElement(`.fit-report-${name}`, `the ${name} report`, canvasElement);
+    await waitFor(() => expect(report('wide')).toHaveTextContent('Every action shows whole'));
+    await waitFor(() => expect(report('narrow')).toHaveTextContent('An action is cut'));
+    const box = requiredElement('.fit-box-narrow', 'the narrow box', canvasElement);
+    box.style.width = '560px';
+    await waitFor(() => expect(report('narrow')).toHaveTextContent('Every action shows whole'));
+    box.style.width = '240px';
+    await waitFor(() => expect(report('narrow')).toHaveTextContent('An action is cut'));
+  },
+};
+
+/** A launch button as big as the controls beside it, and compact alone in its group (`useReqoreControlGroup`). */
+const LaunchButton = () => {
+  const group = useReqoreControlGroup();
+  const besideOthers = !!group && group.childrenCount > 1;
+  return (
+    <ReqoreButton className='launch' icon='SparklingLine' size={besideOthers ? group.size : 'small'} fixed>
+      Investigate
+    </ReqoreButton>
+  );
+};
+
+export const AButtonTakesItsGroupsSizeBesideOthers: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a launch button that reads the group it is drawn in (`useReqoreControlGroup`): alone in a big ' +
+          'group it stays small, and beside an Edit and a Delete button in another big group it is as big as they are.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical gapSize='big'>
+      <ReqoreControlGroup size='big' className='launch-alone'>
+        <LaunchButton />
+      </ReqoreControlGroup>
+      <ReqoreControlGroup size='big' className='launch-beside'>
+        <ReqoreButton icon='EditLine' className='edit'>
+          Edit
+        </ReqoreButton>
+        <ReqoreButton icon='DeleteBinLine' intent='danger'>
+          Delete
+        </ReqoreButton>
+        <LaunchButton />
+      </ReqoreControlGroup>
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    const heightOf = (selector: string) =>
+      requiredElement(selector, selector, canvasElement).getBoundingClientRect().height;
+    await waitFor(() => expect(canvasElement.querySelectorAll('.launch')).toHaveLength(2));
+    await expect(heightOf('.launch-alone .launch')).toBeLessThan(heightOf('.launch-beside .launch'));
+    await expect(Math.abs(heightOf('.launch-beside .launch') - heightOf('.launch-beside .edit'))).toBeLessThanOrEqual(
+      0.5
+    );
   },
 };

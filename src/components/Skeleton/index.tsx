@@ -21,6 +21,11 @@ export const StyledSkeleton = styled.div`
     width: ${$width || `${SIZE_TO_PX[$size]}px`};
 
     animation: ${StyledSkeletonAnimation} 0.75s infinite alternate;
+
+    /* Still where motion is unwelcome: the bar alone says something is coming. */
+    @media (prefers-reduced-motion: reduce) {
+      animation: none;
+    }
   `}
 `;
 

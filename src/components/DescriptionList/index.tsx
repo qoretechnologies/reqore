@@ -15,8 +15,16 @@ import { getOneHigherSize, getOneLessSize } from '../../helpers/utils';
 import { IReqoreIconName } from '../../types/icons';
 import ReqoreIcon from '../Icon';
 import { IReqorePanelProps, ReqorePanel } from '../Panel';
+import { useNarrowContainer } from '../../hooks/useNarrowContainer';
 import { useReqoreTheme } from '../../hooks/useTheme';
 import { ReqoreP } from '../Paragraph';
+
+/**
+ * The CSS variable a list reads its label column from before its own `labelWidth`. Set it on an
+ * element that holds several lists, to a length (a width measured once for all of them), and their
+ * values start on one edge across the page, not each list's own.
+ */
+export const DESCRIPTION_LIST_LABEL_COLUMN_VAR = '--reqore-description-list-label-column';
 
 /**
  * Default leading-icon for a row carrying an `intent`. A single
@@ -66,21 +74,41 @@ export interface IReqoreDescriptionListRow {
 
 interface IStyledContentProps {
   $controlSize?: TSizes;
+  $alignStart: boolean;
+  /** No label: the value takes the row's whole width. */
+  $whole: boolean;
 }
 
 /** The vertical padding rows have always had. Kept as the default so existing lists
  *  are untouched — `rowPadding` opts into the size scale instead. */
 const DEFAULT_ROW_PADDING = 10;
 
-export interface IReqoreDescriptionListProps extends Omit<IReqorePanelProps, 'children'> {
+export interface IReqoreDescriptionListProps
+  extends Omit<IReqorePanelProps, 'children' | 'labelTextSize'> {
   /** Rows to render top-to-bottom. */
   items: IReqoreDescriptionListRow[];
   /**
-   * Width of the label column. Accepts any CSS length. Pass `'auto'`
-   * to let the label column size to its widest label. Defaults to
-   * `160px`.
+   * The label column: one column for the whole list, so every value starts on one edge. Any CSS
+   * length, or a grid track such as `'minmax(min(140px, 35%), max-content)'` (a floor that gives way
+   * in a narrow box, and room for a longer label). `'auto'` is as wide as the widest label. Defaults
+   * to `160px`. An element around the list that sets `DESCRIPTION_LIST_LABEL_COLUMN_VAR` decides it
+   * for every list inside it.
    */
   labelWidth?: string;
+  /**
+   * Where a row's label sits against its value: `'center'` (default) on the value's middle, or
+   * `'start'` on its first line. A list whose values run to several lines takes `'start'`, as
+   * `ReqoreEntityRow` and `ReqoreSeverityRow` do: centred, a label drifts to the middle of a
+   * paragraph, away from the line it names.
+   */
+  verticalAlign?: 'center' | 'start';
+  /**
+   * Below this width of the list's own box, in px, each label goes above its value and the value
+   * takes the whole width (at or below it, as the other container rules). Measured on the list,
+   * not the window: a list in a narrow drawer on a wide screen stacks as on a phone. Unset, the
+   * label stays beside its value at every width.
+   */
+  stackBelow?: number;
   /**
    * When `true` (default), row labels render uppercase + tracked +
    * bold so they read as eyebrow labels (the dense default look).
@@ -123,7 +151,8 @@ export interface IReqoreDescriptionListProps extends Omit<IReqorePanelProps, 'ch
    *
    * Named `labelTextSize`, not `labelSize`: the panel this extends already has a
    * `labelSize`, and it means the heading LEVEL of the panel's own label. Different
-   * thing, and worth keeping.
+   * thing, and worth keeping. It takes the place of the panel's own `labelTextSize` (the
+   * title's px), which a list's title does without.
    */
   labelTextSize?: TSizes;
   /**
@@ -136,31 +165,67 @@ export interface IReqoreDescriptionListProps extends Omit<IReqorePanelProps, 'ch
   rowPadding?: TSizes;
 }
 
+interface IStyledListProps {
+  $labelColumn: string;
+  $stacked: boolean;
+}
+
 interface IStyledRowProps {
   theme: IReqoreTheme;
   $separatorOpacity: number;
   $isLast: boolean;
+  $rowPadding: number;
+  $alignStart: boolean;
+  $labelColumn: string;
+  $stacked: boolean;
+  $stackGap: number;
 }
 
 interface IStyledLabelProps {
-  $width: string;
   $uppercase: boolean;
+  $alignStart: boolean;
+  /** Drawn over its value, not beside it. */
+  $stacked: boolean;
 }
 
 interface IStyledIconSlotProps {
   $visible: boolean;
 }
 
-const StyledList = styled.div`
-  display: flex;
-  flex-flow: column;
+/** The gap between a label and its value. */
+const LABEL_GAP = 8;
+
+/**
+ * One grid for the whole list: the label column is one track, so every value starts on one edge
+ * whatever its own label's length. A `<dl>`: a list of terms and what they are.
+ */
+const StyledList = styled.dl<IStyledListProps>`
+  display: grid;
+  grid-template-columns: ${({ $labelColumn, $stacked }) =>
+    $stacked
+      ? 'minmax(0, 1fr)'
+      : `var(${DESCRIPTION_LIST_LABEL_COLUMN_VAR}, ${$labelColumn}) minmax(0, 1fr)`};
+  column-gap: ${LABEL_GAP}px;
   width: 100%;
+  margin: 0;
 `;
 
+/**
+ * A row spans the list and takes its columns from it (subgrid), so it keeps its own padding and
+ * separator and still puts its label in the list's one label column. Stacked, the list has one
+ * column, and the value goes on the line under the label.
+ */
 const StyledRow = styled.div<IStyledRowProps>`
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  grid-column: 1 / -1;
+  display: grid;
+  /* A browser without subgrid drops the second declaration and keeps this one: the same columns. */
+  grid-template-columns: ${({ $labelColumn, $stacked }) =>
+    $stacked
+      ? 'minmax(0, 1fr)'
+      : `var(${DESCRIPTION_LIST_LABEL_COLUMN_VAR}, ${$labelColumn}) minmax(0, 1fr)`};
+  grid-template-columns: subgrid;
+  row-gap: ${({ $stackGap }) => $stackGap}px;
+  align-items: ${({ $alignStart }) => ($alignStart ? 'start' : 'center')};
   padding: ${({ $rowPadding }) => $rowPadding}px 0;
 
   /*
@@ -192,12 +257,11 @@ const StyledIconSlot = styled.div<IStyledIconSlotProps>`
   visibility: ${({ $visible }) => ($visible ? 'visible' : 'hidden')};
 `;
 
-const StyledLabel = styled.div<IStyledLabelProps>`
-  flex: 0 0 ${({ $width }) => $width};
-  width: ${({ $width }) => $width};
+const StyledLabel = styled.dt<IStyledLabelProps>`
   min-width: 0;
+  margin: 0;
   display: flex;
-  align-items: center;
+  align-items: ${({ $alignStart }) => ($alignStart ? 'flex-start' : 'center')};
 
   & > * {
     ${({ $uppercase }) =>
@@ -208,15 +272,24 @@ const StyledLabel = styled.div<IStyledLabelProps>`
         font-weight: 600;
         opacity: 0.55;
       `}
+
+    /* Over its value rather than beside it, and in its own case, a label looked like one more value. */
+    ${({ $uppercase, $stacked }) =>
+      $stacked &&
+      !$uppercase &&
+      css`
+        opacity: 0.7;
+      `}
   }
 `;
 
-const StyledContent = styled.div<IStyledContentProps>`
-  flex: 1 1 auto;
+const StyledContent = styled.dd<IStyledContentProps>`
+  grid-column: ${({ $whole }) => ($whole ? '1 / -1' : 'auto')};
   min-width: 0;
+  margin: 0;
   display: flex;
-  align-items: center;
-  gap: 8px;
+  align-items: ${({ $alignStart }) => ($alignStart ? 'flex-start' : 'center')};
+  gap: ${LABEL_GAP}px;
   font-variant-numeric: tabular-nums;
 
   ${({ $controlSize }) =>
@@ -295,6 +368,8 @@ export const ReqoreDescriptionList = memo(
       {
         items,
         labelWidth = '160px',
+        verticalAlign = 'center',
+        stackBelow,
         uppercaseLabels: uppercaseLabelsProp,
         labelEffect,
         separatorOpacity = 0.06,
@@ -322,6 +397,13 @@ export const ReqoreDescriptionList = memo(
       const anyRowHasIntent = useMemo(() => items.some((row) => Boolean(row.intent)), [items]);
       const resolvedRowPadding = rowPadding ? PADDING_FROM_SIZE[rowPadding] : DEFAULT_ROW_PADDING;
       const resolvedLabelSize = labelTextSize ?? size;
+      // `'auto'` is the widest label: one column for the list, as a grid track says it
+      const labelColumn = labelWidth === 'auto' ? 'max-content' : labelWidth;
+      const alignStart = verticalAlign === 'start';
+      // Measured on the list's own box; unset, nothing stacks (0 is never reached)
+      const [listRef, narrow] = useNarrowContainer<HTMLDListElement>(stackBelow ?? 0);
+      const stacked = !!stackBelow && narrow;
+      const stackGap = stacked ? PADDING_FROM_SIZE[size] / 2 : 0;
       return (
         <ReqorePanel
           {...panelRest}
@@ -330,7 +412,13 @@ export const ReqoreDescriptionList = memo(
           ref={ref}
           className={`${className || ''} reqore-description-list`}
         >
-          <StyledList className='reqore-description-list-body'>
+          <StyledList
+            ref={stackBelow ? listRef : undefined}
+            className='reqore-description-list-body'
+            $labelColumn={labelColumn}
+            $stacked={stacked}
+            data-stacked={stacked || undefined}
+          >
             {items.map((row, index) => {
               const isLast = index === items.length - 1;
               const labelUppercase = row.uppercaseLabel ?? uppercaseLabels;
@@ -343,13 +431,18 @@ export const ReqoreDescriptionList = memo(
                   $separatorOpacity={separatorOpacity}
                   $isLast={isLast}
                   $rowPadding={resolvedRowPadding}
+                  $alignStart={alignStart}
+                  $labelColumn={labelColumn}
+                  $stacked={stacked}
+                  $stackGap={stackGap}
                   className='reqore-description-list-row'
                   data-key={row.key}
                 >
                   {row.label !== undefined ? (
                     <StyledLabel
-                      $width={labelWidth}
                       $uppercase={labelUppercase}
+                      $alignStart={alignStart}
+                      $stacked={stacked}
                       className='reqore-description-list-label'
                     >
                       {anyRowHasIntent ? (
@@ -379,6 +472,8 @@ export const ReqoreDescriptionList = memo(
                   ) : null}
                   <StyledContent
                     $controlSize={contentSize}
+                    $alignStart={alignStart}
+                    $whole={row.label === undefined}
                     className='reqore-description-list-content'
                   >
                     {typeof row.content === 'string' || typeof row.content === 'number' ? (

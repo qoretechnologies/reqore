@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { getTextMeasuringContext } from '../helpers/measureText';
 
 /**
  * The smallest a label may shrink to, as a fraction of its natural size.
@@ -128,6 +129,51 @@ export const textPaintingElement = (node: HTMLElement): HTMLElement => {
 };
 
 /**
+ * Measures words on one line as `node`'s text is painted, at `px`: by canvas, so nothing is drawn to learn it.
+ * Letter spacing is no part of a canvas font, so it is added back per character. `undefined` where there is no
+ * canvas to measure on.
+ */
+export const textWidthMeasurer = (
+  node: HTMLElement,
+  px: number
+): ((text: string) => number) | undefined => {
+  const context = getTextMeasuringContext();
+
+  if (!context || !px) {
+    return undefined;
+  }
+
+  const style = getComputedStyle(textPaintingElement(node));
+  const letterSpacing = parseFloat(style.letterSpacing) || 0;
+  const font = `${style.fontStyle} ${style.fontWeight} ${px}px ${style.fontFamily}`;
+
+  return (text) => {
+    context.font = font;
+
+    return context.measureText(text).width + letterSpacing * text.length;
+  };
+};
+
+/**
+ * Whether a title at its natural size and its badges fit one line of `room`, a pixel spare. Asked of a title that
+ * holds a line of its own: `room` is that whole line, so the answer does not depend on where the badges are now.
+ */
+export const titleFitsBesideBadges = ({
+  name,
+  badges,
+  gap,
+  room,
+}: {
+  /** The title's width on one line, at its natural size. */
+  name: number;
+  /** Each badge's width, its margins with it. */
+  badges: number[];
+  gap: number;
+  room: number;
+}): boolean =>
+  name + badges.reduce((total, badge) => total + badge, 0) + gap * badges.length + 1 <= room;
+
+/**
  * The size to draw a text at: `max` when its words fit `lines` lines of `available` there, else
  * the largest whole px down to `floor` at which they do, else `floor` (the clamp cuts what a
  * floored size still cannot hold). `words` and `space` are widths at `max`.
@@ -203,8 +249,6 @@ export const useFitTextSize = <T extends HTMLElement = HTMLDivElement>({
 }: IUseFitTextSizeOptions): [React.MutableRefObject<T | null>, number] => {
   const ref = useRef<T | null>(null);
   const [size, setSize] = useState(max);
-  /** Reused: allocating a canvas per measurement is the expensive part. */
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const floor = Math.max(min ?? Math.round(max * FIT_TEXT_MIN_RATIO), FIT_TEXT_FLOOR_PX);
 
@@ -217,8 +261,7 @@ export const useFitTextSize = <T extends HTMLElement = HTMLDivElement>({
       return;
     }
 
-    canvasRef.current = canvasRef.current || document.createElement('canvas');
-    const context = canvasRef.current.getContext('2d');
+    const context = getTextMeasuringContext();
 
     if (!context) {
       setSize(max);

@@ -4,9 +4,11 @@ import { expect, fireEvent, fn, userEvent, waitFor } from 'storybook/test';
 import ReqoreControlGroup from '../../components/ControlGroup';
 import ReqoreEntityRow, { IReqoreEntityRowProps } from '../../components/EntityRow';
 import { ReqoreP } from '../../components/Paragraph';
+import ReqoreTag from '../../components/Tag';
 import { TOUCH_TARGET_PX, TSizes } from '../../constants/sizes';
 import { StoryMeta } from '../utils';
 import { expectControlsInside } from '../utils/controlsInside';
+import { expectGlowsWhole, GlowingDot } from '../utils/glowingDot';
 import {
   expectRowActionsMenuClosed,
   expectRowActionsMenuItems,
@@ -1288,49 +1290,349 @@ const StackedOrderRow = () => (
   </StoryRowBox>
 );
 
-/** Run and the More actions menu, stacked: each says what it is; at a phone's width each is the row's width. */
-const expectStackedMenuLabelled = async (canvasElement: HTMLElement) => {
+/**
+ * Run and the More actions menu, stacked: Run under the label, the row's width at a phone's width (as wide as its
+ * label in a wider container); More actions, a menu with no words of its own, at the end of the label's line, its
+ * icon alone.
+ */
+const expectStackedMenuAtTheLabelLineEnd = async (canvasElement: HTMLElement) => {
   await waitFor(() => {
-    const actions = canvasElement.querySelector('.reqore-entity-row-actions') as HTMLElement;
-    const [run, more] = Array.from(actions.children) as HTMLElement[];
+    const row = canvasElement.querySelector('.reqore-entity-row') as HTMLElement;
+    const actions = row.querySelector('.reqore-entity-row-actions') as HTMLElement;
+    const [run, ...others] = Array.from(actions.children) as HTMLElement[];
     expect(run.textContent).toContain('Run');
-    // the icon-only menu reads its tooltip as its label
-    expect(more.textContent).toContain('More actions');
-    // one to a line; each the row's width at a phone's width, as wide as its label in a wider container
-    expect(more.getBoundingClientRect().top).toBeGreaterThanOrEqual(run.getBoundingClientRect().bottom - 0.5);
+    expect(others).toHaveLength(0);
     const column = actions.getBoundingClientRect().width;
-    const row = actions.closest('.reqore-entity-row') as HTMLElement;
-    for (const action of [run, more]) {
-      if (rowContainerIsPhoneWidth(row)) {
-        expect(Math.abs(action.getBoundingClientRect().width - column)).toBeLessThan(1);
-      } else {
-        expect(action.getBoundingClientRect().width).toBeLessThan(column - 1);
-      }
+    if (rowContainerIsPhoneWidth(row)) {
+      expect(Math.abs(run.getBoundingClientRect().width - column)).toBeLessThan(1);
+    } else {
+      expect(run.getBoundingClientRect().width).toBeLessThan(column - 1);
     }
+    const more = row.querySelector('.reqore-entity-row-actions-end .reqore-button') as HTMLElement;
+    expect(more).toHaveAccessibleName('More actions');
+    expect(more.textContent).not.toContain('More actions');
+    // on the label's line, at the row's end, above Run
+    const label = row.querySelector('.reqore-entity-row-label') as HTMLElement;
+    expect(more.getBoundingClientRect().top).toBeLessThan(label.getBoundingClientRect().bottom);
+    expect(more.getBoundingClientRect().bottom).toBeLessThanOrEqual(run.getBoundingClientRect().top + 0.5);
+    expectLastGlyphOnTheContentEdge(row, more);
   });
 };
 
-export const NarrowStackedMenuActionIsLabelled: Story = {
+export const NarrowStackedMenuStaysAtTheLabelLineEnd: Story = {
   parameters: {
     docs: {
       description: {
         story:
-          "Renders an Export Ledger row whose actions stay in sight (`narrowActions='stack'`) in a 320px container: Run, and More actions, an icon-only action that opens a menu. Stacked, More actions is labelled with its tooltip, under Run, both the row's width - a 320px container is a phone's width or narrower; clicked, it opens Show in chat and Copy name. The same holds at a phone's width.",
+          "Renders an Export Ledger row whose actions stay in sight (`narrowActions='stack'`) in a 320px container: Run, and More actions, an icon-only action that opens a menu. Run is under the label, the row's width - a 320px container is a phone's width or narrower; More actions stays at the end of the label's line, its icon alone, named by its tooltip, so the row is not a line taller for a bar that only names a menu. Clicked, it opens Show in chat and Copy name. The same holds at a phone's width.",
       },
     },
   },
   render: () => <StackedOrderRow />,
   play: async ({ canvasElement }) => {
-    await expectStackedMenuLabelled(canvasElement);
+    await expectStackedMenuAtTheLabelLineEnd(canvasElement);
     await withViewport(390, 844, async (narrowed) => {
       if (narrowed) {
-        await expectStackedMenuLabelled(canvasElement);
+        await expectStackedMenuAtTheLabelLineEnd(canvasElement);
       }
     });
-    const more = (canvasElement.querySelector('.reqore-entity-row-actions') as HTMLElement)
-      .children[1] as HTMLElement;
-    await userEvent.click(more);
+    await userEvent.click(
+      canvasElement.querySelector('.reqore-entity-row-actions-end .reqore-button') as HTMLElement
+    );
     await waitFor(() => expect(document.body).toHaveTextContent('Show in chat'));
+  },
+};
+
+/** A nightly backup's actions, kept in sight: Run now and Pause, and a menu with no words of its own. */
+const BACKUP_ACTIONS: IReqoreEntityRowProps['actions'] = [
+  { label: 'Run now', icon: 'PlayLine', compact: true, size: 'small' },
+  { label: 'Pause', icon: 'PauseLine', compact: true, size: 'small' },
+  {
+    icon: 'More2Line',
+    tooltip: 'More actions',
+    minimal: true,
+    flat: true,
+    compact: true,
+    size: 'small',
+    actions: [
+      { label: 'Rename', icon: 'EditLine' },
+      { label: 'Remove', icon: 'DeleteBinLine', intent: 'danger' },
+    ],
+  },
+];
+
+/** A nightly backup row whose actions stay in sight, with a badge and a description of a few lines. */
+const BackupRow = () => (
+  <StoryRowBox width={320} caption='A 320px container: the actions stacked'>
+    <ReqoreEntityRow
+      label='Nightly backup'
+      badge={3}
+      icon='Database2Line'
+      description='Copies every customer table to cold storage each night, keeps thirty days of copies, and writes what changed to the audit log.'
+      fluid
+      narrowActions='stack'
+      actions={BACKUP_ACTIONS}
+    />
+  </StoryRowBox>
+);
+
+/** How many lines an element's words take. */
+const linesOf = (element: Element) => {
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  return new Set(Array.from(range.getClientRects()).map((line) => Math.round(line.top))).size;
+};
+
+/**
+ * The menu at the end of the label's line takes room from that line alone: at the row's end, centred on the
+ * label's line and above the first action, the label's words and badge ending before it, the description under
+ * it running the row's full width, as wide as the stacked actions, and the label's line as tall as what it holds.
+ */
+const expectMenuLeavesTheDescriptionItsWidth = async (canvasElement: HTMLElement) => {
+  await waitFor(() => {
+    const row = canvasElement.querySelector('.reqore-entity-row') as HTMLElement;
+    expect(row.getAttribute('data-line-end-menu')).toBe('true');
+    const label = row.querySelector('.reqore-entity-row-label') as HTMLElement;
+    const description = row.querySelector('.reqore-entity-row-description') as HTMLElement;
+    const actions = row.querySelector('.reqore-entity-row-actions') as HTMLElement;
+    const menu = row.querySelector<HTMLElement>('.reqore-entity-row-actions-end .reqore-button')!;
+    const more = menu.getBoundingClientRect();
+    const line = label.getBoundingClientRect();
+    const words = description.getBoundingClientRect();
+    const column = actions.getBoundingClientRect();
+    const first = (actions.firstElementChild as HTMLElement).getBoundingClientRect();
+    // centred on the label's line, at the row's end, above the first action
+    expect(Math.abs((more.top + more.bottom) / 2 - (line.top + line.bottom) / 2)).toBeLessThanOrEqual(1);
+    expectLastGlyphOnTheContentEdge(row, menu);
+    expect(more.bottom).toBeLessThanOrEqual(first.top + 1);
+    // the label's words and its badge end before it
+    const labelEnd = Math.max(
+      ...Array.from(label.children).map((child) => child.getBoundingClientRect().right)
+    );
+    expect(labelEnd).toBeLessThanOrEqual(more.left + 1);
+    // the description runs the row's full width, on three lines or more
+    expect(Math.abs(words.right - column.right)).toBeLessThanOrEqual(1);
+    expect(linesOf(description)).toBeGreaterThanOrEqual(3);
+    // the menu takes no height of the label's line: it is as tall as what the label holds
+    const held = Math.max(...Array.from(label.children).map((child) => child.getBoundingClientRect().height));
+    expect(Math.abs(line.height - held)).toBeLessThanOrEqual(0.5);
+  });
+};
+
+export const NarrowStackedMenuLeavesTheDescriptionItsWidth: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders a narrow row whose actions stay in sight (`narrowActions='stack'`) with a long description: the ⋯ sits at the end of the label's line only, centred on it, the label stops short of it, and the description runs the row's full width under it. The ⋯ takes no height of the label's line, which is as tall as the label and its badge. The same holds at a phone's width.",
+      },
+    },
+  },
+  render: () => <BackupRow />,
+  play: async ({ canvasElement }) => {
+    await expectMenuLeavesTheDescriptionItsWidth(canvasElement);
+    await withViewport(390, 844, async (narrowed) => {
+      if (narrowed) {
+        await expectMenuLeavesTheDescriptionItsWidth(canvasElement);
+      }
+    });
+  },
+};
+
+export const NarrowStackedMenuLeavesTheDescriptionItsWidthOnAPhone: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          "Renders the same row on a touch screen: the ⋯ keeps its drawn size at the end of the label's line and takes a finger's area around it, while the stacked actions under the description are a finger's height. A tap just outside the drawn ⋯ opens its menu.",
+      },
+    },
+  },
+  render: () => <BackupRow />,
+  play: async ({ canvasElement }) => {
+    await withTouchScreen(async (touch) => {
+      await expectMenuLeavesTheDescriptionItsWidth(canvasElement);
+      if (!touch.real) {
+        return;
+      }
+      const button = canvasElement.querySelector(
+        '.reqore-entity-row-actions-end .reqore-button'
+      ) as HTMLElement;
+      const more = button.getBoundingClientRect();
+      // a finger that lands within 44px of the drawn button's middle, above, beside or under it, reaches it
+      const reachDown = (TOUCH_TARGET_PX - more.height) / 2;
+      const reachAcross = (TOUCH_TARGET_PX - more.width) / 2;
+      expect(reachDown).toBeGreaterThan(2);
+      const middle = { x: more.left + more.width / 2, y: more.top + more.height / 2 };
+      for (const [x, y] of [
+        [middle.x, more.top - reachDown + 1],
+        [middle.x, more.bottom + reachDown - 1],
+        [more.left - reachAcross + 1, middle.y],
+      ]) {
+        expect(button.contains(document.elementFromPoint(x, y))).toBe(true);
+      }
+      const stacked = canvasElement.querySelector(
+        '.reqore-entity-row-actions .reqore-button'
+      ) as HTMLElement;
+      expect(stacked.getBoundingClientRect().height).toBeGreaterThanOrEqual(TOUCH_TARGET_PX);
+      await touch.tap({ x: middle.x, y: more.top - reachDown + 2 });
+      await waitFor(() => expect(document.body).toHaveTextContent('Rename'));
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() => expect(document.body).not.toHaveTextContent('Rename'));
+    });
+  },
+};
+
+/* A row whose description runs to a few lines, in a container just wider than a phone: at the end of the row,
+   its actions take a column of their own beside the words and leave the words a narrow one; under the words
+   (`actionsPosition='below'`) the words keep the row's width. */
+
+const ALERT_ROW_ACTIONS: IReqoreEntityRowProps['actions'] = [
+  { label: 'Investigate', icon: 'SearchLine', size: 'small', onClick: onRun },
+  { icon: 'PulseLine', tooltip: 'Test the connection', minimal: true, flat: true, size: 'small' },
+  { icon: 'Settings3Line', tooltip: 'Open its settings', minimal: true, flat: true, size: 'small' },
+  {
+    icon: 'More2Line',
+    tooltip: 'More actions',
+    minimal: true,
+    flat: true,
+    size: 'small',
+    actions: [
+      { label: 'Show in chat', icon: 'Chat1Line', onClick: onShowInChat },
+      { label: 'Copy name', icon: 'FileCopyLine' },
+    ],
+  },
+];
+
+/** Whether a button is drawn with no edge and no fill one can see. */
+const hasNoEdge = (button: HTMLElement): boolean => {
+  const { borderTopWidth, backgroundColor } = getComputedStyle(button);
+  const alpha = Number(backgroundColor.match(/^rgba\(.*, ([\d.]+)\)$/)?.[1] ?? 1);
+  return parseFloat(borderTopWidth) === 0 && alpha <= 0.2;
+};
+
+/** The top edge of the label's line, the icon tile and each action with an edge are one line, and it is in the row. */
+const expectOneTopEdge = (row: HTMLElement) => {
+  const top = (selector: string) => row.querySelector(selector)!.getBoundingClientRect().top;
+  const says = row.textContent;
+  const label = top('.reqore-entity-row-label');
+  const buttons = Array.from(row.querySelectorAll<HTMLElement>('.reqore-entity-row-actions .reqore-button'));
+  const [seen, unseen] = [false, true].map((edgeless) =>
+    buttons.filter((button) => hasNoEdge(button) === edgeless)
+  );
+  expect(seen.length).toBeGreaterThan(0);
+
+  const tile = row.querySelector('.reqore-entity-row-icon-tile')?.getBoundingClientRect();
+  if (tile) {
+    expect(Math.abs(tile.top - label), `${says}: the tile starts with the label`).toBeLessThanOrEqual(1);
+  }
+  for (const button of seen) {
+    expect(
+      Math.abs(button.getBoundingClientRect().top - label),
+      `${says}: the button starts with the label`
+    ).toBeLessThanOrEqual(1);
+  }
+  const tallest = seen
+    .map((button) => button.getBoundingClientRect())
+    .reduce((a, b) => (b.height > a.height ? b : a));
+  for (const button of unseen) {
+    const box = button.getBoundingClientRect();
+    expect(
+      Math.abs(box.top + box.height / 2 - (tallest.top + tallest.height / 2)),
+      `${says}: an action with no edge is centred on the button`
+    ).toBeLessThanOrEqual(1);
+  }
+};
+
+/** What the last icon at the end of a row draws, in the page's px. */
+const lastGlyphOf = (
+  row: HTMLElement,
+  button = Array.from(
+    row.querySelectorAll<HTMLElement>(
+      '.reqore-entity-row-actions-end .reqore-button, .reqore-entity-row-actions .reqore-button'
+    )
+  ).pop()!
+): { glyph: DOMRect; button: DOMRect } => {
+  const shapes = Array.from(button.querySelectorAll('svg path')).map((shape) => shape.getBoundingClientRect());
+  return {
+    glyph: shapes.reduce((a, b) => (b.right > a.right ? b : a)),
+    button: button.getBoundingClientRect(),
+  };
+};
+
+/** The last icon ends on the edge of the row's content; its box, and a finger's area around it, stay in the row. */
+const expectLastGlyphOnTheContentEdge = (row: HTMLElement, last?: HTMLElement) => {
+  const drawn = row.getBoundingClientRect();
+  const { glyph, button } = lastGlyphOf(row, last);
+  const style = getComputedStyle(row);
+  const contentEnd = drawn.right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth);
+  const says = `${row.textContent} (${Math.round(drawn.height)}px)`;
+  expect(Math.abs(glyph.right - contentEnd), `${says}: the icon ends on the content edge`).toBeLessThanOrEqual(1);
+  expect(button.right - drawn.right, `${says}: the box stays in the row`).toBeLessThanOrEqual(0.5);
+
+  const middle = button.top + button.height / 2;
+  const past = document.elementFromPoint(drawn.right + 1.5, middle);
+  expect(!!past?.closest('.reqore-button'), `${says}: a finger's area stays in the row`).toBe(false);
+};
+
+const AlertRow = ({ actionsPosition }: Pick<IReqoreEntityRowProps, 'actionsPosition'>) => (
+  <ReqoreEntityRow
+    label='orders-db · PostgreSQL'
+    description='The host name in the address could not be found. Check the address in the settings for a typo. Used by Order sync and Nightly stock count.'
+    metadata='5 minutes ago · 40 times since 3 hours ago'
+    icon='Database2Line'
+    size='small'
+    verticalAlign='start'
+    fluid
+    actionsPosition={actionsPosition}
+    narrowActions='stack'
+    actions={ALERT_ROW_ACTIONS}
+  />
+);
+
+export const ActionsUnderTheWordsOfAWideRow: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders the same row - a description of three sentences and four actions (Investigate, two icon-only actions and a More actions menu) - twice in 520px containers, wider than a phone's. At the end of the row (the default) the actions take a column beside the words, which wrap in a narrow column; Investigate starts on the top edge of the label and the icon tile, and the icons with no edge are centred on it; with `actionsPosition='below'` the actions are a row of buttons under the words, which keep the row's width.",
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical gapSize='big'>
+      <StoryRowBox className='end-row-box' width={520} caption='Actions at the end of the row (default)'>
+        <AlertRow />
+      </StoryRowBox>
+      <StoryRowBox className='below-row-box' width={520} caption="actionsPosition='below'">
+        <AlertRow actionsPosition='below' />
+      </StoryRowBox>
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    const rowIn = (box: string) =>
+      canvasElement.querySelector(`.${box} .reqore-entity-row`) as HTMLElement | null;
+    await waitFor(() => {
+      expect(rowIn('below-row-box')?.getAttribute('data-actions-position')).toBe('below');
+      expect(rowIn('end-row-box')?.hasAttribute('data-actions-position')).toBe(false);
+    });
+    const below = rowIn('below-row-box')!;
+    const body = (below.querySelector('.reqore-entity-row-body') as HTMLElement).getBoundingClientRect();
+    const actions = (below.querySelector('.reqore-entity-row-actions') as HTMLElement).getBoundingClientRect();
+    // under the words, from their left edge, on one line
+    expect(actions.top).toBeGreaterThanOrEqual(body.bottom - 0.5);
+    expect(Math.abs(actions.left - body.left)).toBeLessThan(1);
+    // the words keep the row's width: wider than beside the actions at the end of the row
+    const endBody = (
+      rowIn('end-row-box')!.querySelector('.reqore-entity-row-body') as HTMLElement
+    ).getBoundingClientRect();
+    expect(body.width).toBeGreaterThan(endBody.width + 100);
+    expectRowsFillTheirBoxes(canvasElement, '.reqore-entity-row');
+    // beside the words, the button starts where the label and the icon tile do
+    await waitFor(() => expectOneTopEdge(rowIn('end-row-box')!));
   },
 };
 
@@ -1522,7 +1824,7 @@ export const AlignedToTheFirstLine: Story = {
   parameters: {
     docs: {
       description: {
-        story: `A row whose description runs to several lines, with \`verticalAlign='start'\`: the icon tile and the actions sit level with the label, not halfway down the text.`,
+        story: `A row whose description runs to several lines, with \`verticalAlign='start'\`: the icon tile and the bordered actions start on the top edge of the label's line, not halfway down the text.`,
       },
     },
   },
@@ -1539,12 +1841,7 @@ export const AlignedToTheFirstLine: Story = {
     style: { maxWidth: 520 },
   },
   play: async ({ canvasElement }) => {
-    const row = canvasElement.querySelector('.reqore-entity-row') as HTMLElement;
-    const top = (selector: string) =>
-      (row.querySelector(selector) as HTMLElement).getBoundingClientRect().top;
-    const label = top('.reqore-entity-row-label');
-    await waitFor(() => expect(Math.abs(top('.reqore-entity-row-icon-tile') - label)).toBeLessThan(8));
-    await expect(Math.abs(top('.reqore-entity-row-actions') - label)).toBeLessThan(8);
+    await waitFor(() => expectOneTopEdge(canvasElement.querySelector<HTMLElement>('.reqore-entity-row')!));
   },
 };
 
@@ -1617,5 +1914,624 @@ export const AGroupOfActionsInANarrowContainer: Story = {
   ),
   play: async ({ canvasElement }) => {
     await expectGroupedActions(canvasElement);
+  },
+};
+
+/** A stacked row whose one action is a ⋯ at the end of its label's line, then the same row with none. */
+const LINE_END_MENU_ROW: IReqoreEntityRowProps = {
+  label: 'Nightly backup',
+  icon: 'Database2Line',
+  description: 'Copies every customer table to cold storage.',
+  fluid: true,
+  narrowActions: 'stack',
+};
+
+const LineEndMenuRows = () => (
+  <StoryRowBox width={360} caption='A 360px container: the row with its ⋯, then the same row with none'>
+    <ReqoreControlGroup vertical gapSize='big' fluid>
+      <ReqoreEntityRow
+        {...LINE_END_MENU_ROW}
+        actions={[
+          {
+            icon: 'More2Line',
+            tooltip: 'More actions',
+            minimal: true,
+            flat: true,
+            size: 'small',
+            actions: [{ label: 'Run now' }, { label: 'Show history' }],
+          },
+        ]}
+      />
+      <ReqoreEntityRow {...LINE_END_MENU_ROW} />
+    </ReqoreControlGroup>
+  </StoryRowBox>
+);
+
+/** The ⋯ takes no height: the row is as tall as the same row with no actions, its label's line as its words. */
+const expectLineEndMenuTakesNoHeight = async (canvasElement: HTMLElement) => {
+  await waitFor(() => {
+    const [withMenu, without] = Array.from(
+      canvasElement.querySelectorAll<HTMLElement>('.reqore-entity-row')
+    );
+    expect(withMenu.getAttribute('data-line-end-menu')).toBe('true');
+    expect(without.hasAttribute('data-line-end-menu')).toBe(false);
+    expect(
+      Math.abs(withMenu.getBoundingClientRect().height - without.getBoundingClientRect().height)
+    ).toBeLessThan(0.5);
+
+    const label = withMenu.querySelector<HTMLElement>('.reqore-entity-row-label')!;
+    const line = label.getBoundingClientRect();
+    const words = label.firstElementChild!.getBoundingClientRect();
+    expect(Math.abs(line.height - words.height)).toBeLessThan(0.5);
+
+    // drawn at its own size, taller than the line, centred on it
+    const more = withMenu
+      .querySelector<HTMLElement>('.reqore-entity-row-actions-end .reqore-button')!
+      .getBoundingClientRect();
+    expect(more.height).toBeGreaterThan(line.height);
+    expect(Math.abs((more.top + more.bottom) / 2 - (line.top + line.bottom) / 2)).toBeLessThanOrEqual(1);
+    expectLastGlyphOnTheContentEdge(withMenu);
+  });
+};
+
+export const ALineEndMenuTakesNoHeightOfItsOwn: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders, in a 360px container, a stacked row (`narrowActions='stack'`) whose one action is a ⋯ at the end of its label's line, over the same row with no actions. The ⋯ is centred on the label's line and takes no height of its own: the label's line is as tall as its words, and the two rows are the same height. Its dots end on the row's content edge, as far from it as the words start from the other.",
+      },
+    },
+  },
+  render: () => <LineEndMenuRows />,
+  play: async ({ canvasElement }) => {
+    await expectLineEndMenuTakesNoHeight(canvasElement);
+  },
+};
+
+export const ALineEndMenuTakesNoHeightOfItsOwnOnAPhone: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          "Renders the same two rows on a touch screen (390px): the ⋯ keeps its drawn size and takes a finger's area around it, and still takes no height of the label's line, so the row with it is as tall as the row with none. Its dots end on the row's content edge, and the finger's area stays in the row.",
+      },
+    },
+  },
+  render: () => <LineEndMenuRows />,
+  play: async ({ canvasElement }) => {
+    await withTouchScreen(async () => {
+      await expectLineEndMenuTakesNoHeight(canvasElement);
+    });
+  },
+};
+
+export const AStatusDotKeepsItsGlow: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders three rows whose status is a colored dot with a soft glow, then words: under the label, under a label whose status is too long for the row, and in the label itself. Each glow is round on every side, and the long status ends in an ellipsis.',
+      },
+    },
+  },
+  render: () => (
+    <div className='glow-list' style={{ width: 340, maxWidth: '100%', overflowX: 'auto' }}>
+      <ReqoreControlGroup vertical fluid gapSize='small'>
+        <ReqoreEntityRow
+          fluid
+          wrap={false}
+          label='Order 982144'
+          metadata={<span><GlowingDot intent='danger' />Failed</span>}
+          metadataEffect={{ opacity: 1 }}
+        />
+        <ReqoreEntityRow
+          fluid
+          wrap={false}
+          label='Order 982145'
+          metadata={
+            <span className='glow-long'>
+              <GlowingDot intent='warning' />
+              Waiting for the supplier to answer the second request
+            </span>
+          }
+          metadataEffect={{ opacity: 1 }}
+        />
+        <ReqoreEntityRow
+          fluid
+          wrap={false}
+          label={<span><GlowingDot intent='success' />Order 982146</span>}
+          description='Paid in full'
+        />
+      </ReqoreControlGroup>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await expectGlowsWhole(canvasElement, '.reqore-entity-row');
+  },
+};
+
+export const ATextTagStartsOnTheTitlesEdge: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders two small rows in 14px text, each with an icon, a title and a status under it. The status is a text tag, a plain word in one row and with a dot in the other, and starts on the edge its title starts on. The icon is centered on the first line of the title.',
+      },
+    },
+  },
+  render: () => (
+    <div style={{ width: 340, maxWidth: '100%', fontSize: 14 }}>
+      <ReqoreControlGroup vertical fluid gapSize='small'>
+        <ReqoreEntityRow
+          fluid
+          className='text-tag-row'
+          verticalAlign='start'
+          size='small'
+          icon='TruckLine'
+          iconHasBackground={false}
+          label='Order dispatch'
+          metadata={<ReqoreTag size='small' appearance='text' intent='success' label='Running' />}
+          metadataEffect={{ opacity: 1 }}
+        />
+        <ReqoreEntityRow
+          fluid
+          className='text-tag-row'
+          verticalAlign='start'
+          size='small'
+          icon='InboxLine'
+          iconHasBackground={false}
+          label='Order returns'
+          metadata={
+            <ReqoreTag
+              size='small'
+              appearance='text'
+              intent='danger'
+              label='Stopped'
+              leftIconProps={{ icon: 'CircleFill', size: '8px' }}
+            />
+          }
+          metadataEffect={{ opacity: 1 }}
+        />
+      </ReqoreControlGroup>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const rows = await waitFor(() => {
+      const found = Array.from(canvasElement.querySelectorAll<HTMLElement>('.text-tag-row'));
+      expect(found).toHaveLength(2);
+      return found;
+    });
+
+    for (const row of rows) {
+      const words = document.createRange();
+      words.selectNodeContents(row.querySelector('.reqore-entity-row-label span')!);
+      const title = words.getBoundingClientRect();
+      const tag = row.querySelector<HTMLElement>('.reqore-tag')!;
+      const first = tag.querySelector('svg') ?? tag.querySelector('.reqore-tag-content') ?? tag;
+      const drawn = document.createRange();
+      drawn.selectNodeContents(first);
+      const starts = first.tagName === 'svg' ? first.getBoundingClientRect() : drawn.getBoundingClientRect();
+      expect(Math.abs(starts.left - title.left), 'one edge').toBeLessThanOrEqual(1);
+
+      const icon = row.querySelector('.reqore-entity-row-icon svg')!.getBoundingClientRect();
+      expect(
+        Math.abs(icon.top + icon.height / 2 - (title.top + title.height / 2)),
+        'the icon is on the line of the title'
+      ).toBeLessThanOrEqual(1);
+    }
+  },
+};
+
+/** Rows whose actions sit on the first line of the label, in a box of each width. */
+const FIRST_LINE_WORDS: Pick<IReqoreEntityRowProps, 'label' | 'description' | 'metadata'> = {
+  label: 'Nightly backup',
+  description: 'Copies every customer table to cold storage.',
+  metadata: 'Last run 3 hours ago',
+};
+const FIRST_LINE_ACTION = { icon: 'PlayLine' as const, tooltip: 'Run now', minimal: true, flat: true };
+const FIRST_LINE_ACTIONS = [
+  FIRST_LINE_ACTION,
+  { icon: 'Edit2Line' as const, tooltip: 'Edit', minimal: true, flat: true },
+];
+
+const FirstLineRows = ({ width, size }: { width: number; size: TSizes }) => {
+  const row: Partial<IReqoreEntityRowProps> = {
+    size,
+    fluid: true,
+    verticalAlign: 'start',
+    narrowActions: 'menu',
+    className: 'first-line-row',
+  };
+  const boxed = { ...row, icon: 'Database2Line' as const };
+
+  return (
+    <StoryRowBox width={width} caption={`${size}, a ${width}px container`}>
+      <ReqoreControlGroup vertical fluid gapSize='big'>
+        <div className='clipping-box' style={{ overflow: 'hidden' }}>
+          <ReqoreEntityRow
+            {...boxed}
+            {...FIRST_LINE_WORDS}
+            transparent
+            padded={false}
+            actions={FIRST_LINE_ACTIONS}
+          />
+          <ReqoreEntityRow
+            {...boxed}
+            {...FIRST_LINE_WORDS}
+            transparent
+            padded={false}
+            actions={FIRST_LINE_ACTIONS}
+          />
+        </div>
+        <ReqoreEntityRow {...boxed} {...FIRST_LINE_WORDS} actions={FIRST_LINE_ACTIONS} />
+        <ReqoreEntityRow
+          {...boxed}
+          {...FIRST_LINE_WORDS}
+          badge={12}
+          actions={[
+            { ...FIRST_LINE_ACTION, size: 'tiny' },
+            { ...FIRST_LINE_ACTION, size: 'big' },
+          ]}
+        />
+        <ReqoreEntityRow
+          {...row}
+          label='One line'
+          padded={false}
+          className='first-line-row one-line-row'
+          actions={FIRST_LINE_ACTIONS}
+        />
+        <ReqoreEntityRow
+          {...boxed}
+          {...FIRST_LINE_WORDS}
+          label={
+            <span>
+              <GlowingDot intent='success' />A label of its own
+            </span>
+          }
+          actions={FIRST_LINE_ACTIONS}
+        />
+      </ReqoreControlGroup>
+    </StoryRowBox>
+  );
+};
+
+/** The first line of the words in an element, as it is drawn. */
+const firstLineOf = (element: Element): DOMRect => {
+  const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  let text = texts.nextNode();
+  while (text && !text.textContent?.trim()) {
+    text = texts.nextNode();
+  }
+  const range = document.createRange();
+  range.selectNodeContents(text!);
+  return range.getClientRects()[0];
+};
+
+/** Every action is centred on the first line of its row's label, and a row of one line is no taller than its button. */
+const expectActionsOnTheFirstLine = async (canvasElement: HTMLElement, count: number) => {
+  await waitFor(() => {
+    const rows = Array.from(canvasElement.querySelectorAll<HTMLElement>('.first-line-row'));
+    expect(rows).toHaveLength(count);
+
+    for (const row of rows) {
+      const line = firstLineOf(row.querySelector('.reqore-entity-row-label')!);
+      const middle = line.top + line.height / 2;
+      const buttons = Array.from(
+        row.querySelectorAll<HTMLElement>('.reqore-entity-row-actions .reqore-button')
+      );
+      expect(buttons.length).toBeGreaterThan(0);
+
+      const icon = row.querySelector('.reqore-entity-row-icon svg')?.getBoundingClientRect();
+      if (icon) {
+        expect(
+          Math.abs(icon.top + icon.height / 2 - middle),
+          `${row.textContent}: the icon is on the line of the label`
+        ).toBeLessThanOrEqual(1);
+      }
+
+      for (const button of buttons) {
+        const box = button.getBoundingClientRect();
+        expect(
+          Math.abs(box.top + box.height / 2 - middle),
+          `${row.textContent}: the action is on the line of the label`
+        ).toBeLessThanOrEqual(1);
+
+        const drawn = row.getBoundingClientRect();
+        expect(drawn.top - box.top, 'the button stays in the row').toBeLessThanOrEqual(0.5);
+        expect(box.bottom - drawn.bottom, 'the button stays in the row').toBeLessThanOrEqual(0.5);
+
+        if (row.classList.contains('one-line-row')) {
+          expect(Math.abs(drawn.height - box.height), 'as tall as its button').toBeLessThanOrEqual(1);
+        }
+      }
+    }
+  });
+};
+
+export const ActionsAreCenteredOnTheFirstLine: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders rows with `verticalAlign='start'` whose actions are icons with no edge, small and normal, in a wide and in a narrow container: with a description, with a badge and actions of two sizes, with no padding in a box that clips, of one line, and with a label that is a node of its own. The middle of every action, and of an icon with no tile, is on the middle of the label's first line, no action reaches past its row, and a row of one line is as tall as its button.",
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup wrap gapSize='huge' verticalAlign='flex-start'>
+      {[560, 340].flatMap((width) =>
+        (['small', 'normal'] as const).map((size) => (
+          <FirstLineRows key={`${width}-${size}`} width={width} size={size} />
+        ))
+      )}
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    await expectActionsOnTheFirstLine(canvasElement, 24);
+  },
+};
+
+export const ActionsAreCenteredOnTheFirstLineOnAPhone: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          "Renders the same rows, small and normal, on a touch screen (390px), their actions folded into a menu button a finger's height: the button is centered on the label's first line, and a row of one line is as tall as the button.",
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical gapSize='big'>
+      <FirstLineRows width={340} size='small' />
+      <FirstLineRows width={340} size='normal' />
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    await withTouchScreen(async () => {
+      await expectActionsOnTheFirstLine(canvasElement, 12);
+    });
+  },
+};
+
+const ROW_SIZES = ['small', 'normal', 'big'] as const;
+const EDGED_ACTIONS: IReqoreEntityRowProps['actions'] = [
+  { label: 'Run', icon: 'PlayLine' },
+  { icon: 'Edit2Line', tooltip: 'Edit', minimal: true, flat: true },
+  { icon: 'More2Line', tooltip: 'More actions', minimal: true, flat: true },
+];
+
+export const AButtonStartsWhereTheWordsDo: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders rows with `verticalAlign='start'` and a bordered Run beside two icons with no edge, small, normal and big: with a tile, with no padding, with an icon of no tile, and with a label alone. Run starts on the top edge of the label's line and of the tile, the icons are centred on it, and a label lower than Run is centred on it, with the same space above and below.",
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup wrap gapSize='huge' verticalAlign='flex-start'>
+      {ROW_SIZES.map((size) => (
+        <StoryRowBox key={size} width={560} caption={size}>
+          <ReqoreControlGroup vertical fluid gapSize='big'>
+            {[
+              {},
+              { padded: false, transparent: true, iconHasBackground: true },
+              { iconHasBackground: false },
+            ].map((props, index) => (
+              <ReqoreEntityRow
+                key={index}
+                className='words-row'
+                size={size}
+                verticalAlign='start'
+                icon='Database2Line'
+                actions={EDGED_ACTIONS}
+                {...FIRST_LINE_WORDS}
+                {...props}
+              />
+            ))}
+            {[{}, { iconHasBackground: false }].map((props, index) => (
+              <ReqoreEntityRow
+                key={index}
+                className='low-row'
+                size={size}
+                verticalAlign='start'
+                icon='Database2Line'
+                label='A label alone'
+                actions={EDGED_ACTIONS}
+                {...props}
+              />
+            ))}
+          </ReqoreControlGroup>
+        </StoryRowBox>
+      ))}
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => {
+      const words = Array.from(canvasElement.querySelectorAll<HTMLElement>('.words-row'));
+      expect(words).toHaveLength(9);
+      words.forEach(expectOneTopEdge);
+
+      const low = Array.from(canvasElement.querySelectorAll<HTMLElement>('.low-row'));
+      expect(low).toHaveLength(6);
+      for (const row of low) {
+        const drawn = row.getBoundingClientRect();
+        const middle = drawn.top + drawn.height / 2;
+        const parts = row.querySelectorAll(
+          '.reqore-entity-row-label, .reqore-entity-row-mark, .reqore-entity-row-actions .reqore-button'
+        );
+        expect(parts).toHaveLength(5);
+        for (const part of Array.from(parts)) {
+          const box = part.getBoundingClientRect();
+          expect(
+            Math.abs(box.top + box.height / 2 - middle),
+            `${part.className}: as much space above as below`
+          ).toBeLessThanOrEqual(1);
+        }
+      }
+    });
+  },
+};
+
+export const AButtonLowerThanItsNeighbourStartsWithIt: Story = {
+  parameters: {
+    // the play is the check: `AButtonStartsWhereTheWordsDo` pictures the look
+    qlip: { skip: true },
+    docs: {
+      description: {
+        story:
+          "Renders small, normal and big rows with `verticalAlign='start'` and a tiny bordered button before a bordered button of the row's size. Both start on the top edge of the label's line and of the icon tile.",
+      },
+    },
+  },
+  render: () => (
+    <StoryRowBox width={560} caption='A 560px container'>
+      <ReqoreControlGroup vertical fluid gapSize='big'>
+        {ROW_SIZES.map((size) => (
+          <ReqoreEntityRow
+            key={size}
+            className='words-row'
+            size={size}
+            verticalAlign='start'
+            icon='Database2Line'
+            actions={[{ label: 'Log', size: 'tiny' }, ...EDGED_ACTIONS!]}
+            {...FIRST_LINE_WORDS}
+          />
+        ))}
+      </ReqoreControlGroup>
+    </StoryRowBox>
+  ),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => {
+      const rows = Array.from(canvasElement.querySelectorAll<HTMLElement>('.words-row'));
+      expect(rows).toHaveLength(3);
+      for (const row of rows) {
+        expectOneTopEdge(row);
+        const [low, tall] = Array.from(row.querySelectorAll('.reqore-entity-row-actions .reqore-button'));
+        expect(low.getBoundingClientRect().height).toBeLessThan(tall.getBoundingClientRect().height);
+      }
+    });
+  },
+};
+
+const LINE_END_SIZES = ['micro', 'tiny', 'small', 'normal', 'big', 'huge', 'massive'] as const;
+
+/** A row of every size that ends in a menu's dots, with no edge. */
+const LineEndRows = ({ narrowActions }: Pick<IReqoreEntityRowProps, 'narrowActions'>) => (
+  <ReqoreControlGroup vertical fluid gapSize='big'>
+    {LINE_END_SIZES.map((size) => (
+      <ReqoreEntityRow
+        key={`${size}-menu`}
+        className='glyph-row'
+        size={size}
+        narrowActions={narrowActions}
+        label={`Backup, ${size}`}
+        icon='Database2Line'
+        actions={[
+          {
+            icon: 'More2Line',
+            tooltip: 'More actions',
+            minimal: true,
+            flat: true,
+            actions: [{ label: 'Run now' }],
+          },
+        ]}
+      />
+    ))}
+  </ReqoreControlGroup>
+);
+
+export const TheLastIconEndsOnTheContentEdge: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders wide rows of every size that end in a ⋮ menu with no edge, then rows that end in a bin with no edge, and one that ends in a bordered button. The dots and the bin end on the edge of the row's content, as far from the row's edge as the icon tile on the other side, their unseen boxes reaching into the padding; the bordered button has its own edge there.",
+      },
+    },
+  },
+  render: () => (
+    <StoryRowBox width={560} caption='A 560px container'>
+      <ReqoreControlGroup vertical fluid gapSize='big'>
+        <LineEndRows />
+        {ROW_SIZES.map((size) => (
+          <ReqoreEntityRow
+            key={size}
+            className='glyph-row'
+            size={size}
+            label={`Report, ${size}`}
+            icon='FileList2Line'
+            actions={[
+              { label: 'Open' },
+              { icon: 'DeleteBin7Line', tooltip: 'Remove', minimal: true, flat: true },
+            ]}
+          />
+        ))}
+        <ReqoreEntityRow
+          className='edge-row'
+          label='A bordered action'
+          icon='FileList2Line'
+          actions={[{ icon: 'DeleteBin7Line', tooltip: 'Remove' }]}
+        />
+      </ReqoreControlGroup>
+    </StoryRowBox>
+  ),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => {
+      const rows = Array.from(canvasElement.querySelectorAll<HTMLElement>('.glyph-row'));
+      expect(rows).toHaveLength(10);
+      rows.forEach((row) => expectLastGlyphOnTheContentEdge(row));
+
+      const row = canvasElement.querySelector<HTMLElement>('.edge-row')!;
+      const end = row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight);
+      expect(Math.abs(lastGlyphOf(row).button.right - end)).toBeLessThanOrEqual(1);
+    });
+  },
+};
+
+export const TheLastIconEndsOnTheContentEdgeOnAPhone: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          "Renders rows of every size on a touch screen (390px) that end in a ⋮ at the end of the label's line, then two whose actions are folded into a menu button a finger's size. The dots end on the edge of the row's content, and the finger's area around them stays in the row.",
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical fluid gapSize='big'>
+      <LineEndRows narrowActions='stack' />
+      {(['small', 'normal'] as const).map((size) => (
+        <ReqoreEntityRow
+          key={size}
+          className='glyph-row'
+          size={size}
+          label={`Folded, ${size}`}
+          icon='Database2Line'
+          narrowActions='menu'
+          actions={[{ label: 'Run' }, { label: 'Edit' }]}
+        />
+      ))}
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    await withTouchScreen(async () => {
+      await waitFor(() => {
+        const rows = Array.from(canvasElement.querySelectorAll<HTMLElement>('.glyph-row'));
+        expect(rows).toHaveLength(9);
+        rows.forEach((row) => expectLastGlyphOnTheContentEdge(row));
+      });
+    });
   },
 };

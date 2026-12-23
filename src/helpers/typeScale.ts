@@ -8,12 +8,16 @@
  */
 import {
   CONTROL_TEXT_FROM_SIZE,
+  DISPLAY_COMPACT_TEXT_PX,
+  DISPLAY_TEXT_PX,
   HEADER_LEVEL_TO_PX,
   TAG_TEXT_FROM_SIZE,
   TEXT_FROM_SIZE,
   TSizes,
 } from '../constants/sizes';
+import { merge } from 'lodash';
 import { IReqoreTheme } from '../constants/theme';
+import type { IReqoreCustomTheme } from '../hooks/useTheme';
 
 type TReqoreTypeScaleTheme = Pick<IReqoreTheme, 'typeScale'> | undefined;
 
@@ -41,3 +45,29 @@ export const getTagTextSize = (theme: TReqoreTypeScaleTheme, size: TSizes): numb
  */
 export const getHeadingSize = (theme: TReqoreTypeScaleTheme, level: number): number | undefined =>
   theme?.typeScale?.heading?.[level as 1 | 2 | 3 | 4 | 5 | 6] ?? HEADER_LEVEL_TO_PX[level];
+
+/**
+ * px for a display heading (`ReqoreHeading appearance='display'`), in a compact window (a phone) or wider.
+ */
+export const getDisplaySize = (theme: TReqoreTypeScaleTheme, compact: boolean): number =>
+  compact
+    ? theme?.typeScale?.displayCompact ?? DISPLAY_COMPACT_TEXT_PX
+    : theme?.typeScale?.display ?? DISPLAY_TEXT_PX;
+
+/** The weight a display heading is drawn in: the theme's display weight, else its heading weight. */
+export const getDisplayWeight = (theme: TReqoreTypeScaleTheme): number | undefined =>
+  theme?.typeScale?.displayWeight ?? theme?.typeScale?.headingWeight;
+
+/**
+ * A custom theme with the type scale it inherits. A `customTheme` with a `typeScale` gives its
+ * text sizes to everything inside it, as a theme gives them to the app: `parent` is the custom
+ * theme a component is inside, and its sizes are kept under those `own` names itself. Only the
+ * type scale is inherited this way; where nothing above set one, `own` is given back as it is.
+ */
+export const withInheritedTypeScale = (
+  own: IReqoreCustomTheme | undefined,
+  parent: IReqoreCustomTheme | undefined
+): IReqoreCustomTheme | undefined =>
+  parent?.typeScale
+    ? { ...own, typeScale: merge({}, parent.typeScale, own?.typeScale) }
+    : own;

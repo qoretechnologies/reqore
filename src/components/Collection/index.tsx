@@ -45,6 +45,7 @@ import {
 import { IReqoreCollectionItemProps, ReqoreCollectionItem } from './item';
 import { useUppercaseLabels } from '../../hooks/useUppercaseLabels';
 import type { IReqoreEffect } from '../Effect';
+import { getSectionHeadingEffect } from '../Header';
 
 const CollectionGroupHeader = memo(
   ({ name, effect }: { name: string; effect?: IReqoreEffect }) => {
@@ -314,6 +315,11 @@ export const ReqoreCollection = memo(
   }: IReqoreCollectionProps) => {
     const uppercaseLabels = useUppercaseLabels();
     const theme = useReqoreTheme();
+    // A group's name is a section's name: one look for both (`ReqoreHeading appearance='section'`).
+    const groupHeadingEffect = useMemo(
+      () => getSectionHeadingEffect(theme, uppercaseLabels),
+      [theme, uppercaseLabels]
+    );
     const stackedRadius = getStackedRadius(theme);
     const [_showAs, setShowAs] = useState<'list' | 'grid'>(showAs);
     const [sort, setSort] = useState<'asc' | 'desc'>(defaultSort);
@@ -682,11 +688,7 @@ export const ReqoreCollection = memo(
                         label={groupName}
                         {...groupConfig}
                         labelEffect={{
-                          opacity: 0.8,
-                          uppercase: uppercaseLabels,
-                          weight: 'bold',
-                          textSize: 'small',
-                          spaced: uppercaseLabels ? 1 : 0,
+                          ...groupHeadingEffect,
                           ...groupLabelEffect,
                           ...groupConfig?.labelEffect,
                         }}

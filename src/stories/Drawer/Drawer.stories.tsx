@@ -1,7 +1,7 @@
 import { StoryFn, StoryObj } from '@storybook/react';
 import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 import { noop } from 'lodash';
-import { useCallback, useLayoutEffect, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { _testsClickButton, _testsWaitForText } from '../../../__tests__/utils';
 import { IReqoreDrawerProps, ReqoreDrawer, TPosition } from '../../components/Drawer';
 import { IReqoreInputProps } from '../../components/Input';
@@ -11,6 +11,7 @@ import {
   ReqoreButton,
   ReqoreCallout,
   ReqoreCollection,
+  ReqoreControlGroup,
   ReqoreInput,
   ReqoreModal,
   ReqoreP,
@@ -1488,4 +1489,136 @@ export const OpensSettledWithMotionOffSheet: Story = {
   },
   render: SettledTemplate,
   play: expectEachOpenedSettled,
+};
+
+const PAGE_LINES = Array.from({ length: 90 }, (_, index) => `Order ${1000 + index}, shipped`);
+
+/**
+ * A page that scrolls the document, as a host's page does: the story's frame scrolls in boxes of
+ * the screen's height (its content, its layout), so while this is on the page every box around it
+ * takes the height of what it holds, and takes back its own when it goes.
+ */
+const useTheDocumentScrolls = (page: React.RefObject<HTMLElement>) => {
+  useLayoutEffect(() => {
+    const boxes: HTMLElement[] = [];
+    for (let box = page.current?.parentElement; box && box !== document.body; ) {
+      boxes.push(box);
+      box = box.parentElement;
+    }
+    const before = boxes.map(({ style }) => [style.height, style.overflow]);
+    boxes.forEach(({ style }) => {
+      style.height = 'auto';
+      style.overflow = 'visible';
+    });
+    return () =>
+      boxes.forEach(({ style }, index) => {
+        [style.height, style.overflow] = before[index];
+      });
+  }, [page]);
+};
+
+/** A page taller than the screen, with a drawer that holds it still and a modal opened from it. */
+const HeldPageTemplate: StoryFn<IReqoreDrawerProps> = () => {
+  const [filters, setFilters] = useState(false);
+  const [details, setDetails] = useState(false);
+  const page = useRef<HTMLDivElement>(null);
+  useTheDocumentScrolls(page);
+  return (
+    <div className='held-page' ref={page}>
+      <ReqoreButton className='open-filters' onClick={() => setFilters(true)}>
+        Open filters
+      </ReqoreButton>
+      {PAGE_LINES.map((line) => (
+        <ReqoreP key={line} className='page-line'>
+          {line}
+        </ReqoreP>
+      ))}
+      <ReqoreDrawer
+        label='Filters'
+        isOpen={filters}
+        lockPageScroll
+        onClose={() => setFilters(false)}
+        size='360px'
+      >
+        <ReqoreControlGroup>
+          <ReqoreButton className='show-details' onClick={() => setDetails(true)}>
+            Show details
+          </ReqoreButton>
+          <ReqoreButton className='close-filters' onClick={() => setFilters(false)}>
+            Done
+          </ReqoreButton>
+        </ReqoreControlGroup>
+      </ReqoreDrawer>
+      <ReqoreModal label='Details' isOpen={details} onClose={() => setDetails(false)}>
+        <ReqoreButton className='close-details' onClick={() => setDetails(false)}>
+          Done
+        </ReqoreButton>
+      </ReqoreModal>
+    </div>
+  );
+};
+
+export const ThePageStaysPutUnderAnOpenDrawer: Story = {
+  tags: ['scrollbars'],
+  args: { options: { drawers: { lockPageScroll: true } } } as IReqoreDrawerProps,
+  parameters: {
+    // the play is the check: the picture shows nothing of its own
+    qlip: { skip: true },
+    docs: {
+      description: {
+        story:
+          'Renders a page taller than the screen with a Filters drawer open over ' +
+          'it that holds the page still (`lockPageScroll`). A Details modal opened from the drawer ' +
+          'holds it too, through `options.drawers.lockPageScroll`. The page stays held until ' +
+          'the last of them closes, keeps where it was scrolled to, and never moves sideways.',
+      },
+    },
+  },
+  render: HeldPageTemplate,
+  play: async ({ canvasElement }) => {
+    const html = document.documentElement;
+    const held = () => getComputedStyle(html).overflow === 'hidden';
+    const line = await waitFor(() => {
+      const found = canvasElement.querySelector<HTMLElement>('.page-line');
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    await expect(html.scrollHeight).toBeGreaterThan(window.innerHeight);
+    window.scrollTo(0, 300);
+    await waitFor(() => expect(window.scrollY).toBe(300));
+    // where a line of the page is drawn: a scrollbar that took room and went would widen it
+    const where = () => {
+      const box = line.getBoundingClientRect();
+      return { left: box.left, width: box.width };
+    };
+    const before = where();
+    await expect(held()).toBe(false);
+
+    const open = async (selector: string) =>
+      fireEvent.click(document.querySelector<HTMLElement>(selector)!);
+    await open('.open-filters');
+    await waitFor(() => expect(document.querySelector('.show-details')).toBeTruthy());
+    await expect(held()).toBe(true);
+    // the page keeps its place, and its width: a scrollbar that took room keeps its gutter
+    await expect(window.scrollY).toBe(300);
+    await expect(where()).toEqual(before);
+
+    await open('.show-details');
+    await waitFor(() => expect(document.querySelector('.close-details')).toBeTruthy());
+    await expect(held()).toBe(true);
+    await open('.close-details');
+    await waitFor(() => expect(document.querySelector('.close-details')).toBeNull());
+    // the drawer still holds it
+    await expect(held()).toBe(true);
+
+    await open('.close-filters');
+    await waitFor(() => expect(held()).toBe(false));
+    await expect(html.style.overflow).toBe('');
+    await expect(window.scrollY).toBe(300);
+    await expect(where()).toEqual(before);
+
+    // open again, for the picture: the drawer over the held page
+    await open('.open-filters');
+    await waitFor(() => expect(held()).toBe(true));
+  },
 };

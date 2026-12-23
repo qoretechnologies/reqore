@@ -629,14 +629,35 @@ export const Disabled: Story = {
   parameters: {
     docs: {
       description: {
-        story:
-          'Renders RichTextEditor in its disabled state.',
+        story: `Renders RichTextEditor in its disabled state. It takes no focus, from the keyboard or from a script, so it draws no focus ring; typing changes nothing and no change is reported.`,
       },
     },
   },
   args: {
     ...WithCustomTags.args,
     disabled: true,
+    onChange: fn(),
+  },
+  play: async ({ canvasElement, args }) => {
+    const editor = await waitFor(() => {
+      const el = canvasElement.ownerDocument.querySelector<HTMLElement>(
+        '[data-slate-editor="true"]'
+      );
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    const before = editor.innerText;
+
+    // The mouse never reaches a disabled field, and neither does the focus.
+    editor.focus();
+    await expect(editor).not.toHaveFocus();
+    await userEvent.tab();
+    await expect(editor).not.toHaveFocus();
+    await userEvent.keyboard('abc');
+
+    await expect(editor).toHaveAttribute('contenteditable', 'false');
+    await expect(editor.innerText).toBe(before);
+    await expect(args.onChange).not.toHaveBeenCalled();
   },
 };
 
@@ -1339,5 +1360,112 @@ export const TypingWhereTheCaretWasJustPutWhileTheHostRedraws: Story = {
     await userEvent.keyboard('X');
 
     await waitFor(() => expect(args.onChange).toHaveBeenLastCalledWith(chipThenText('Xorder-1042')));
+  },
+};
+
+/** The text the two stories below select and delete: a shop's domain, as a field asks for one. */
+const SHOP_DOMAIN = 'shop.example.com';
+const textOnly = (text: string) => [{ type: 'paragraph', children: [{ text }] }];
+
+/**
+ * Leaves the editor, clicks back into it, selects all its text with Ctrl+A and deletes it with `key` straight
+ * after. On a light page the browser reports the selection Ctrl+A made before the next key; a busy page (a host
+ * that is still drawing the click) handles the key first. The key is handed over in the same task as Ctrl+A,
+ * which is what that page does.
+ */
+const selectAllThenDelete =
+  (key: '{Backspace}' | '{Delete}'): Story['play'] =>
+  async ({ canvasElement, args }) => {
+    const doc = canvasElement.ownerDocument;
+    const editor = await waitFor(() => {
+      const el = doc.querySelector<HTMLElement>('[contenteditable="true"]');
+      expect(el?.textContent).toBe(SHOP_DOMAIN);
+      return el!;
+    });
+    const shownText = () => editor.textContent?.replace(/﻿/g, '');
+
+    // into the field, out of it, and back in with a click: the editor has the caret the click put
+    await userEvent.click(editor);
+    await userEvent.tab();
+    await waitFor(() => expect(editor.contains(doc.activeElement)).toBe(false));
+    await userEvent.click(editor);
+    await waitFor(() => expect(doc.activeElement).toBe(editor));
+    await sleep(200);
+
+    // a delete at the caret still deletes one character
+    await userEvent.keyboard('{Backspace}');
+    await waitFor(() => expect(shownText()).toBe('shop.example.co'));
+    await sleep(200);
+
+    await userEvent.keyboard(`{Control>}a{/Control}${key}`, { delay: null });
+
+    await waitFor(() => expect(shownText()).toBe(''));
+    await waitFor(() => expect(args.onChange).toHaveBeenLastCalledWith(textOnly('')));
+  };
+
+export const SelectAllAndBackspaceEmptiesTheField: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders RichTextEditor holding a domain. The field is left and clicked back into, its text selected with Ctrl+A and Backspace pressed straight after: the field is empty. The editor used to delete one character at the caret the click had put, when the key came before the page reported the selection.',
+      },
+    },
+    // Interaction-only: the play is the guard, and `Empty` pictures an empty editor.
+    qlip: { skip: true },
+  },
+  args: { value: textOnly(SHOP_DOMAIN) as never, onChange: fn() },
+  play: selectAllThenDelete('{Backspace}'),
+};
+
+export const SelectAllAndDeleteEmptiesTheField: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders RichTextEditor holding a domain. The field is left and clicked back into, its text selected with Ctrl+A and Delete pressed straight after: the field is empty, as with Backspace.',
+      },
+    },
+    // Interaction-only: the play is the guard, and `Empty` pictures an empty editor.
+    qlip: { skip: true },
+  },
+  args: { value: textOnly(SHOP_DOMAIN) as never, onChange: fn() },
+  play: selectAllThenDelete('{Delete}'),
+};
+
+
+export const AnIconAtTheLeadingEdge: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders an empty 320px rich-text editor with a search icon at its leading edge and a placeholder. The icon sits on the first line, and the placeholder and the text start past it.',
+      },
+    },
+  },
+  args: {
+    icon: 'Search2Line',
+    placeholder: 'Search templates',
+    width: 320,
+  },
+  play: async ({ canvasElement }) => {
+    const editor = await waitFor(() => {
+      const found = canvasElement.querySelector<HTMLElement>('[contenteditable="true"]');
+      expect(found?.querySelector('[contenteditable="false"]')).toBeTruthy();
+      return found!;
+    });
+    const glyph = canvasElement.querySelector<HTMLElement>('.reqore-textarea-icon .reqore-icon');
+    const placeholder = editor.querySelector<HTMLElement>('[contenteditable="false"]')!;
+
+    expect(glyph).toBeTruthy();
+
+    const icon = glyph!.getBoundingClientRect();
+    const words = placeholder.getBoundingClientRect();
+
+    expect(words.left).toBeGreaterThanOrEqual(icon.right);
+    // on the placeholder's line
+    expect(Math.abs((icon.top + icon.bottom) / 2 - (words.top + words.bottom) / 2)).toBeLessThan(
+      1
+    );
   },
 };

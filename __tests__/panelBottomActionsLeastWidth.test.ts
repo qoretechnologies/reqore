@@ -69,3 +69,60 @@ describe('a bottom bar with text that can wrap beside its actions', () => {
     expect(bottomActionsDoNotFit(bar(160, [[close()], [run()]]))).toBe(true);
   });
 });
+
+/** An element laid out at `top`, `height` tall and `width` wide. */
+const placed = (className: string, top: number, height: number, width = 80) => {
+  const element = document.createElement('div');
+  element.className = className;
+  element.getBoundingClientRect = () => ({ width, height, top, bottom: top + height }) as DOMRect;
+
+  return element;
+};
+
+describe('the lines of a bottom bar', () => {
+  it('counts a group of controls as one item, so a Submit under its own line of text stays beside Cancel', () => {
+    // Cancel sits in the middle of the line; Submit's group holds a line of text over the button, so its button is lower
+    const submit = placed('reqore-control-group', 0, 50, 220);
+    submit.appendChild(placed('reqore-tag', 0, 16, 220));
+    submit.appendChild(placed('reqore-control reqore-button', 18, 32, 90));
+
+    expect(
+      bottomActionsDoNotFit(bar(688, [[placed('reqore-control reqore-button', 9, 32, 90), submit]]))
+    ).toBe(false);
+  });
+
+  it('still sees buttons on two lines', () => {
+    expect(
+      bottomActionsDoNotFit(
+        bar(688, [
+          [
+            placed('reqore-control reqore-button', 0, 32, 90),
+            placed('reqore-control reqore-button', 40, 32, 90),
+          ],
+        ])
+      )
+    ).toBe(true);
+  });
+});
+
+describe('a bottom bar in a dialog that is scaling in', () => {
+  /** A bar laid out `width` wide and drawn at `scale` of it, as a dialog draws it while it scales in. */
+  const scaledBar = (width: number, scale: number, groups: HTMLElement[][]) => {
+    const element = bar(width, groups);
+    Object.defineProperty(element, 'offsetWidth', { value: width });
+    element.getBoundingClientRect = () => ({ width: width * scale, top: 0 }) as DOMRect;
+
+    return element;
+  };
+  /** A button laid out `width` wide, drawn at `scale` of it. */
+  const drawnAt = (width: number, scale: number) => sized('reqore-control reqore-button', width * scale);
+
+  it('reads its buttons in its own px, so actions that do not fit are seen not to', () => {
+    // two 180px buttons in a 300px bar, drawn at half their size while the dialog scales in
+    const scaled = scaledBar(300, 0.5, [[drawnAt(180, 0.5)], [drawnAt(180, 0.5)]]);
+
+    expect(getBottomActionsLeastWidth(scaled)).toBe(360);
+    expect(bottomActionsDoNotFit(scaled)).toBe(true);
+  });
+});
+

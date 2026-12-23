@@ -123,7 +123,11 @@ const StyledTableHeaderWrapper = styled.div<IReqoreTableSectionStyle>`
 
     flex-shrink: 0;
     flex-flow: column;
-    height: ${heightAsGroup ? `${SIZE_TO_PX[size] * 2}px` : undefined};
+    /* Two rows of headers at least: a group's header over its columns' own. It grows with what
+       they hold (a description, a tag, their borders), which at the smaller sizes is more than
+       two rows, so nothing is cut off at its bottom; the table measures it, and its body takes
+       the rest. */
+    min-height: ${heightAsGroup ? `${SIZE_TO_PX[size] * 2}px` : undefined};
     ${minWidth
       ? css`
           > * {
@@ -262,7 +266,8 @@ const ReqoreTableHeader = forwardRef<HTMLDivElement, IReqoreTableSectionProps>(
         grow,
         align,
         dataId,
-        header: { onClick, component: headerComponent, ...rest },
+        // a column may have no header (`header` is optional): it is drawn with an empty one
+        header: { onClick, component: headerComponent, ...rest } = {},
         ...colRest
       } = column;
       const pinInfo = pinOffsets[dataId];
@@ -301,7 +306,7 @@ const ReqoreTableHeader = forwardRef<HTMLDivElement, IReqoreTableSectionProps>(
       const {
         align,
         dataId,
-        header: { columns: subColumns, onClick, component: headerComponent, ...rest },
+        header: { columns: subColumns, onClick, component: headerComponent, ...rest } = {},
         ...colRest
       } = column;
 

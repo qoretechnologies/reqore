@@ -59,6 +59,20 @@ export const surfaceBehind = (element: Element): TRgba => {
 
 /** WCAG's least contrast for small text: a tag's words. */
 export const TAG_TEXT_CONTRAST = 4.5;
+
+/**
+ * `element`'s own words read on its fill as it is drawn: a translucent fill (the muted intent) laid over what is
+ * behind it. A light theme's muted button drew white words there (1.6:1).
+ */
+export const expectWordsReadOnTheirFill = async (element: HTMLElement) => {
+  const style = getComputedStyle(element);
+  const fill = css(over(computedChannels(style.backgroundColor), surfaceBehind(element)));
+
+  await expect(
+    getContrast(style.color, fill),
+    `the words of "${element.textContent?.trim()}" (${style.color}) on its fill (${fill})`
+  ).toBeGreaterThanOrEqual(TAG_TEXT_CONTRAST);
+};
 /**
  * The least a chip differs from the surface it sits on, on some channel, for a reader to see it as one. A coloured chip
  * differs in hue as well, so it may come closer in level (a 20% green over a dark grey is 9 levels from it).

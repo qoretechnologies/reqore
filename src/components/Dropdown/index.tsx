@@ -9,6 +9,7 @@ import ReqoreButton, { IReqoreButtonProps } from '../Button';
 import { IReqoreInputProps } from '../Input';
 import { IReqorePanelProps } from '../Panel';
 import { IPopoverOptions } from '../Popover';
+import ReqoreTextarea from '../Textarea';
 import ReqoreDropdownList, {
   IReqoreDropdownItem,
   IReqoreDropdownListProps,
@@ -186,16 +187,17 @@ function ReqoreDropdown<T = IReqoreButtonProps>({
   // selectedItems[0] is the root level item, selectedItems[1] is the first submenu item, etc.
   const [selectedItems, setSelectedItems] = useState<Array<IReqoreDropdownItem | undefined>>([]);
 
+  /* The caret of a dropdown opened from a control. A text area is a field to write in: a caret at its
+     leading edge reads as the field's own icon, so it draws one only where the caller names it. */
+  const caret: IReqoreIconName | undefined =
+    icon || (showCaret && (component as unknown) !== ReqoreTextarea ? 'ArrowDownSFill' : undefined);
+
   const componentProps = useMemo(
     () =>
       ({
         ...rest,
-        icon:
-          caretPosition === 'left' ? icon || (showCaret ? 'ArrowDownSFill' : undefined) : rightIcon,
-        rightIcon:
-          caretPosition === 'right'
-            ? icon || (showCaret ? 'ArrowDownSFill' : undefined)
-            : rightIcon,
+        icon: caretPosition === 'left' ? caret : rightIcon,
+        rightIcon: caretPosition === 'right' ? caret : rightIcon,
         style: buttonStyle || rest.style,
         // `customElements` render in the list alongside `items` (see
         // `popoverContent` below), so a dropdown that has them is interactive
@@ -207,7 +209,7 @@ function ReqoreDropdown<T = IReqoreButtonProps>({
         className: `${(rest as any)?.className || ''} reqore-dropdown-control`,
         transparent,
       } as T),
-    [items, customElements, icon, rightIcon, buttonStyle, caretPosition, rest]
+    [items, customElements, caret, rightIcon, buttonStyle, caretPosition, rest]
   );
 
   // Handle navigation to a specific submenu level via breadcrumb click

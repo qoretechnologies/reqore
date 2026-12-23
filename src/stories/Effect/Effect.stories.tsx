@@ -1,5 +1,6 @@
 import { StoryObj } from '@storybook/react';
-import { expect } from 'storybook/test';
+import { expect, waitFor } from 'storybook/test';
+import { IReqoreEffect } from '../../components/Effect';
 import { ReqoreSpan } from '../../components/Span';
 import {
   ReqoreButton,
@@ -10,6 +11,8 @@ import {
   ReqoreVerticalSpacer,
 } from '../../index';
 import { StoryMeta } from '../utils';
+import { withMouse } from '../utils/mouse';
+import { PHONE_STORY, withTouchScreen } from '../utils/touchScreen';
 
 /**
  * `effect` is not a component, so its stories are grouped by the effect
@@ -151,7 +154,7 @@ export const GlowList: Story = {
     docs: {
       description: {
         story:
-          '`glow` takes a list as well as a single glow, painted together, and each glow can be offset (`x`, `y`). Two offset glows make a two-tone shadow: purple to the left, green to the right. The single centred glow next to it is the familiar default. A list follows the first glow\'s `when`.',
+          '`glow` takes a list as well as a single glow, painted together, and each glow can be offset (`x`, `y`). Two offset glows make a two-tone shadow: purple to the left, green to the right. The single centred glow next to it is the familiar default. A glow without its own `when` follows the first glow\'s.',
       },
     },
   },
@@ -178,5 +181,89 @@ export const GlowList: Story = {
     // Both glows, each at its own offset.
     await expect(shadow).toMatch(/-14px 6px 34px/);
     await expect(shadow).toMatch(/14px 6px 34px/);
+  },
+};
+
+/* A resting halo (blur alone, no spread) and, in its place under the pointer, a thin ring. */
+const HALO_AND_RING: IReqoreEffect = {
+  glow: [
+    { color: '#8db844', blur: 18, spread: 0, opacity: 0.7, when: 'rest' },
+    { color: '#a45fae', size: 2, when: 'hover' },
+  ],
+};
+
+const STEPS = ['Plan', 'Build', 'Ship'];
+
+const StepsWithAHalo = () => (
+  <div style={{ padding: 40 }}>
+    <ReqoreControlGroup gapSize='huge'>
+      {STEPS.map((step) => (
+        <ReqoreButton key={step} label={step} className='story-step' effect={HALO_AND_RING} />
+      ))}
+    </ReqoreControlGroup>
+  </div>
+);
+
+const steps = (canvasElement: HTMLElement) =>
+  Array.from(canvasElement.querySelectorAll<HTMLElement>('.story-step'));
+
+// a halo: the green, 18px of blur and no spread
+const HALO_SHADOW = /rgba\(141, 184, 68, 0\.7\) 0px 0px 18px 0px/;
+const RING_SHADOW = /rgb\(164, 95, 174\) 0px 0px 0px 2px/;
+
+export const ARestingHaloGivesWayToAHoverRing: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders three steps, each with a soft green halo at rest (`when: \'rest\'`, `spread: 0`), as the picture shows them. The pointer on a step puts a thin purple ring in the halo\'s place (`when: \'hover\'`); the others keep their halos.',
+      },
+    },
+  },
+  render: () => <StepsWithAHalo />,
+  play: async ({ canvasElement }) => {
+    const [plan, build] = steps(canvasElement);
+
+    await waitFor(() => expect(getComputedStyle(plan).boxShadow).toMatch(HALO_SHADOW));
+    await expect(getComputedStyle(plan).boxShadow).not.toMatch(RING_SHADOW);
+
+    await withMouse(async (mouse) => {
+      if (!mouse.real) {
+        return;
+      }
+      await mouse.restOn(build);
+      await waitFor(() => expect(getComputedStyle(build).boxShadow).toMatch(RING_SHADOW));
+      await expect(getComputedStyle(build).boxShadow).not.toMatch(HALO_SHADOW);
+      await expect(getComputedStyle(plan).boxShadow).toMatch(HALO_SHADOW);
+    });
+  },
+};
+
+export const ARestingHaloStaysOnAPhone: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    // Interaction-only: the play is the guard; `ARestingHaloGivesWayToAHoverRing` pictures this look.
+    qlip: { skip: true },
+    docs: {
+      description: {
+        story:
+          'Renders the same steps on a phone (390px), where nothing hovers: each keeps its resting halo, a tapped step too, and no hover ring is drawn.',
+      },
+    },
+  },
+  render: () => <StepsWithAHalo />,
+  play: async ({ canvasElement }) => {
+    await withTouchScreen(async (touch) => {
+      const [plan] = steps(canvasElement);
+
+      await waitFor(() => expect(getComputedStyle(plan).boxShadow).toMatch(HALO_SHADOW));
+      await touch.tap(plan);
+      // a finger leaves no ring behind, and the halo stays
+      await expect(getComputedStyle(plan).boxShadow).toMatch(HALO_SHADOW);
+      await expect(getComputedStyle(plan).boxShadow).not.toMatch(RING_SHADOW);
+      (document.activeElement as HTMLElement | null)?.blur();
+    });
   },
 };
