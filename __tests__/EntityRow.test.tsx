@@ -718,7 +718,7 @@ test('Keeps the actions in sight, stacked, with narrowActions="stack"', () => {
   });
 });
 
-test('Stacked, labels an icon-only action that is a menu with its tooltip', () => {
+test('Stacked, keeps a menu with no words of its own at the end of the label line, its icon alone', () => {
   withResizeObserver(NarrowResizeObserver, () => {
     NarrowResizeObserver.width = 400;
     renderRowWithActions({
@@ -729,10 +729,153 @@ test('Stacked, labels an icon-only action that is a menu with its tooltip', () =
       ],
     });
 
-    const [, more] = Array.from(
-      document.querySelector('.reqore-entity-row-actions')!.children
-    ) as HTMLElement[];
-    expect(more.textContent).toContain('More actions');
+    const row = document.querySelector('.reqore-entity-row')!;
+    expect(row.getAttribute('data-actions')).toBe('stack');
+    expect(row.getAttribute('data-line-end-menu')).toBe('true');
+    // Run is stacked under the label; the menu is not one of the stacked actions
+    const stacked = Array.from(row.querySelector('.reqore-entity-row-actions')!.children);
+    expect(stacked).toHaveLength(1);
+    expect(stacked[0].textContent).toContain('Run');
+    // at the end of the label's line: its icon alone, named by its tooltip
+    const end = row.querySelector('.reqore-entity-row-actions-end')!;
+    const more = end.querySelector('.reqore-button') as HTMLElement;
+    expect(more.textContent).not.toContain('More actions');
+    expect(more.getAttribute('aria-label')).toBe('More actions');
+  });
+});
+
+test("Stacked, a line-end menu takes no height of the label's line: it is centred on it", () => {
+  withResizeObserver(NarrowResizeObserver, () => {
+    NarrowResizeObserver.width = 400;
+    renderRowWithActions({
+      narrowActions: 'stack',
+      actions: [{ icon: 'More2Line', tooltip: 'More actions', actions: [{ label: 'Show in chat' }] }],
+    });
+
+    const end = document.querySelector('.reqore-entity-row-actions-end') as HTMLElement;
+    const style = getComputedStyle(end);
+    expect(style.height).toBe('0px');
+    expect(style.alignSelf).toBe('center');
+    expect(style.alignItems).toBe('center');
+    // nothing else of the row is stacked under the label
+    expect(document.querySelector('.reqore-entity-row-actions')).toBeNull();
+  });
+});
+
+test('Keeps a menu at the end of the label line only when stacked', () => {
+  withResizeObserver(NarrowResizeObserver, () => {
+    const actions = [
+      { label: 'Run' },
+      { icon: 'More2Line', tooltip: 'More actions', actions: [{ label: 'Show in chat' }] },
+    ];
+    NarrowResizeObserver.width = 400;
+    renderRowWithActions({ actions });
+    expect(document.querySelector('.reqore-entity-row-actions-end')).toBeNull();
+    expect(document.querySelector('.reqore-entity-row')!.hasAttribute('data-line-end-menu')).toBe(false);
+    cleanup();
+
+    NarrowResizeObserver.width = 900;
+    renderRowWithActions({ narrowActions: 'stack', actions });
+    expect(document.querySelector('.reqore-entity-row-actions-end')).toBeNull();
+    expect(document.querySelectorAll('.reqore-entity-row-actions > *')).toHaveLength(2);
+  });
+});
+
+/** The rules written for an element under a coarse pointer (`&&`: its class twice). */
+const coarseRulesOf = (element: Element): string =>
+  (
+    Array.from(document.querySelectorAll('style'))
+      .map((style) => style.textContent)
+      .join('')
+      .match(/@media \(pointer: ?coarse\)\{(?:[^{}]*\{[^{}]*\})+\}/g) ?? []
+  )
+    .filter((block) =>
+      Array.from(element.classList).some((name) => block.includes(`.${name}.${name}`))
+    )
+    .join('');
+
+/** Every rule written under a coarse pointer. */
+const allCoarseRules = () =>
+  Array.from(document.querySelectorAll('style'))
+    .map((style) => style.textContent)
+    .join('')
+    .match(/@media \(pointer: ?coarse\)\{(?:[^{}]*\{[^{}]*\})+\}/g)
+    ?.join('') ?? '';
+
+const LINE_END_ACTIONS = [
+  { label: 'Run' },
+  { label: 'Pause' },
+  { icon: 'More2Line', tooltip: 'More actions', actions: [{ label: 'Rename' }] },
+];
+
+test("Stacked, the menu at the label line's end is the label line's neighbour alone", () => {
+  withResizeObserver(NarrowResizeObserver, () => {
+    NarrowResizeObserver.width = 320;
+    renderRowWithActions({
+      icon: 'DatabaseLine',
+      description: 'Copies every table to cold storage each night',
+      metadata: 'backup',
+      narrowActions: 'stack',
+      actions: LINE_END_ACTIONS,
+    });
+
+    const body = document.querySelector('.reqore-entity-row-body') as HTMLElement;
+    const label = body.querySelector('.reqore-entity-row-label') as HTMLElement;
+    const end = document.querySelector('.reqore-entity-row-actions-end') as HTMLElement;
+    // drawn in the body, beside the label's line: not beside the whole body
+    expect(end.parentElement).toBe(body);
+    expect(end.previousElementSibling).toBe(label);
+    // the body is two columns: the label's line and the menu, and the lines under them span both
+    expect(getComputedStyle(body).display).toBe('grid');
+    expect(getComputedStyle(body).gridTemplateColumns.replace(/\s/g, '')).toBe('minmax(0,1fr)auto');
+    expect(getComputedStyle(label).gridColumn).toBe('1');
+    expect(getComputedStyle(end).gridColumn).toBe('2');
+    const under = Array.from(body.children).filter((child) => child !== label && child !== end);
+    expect(under).toHaveLength(2);
+    under.forEach((line) => expect(getComputedStyle(line).gridColumn).toBe('1 / -1'));
+    // the stacked actions stay under the body, and the menu is none of them
+    const stacked = document.querySelector('.reqore-entity-row-actions') as HTMLElement;
+    expect(stacked.parentElement).not.toBe(body);
+    expect(stacked.children).toHaveLength(2);
+  });
+});
+
+test("Stacked, the menu at the line's end takes a finger's area, not a finger's height", () => {
+  withResizeObserver(NarrowResizeObserver, () => {
+    NarrowResizeObserver.width = 320;
+    renderRowWithActions({ narrowActions: 'stack', actions: LINE_END_ACTIONS });
+
+    const more = document.querySelector('.reqore-entity-row-actions-end .reqore-button')!;
+    expect(coarseRulesOf(more)).toMatch(/::after\{[^}]*top:min\(0px, ?calc\(50% - 22px/);
+    // a stacked action keeps a finger's height; the menu is drawn its own
+    const coarse = allCoarseRules();
+    expect(coarse).toMatch(/\.reqore-entity-row-actions ?> ?\.reqore-button\{min-height:44px/);
+    expect(coarse).not.toMatch(/actions-end/);
+  });
+});
+
+test("Keeps the body one column where no menu is at the label line's end", () => {
+  withResizeObserver(NarrowResizeObserver, () => {
+    const cases: Record<string, unknown>[] = [
+      // wide, with the menu among the actions
+      { narrowActions: 'stack', actions: LINE_END_ACTIONS, width: 900 },
+      // wide, the actions under the words
+      { actionsPosition: 'below', actions: LINE_END_ACTIONS, width: 900 },
+      // narrow, in a row, and folded into a menu
+      { narrowActions: 'row', actions: LINE_END_ACTIONS, width: 320 },
+      { narrowActions: 'menu', actions: LINE_END_ACTIONS, width: 320 },
+      // narrow and stacked, with no menu of icon alone
+      { narrowActions: 'stack', actions: [{ label: 'Run' }, { label: 'Pause' }], width: 320 },
+    ];
+
+    for (const { width, ...props } of cases) {
+      NarrowResizeObserver.width = width as number;
+      renderRowWithActions({ description: 'Copies every table each night', ...props });
+      const body = document.querySelector('.reqore-entity-row-body') as HTMLElement;
+      expect(getComputedStyle(body).display).toBe('flex');
+      expect(body.querySelector('.reqore-entity-row-actions-end')).toBeNull();
+      cleanup();
+    }
   });
 });
 
@@ -766,11 +909,61 @@ test('Stacked, labels an action whose label is empty with its tooltip, a menu to
       ],
     });
 
-    const [remove, more] = Array.from(
+    const [remove] = Array.from(
       document.querySelector('.reqore-entity-row-actions')!.children
     ) as HTMLElement[];
     expect(remove.textContent).toContain('Remove');
-    expect(more.textContent).toContain('More actions');
+    // a menu with no words of its own stays at the end of the label's line, its icon alone
+    const more = document.querySelector('.reqore-entity-row-actions-end .reqore-button')!;
+    expect(more.getAttribute('aria-label')).toBe('More actions');
+  });
+});
+
+/*
+ * `actionsPosition='below'`: a wide row puts its actions under its words, as a narrow one does, so a
+ * description of a few lines keeps the row's width.
+ */
+
+test('Puts the actions under the words of a wide row with actionsPosition="below"', () => {
+  withResizeObserver(NarrowResizeObserver, () => {
+    NarrowResizeObserver.width = 900;
+    renderRowWithActions({ actionsPosition: 'below', actions: [{ label: 'Run' }, { label: 'Stop' }] });
+
+    const row = document.querySelector('.reqore-entity-row')!;
+    expect(row.getAttribute('data-narrow')).toBeNull();
+    // the attribute is the mechanism: the narrow grid, the actions on a row of their own under the words
+    expect(row.getAttribute('data-actions-position')).toBe('below');
+    expect(row.querySelectorAll('.reqore-entity-row-actions .reqore-button')).toHaveLength(2);
+    cleanup();
+
+    renderRowWithActions({ actions: [{ label: 'Run' }, { label: 'Stop' }] });
+    expect(document.querySelector('.reqore-entity-row')!.hasAttribute('data-actions-position')).toBe(false);
+  });
+});
+
+test('Leaves a narrow row to narrowActions whatever its actionsPosition', () => {
+  withResizeObserver(NarrowResizeObserver, () => {
+    NarrowResizeObserver.width = 400;
+    renderRowWithActions({
+      actionsPosition: 'below',
+      narrowActions: 'stack',
+      actions: [{ label: 'Run' }, { label: 'Stop' }],
+    });
+
+    const row = document.querySelector('.reqore-entity-row')!;
+    expect(row.getAttribute('data-narrow')).toBe('true');
+    expect(row.getAttribute('data-actions')).toBe('stack');
+    expect(row.hasAttribute('data-actions-position')).toBe(false);
+  });
+});
+
+test('Draws no actions under the words of a row that has none', () => {
+  withResizeObserver(NarrowResizeObserver, () => {
+    NarrowResizeObserver.width = 900;
+    renderRowWithActions({ actionsPosition: 'below' });
+
+    expect(document.querySelector('.reqore-entity-row')!.hasAttribute('data-actions-position')).toBe(false);
+    expect(document.querySelector('.reqore-entity-row-actions')).toBeNull();
   });
 });
 
@@ -885,4 +1078,135 @@ test('Counts a group action by action: a lone group of two folds into the menu',
     expect(actionGroups()).toHaveLength(0);
   });
   cleanup();
+});
+
+test.each([
+  ['wide', 'start', 'end', true],
+  ['wide, centered', 'center', 'end', false],
+  ['wide, the actions under the words', 'start', 'below', false],
+] as const)(
+  "<EntityRow /> keeps actions with no edge in a box of the label's line: %s",
+  (_name, verticalAlign, actionsPosition, onTheLine) => {
+    const onClick = vi.fn();
+    render(
+      <ReqoreUIProvider>
+        <ReqoreLayoutContent>
+          <ReqoreContent>
+            <ReqoreEntityRow
+              label='Nightly backup'
+              verticalAlign={verticalAlign}
+              actionsPosition={actionsPosition}
+              padded={false}
+              actions={[
+                { label: 'Run', flat: true, minimal: true },
+                { label: 'Edit', size: 'big', flat: true, minimal: true, onClick },
+              ]}
+            />
+          </ReqoreContent>
+        </ReqoreLayoutContent>
+      </ReqoreUIProvider>
+    );
+
+    const row = document.querySelector('.reqore-entity-row')!;
+    const box = row.querySelector('.reqore-entity-row-line-actions');
+    expect(!!box).toBe(onTheLine);
+    expect(row.querySelectorAll('.reqore-entity-row-actions .reqore-button')).toHaveLength(2);
+    // the row keeps room for its tallest action, a big one
+    expect(getComputedStyle(row).minHeight).toBe(onTheLine ? '48px' : 'auto');
+    // with no padding to reach over, the words make room for the whole button
+    expect(box && getComputedStyle(box).minHeight).toBe(onTheLine ? '48px' : null);
+
+    fireEvent.click(row.querySelectorAll('.reqore-button')[1]);
+    expect(onClick).toHaveBeenCalledTimes(1);
+  }
+);
+
+test('<EntityRow /> with verticalAlign="start" and no actions keeps no room for one', () => {
+  render(
+    <ReqoreUIProvider>
+      <ReqoreLayoutContent>
+        <ReqoreContent>
+          <ReqoreEntityRow label='Nightly backup' verticalAlign='start' actions={[]} />
+        </ReqoreContent>
+      </ReqoreLayoutContent>
+    </ReqoreUIProvider>
+  );
+
+  const row = document.querySelector('.reqore-entity-row')!;
+  expect(row.querySelector('.reqore-entity-row-line-actions')).toBeNull();
+  expect(getComputedStyle(row).minHeight).toBe('auto');
+});
+
+test('<EntityRow /> whose padding holds the button gives its words no more room', () => {
+  render(
+    <ReqoreUIProvider>
+      <ReqoreLayoutContent>
+        <ReqoreContent>
+          <ReqoreEntityRow
+            label='Nightly backup'
+            verticalAlign='start'
+            actions={[{ label: 'Run', flat: true, minimal: true }]}
+          />
+        </ReqoreContent>
+      </ReqoreLayoutContent>
+    </ReqoreUIProvider>
+  );
+
+  const box = document.querySelector('.reqore-entity-row-line-actions')!;
+  // less than the label's own 15px text, so the box is that line and the words stay where they are
+  expect(parseFloat(getComputedStyle(box).minHeight)).toBeLessThan(15);
+});
+
+test('<EntityRow /> aligned to its first line starts a button one can see where its words start', () => {
+  render(
+    <ReqoreUIProvider>
+      <ReqoreLayoutContent>
+        <ReqoreContent>
+          <ReqoreEntityRow
+            label='Nightly backup'
+            verticalAlign='start'
+            padded={false}
+            actions={[{ label: 'Run' }, { icon: 'Edit2Line', flat: true, minimal: true }]}
+          />
+        </ReqoreContent>
+      </ReqoreLayoutContent>
+    </ReqoreUIProvider>
+  );
+
+  const row = document.querySelector('.reqore-entity-row')!;
+  // one button with an edge is enough: none of them is centred on the label's line
+  expect(row.querySelector('.reqore-entity-row-line-actions')).toBeNull();
+  // the words get no room above them: only the button's height, for a label lower than it
+  expect(getComputedStyle(row).minHeight).toBe('auto');
+  expect(getComputedStyle(row.querySelector('.reqore-entity-row-body')!).minHeight).toBe('38px');
+});
+
+test.each([
+  ['an icon with no edge', { flat: true, minimal: true }, {}, true],
+  ['an icon with no edge or wash', { flat: true, transparent: true }, {}, true],
+  ['a bordered icon', {}, {}, false],
+  ['a filled icon', { flat: true }, {}, false],
+  ['an icon washed in its intent', { flat: true, minimal: true, intent: 'danger' }, {}, false],
+  ['words', { flat: true, minimal: true, label: 'Remove' }, {}, false],
+  ['an icon in a row with no padding', { flat: true, minimal: true }, { padded: false }, false],
+] as const)('<EntityRow /> ending in %s', (_name, action, props, reaches) => {
+  render(
+    <ReqoreUIProvider>
+      <ReqoreLayoutContent>
+        <ReqoreContent>
+          <ReqoreEntityRow
+            label='Nightly backup'
+            {...props}
+            actions={[{ icon: 'DeleteBin7Line', tooltip: 'Remove', ...action }]}
+          />
+        </ReqoreContent>
+      </ReqoreLayoutContent>
+    </ReqoreUIProvider>
+  );
+
+  const actions = document.querySelector('.reqore-entity-row-actions')!;
+  const marginRight = parseFloat(getComputedStyle(actions).marginRight) || 0;
+  // the button's unseen box reaches into the row's padding (24px), never past it
+  expect(marginRight < 0).toBe(reaches);
+  expect(marginRight).toBeGreaterThanOrEqual(-24);
 });

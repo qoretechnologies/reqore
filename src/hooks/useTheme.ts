@@ -5,6 +5,7 @@ import { TReqoreEffectColor } from '../components/Effect';
 import { IReqoreTheme, TReqoreIntent } from '../constants/theme';
 import CustomThemeContext from '../context/CustomThemeContext';
 import { getColorFromMaybeString, mergeThemes } from '../helpers/colors';
+import { withInheritedTypeScale } from '../helpers/typeScale';
 import { useReqoreProperty } from './useReqoreContext';
 
 export interface IReqoreCustomTheme extends Partial<Omit<IReqoreTheme, 'main' | 'text'>> {
@@ -27,9 +28,12 @@ export const useReqoreTheme = (
   const parentCustomTheme = useContext(CustomThemeContext);
 
   const resolvedCustomTheme = useMemo(() => {
-    // Explicit customTheme always wins
+    // Explicit customTheme always wins; the text sizes it leaves out are the ones it is inside
     if (customTheme) {
-      return customTheme;
+      return withInheritedTypeScale(
+        customTheme,
+        inheritCustomTheme ? parentCustomTheme : undefined
+      )!;
     }
     // Inherit from parent context if allowed
     if (inheritCustomTheme && parentCustomTheme) {

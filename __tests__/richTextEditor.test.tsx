@@ -346,3 +346,49 @@ test('its invisible container does not round, so it never clips the editable box
   // the box's corners were cut off
   expect(getComputedStyle(container).borderRadius).toBe('0px');
 });
+
+describe('a disabled editor', () => {
+  const kept = [{ type: 'paragraph' as const, children: [{ text: 'Kept as it is' }] }];
+  const renderEditor = (props: { disabled?: boolean; readOnly?: boolean }) =>
+    render(
+      <ReqoreUIProvider>
+        <ReqoreLayoutContent>
+          <ReqoreContent>
+            <ReqoreRichTextEditor value={kept} onChange={() => undefined} {...props} />
+          </ReqoreContent>
+        </ReqoreLayoutContent>
+      </ReqoreUIProvider>
+    );
+
+  test('is read-only to Slate, so it takes no typing', () => {
+    renderEditor({ disabled: true });
+    const editor = document.querySelector('[data-slate-editor="true"]');
+
+    expect(editor).toHaveAttribute('contenteditable', 'false');
+    // the field keeps its disabled look and never writes `disabled` onto the editable element
+    expect(editor).not.toHaveAttribute('disabled');
+  });
+
+  // Any `tabindex`, -1 too, lets a script focus it. That it takes no focus is the story's to check
+  // (`Form/RichTextEditor · Disabled`): jsdom focuses whatever has a `contenteditable`, `false` too.
+  test('has no tabindex, which would let it be focused', () => {
+    renderEditor({ disabled: true });
+
+    expect(document.querySelector('[data-slate-editor="true"]')).not.toHaveAttribute('tabindex');
+  });
+
+  test('leaves an enabled editor editable, and a read-only one read-only', () => {
+    const enabled = renderEditor({});
+    expect(document.querySelector('[data-slate-editor="true"]')).toHaveAttribute(
+      'contenteditable',
+      'true'
+    );
+    enabled.unmount();
+
+    renderEditor({ readOnly: true });
+    expect(document.querySelector('[data-slate-editor="true"]')).toHaveAttribute(
+      'contenteditable',
+      'false'
+    );
+  });
+});

@@ -1060,7 +1060,7 @@ export const KeyboardNavigationWithArrowKeys: Story = {
     docs: {
       description: {
         story:
-          'Renders Dropdown and navigates using the arrow keys.',
+          'Renders a dropdown opened from a text area and navigates its list using the arrow keys. The text area shows no caret, which would read as an icon of the field.',
       },
     },
   },
@@ -1091,6 +1091,8 @@ export const KeyboardNavigationWithArrowKeys: Story = {
     const canvas = within(canvasElement);
 
     await sleep(200);
+
+    await expect(canvasElement.querySelector('.reqore-control-wrapper .reqore-icon')).toBeNull();
 
     // Click to open
     await fireEvent.click(document.querySelector('.reqore-textarea'));

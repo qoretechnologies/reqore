@@ -39,7 +39,13 @@ export interface IReqoreIconProps
   imageAlt?: string;
   rounded?: boolean;
   rotation?: number;
-  animation?: 'spin' | 'heartbeat';
+  /**
+   * `spin` turns the icon; `heartbeat` pulses it, growing and fading, for something live or
+   * running; `breath` only fades it and back, for something waiting or quietly at work, that a
+   * pulse would make look urgent. `heartbeat` and `breath` hold still under
+   * prefers-reduced-motion.
+   */
+  animation?: 'spin' | 'heartbeat' | 'breath';
   interactive?: boolean;
   compact?: boolean;
   /**
@@ -80,6 +86,17 @@ const HeartbeatKeyframes = keyframes`
   50% {
     scale: 1.3;
     opacity: 0.55;
+  }
+`;
+
+/** A slow fade and back, the icon's size unchanged: something waiting, or quietly at work. */
+const BreathKeyframes = keyframes`
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
   }
 `;
 
@@ -168,6 +185,16 @@ export const StyledIconWrapper = styled(StyledEffect).withConfig({
     animation === 'heartbeat' &&
     css`
       animation: ${HeartbeatKeyframes} 2.4s ease-in-out infinite;
+
+      @media (prefers-reduced-motion: reduce) {
+        animation: none;
+      }
+    `}
+
+  ${({ animation }) =>
+    animation === 'breath' &&
+    css`
+      animation: ${BreathKeyframes} 2.4s ease-in-out infinite;
 
       @media (prefers-reduced-motion: reduce) {
         animation: none;

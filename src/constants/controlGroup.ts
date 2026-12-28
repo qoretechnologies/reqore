@@ -17,3 +17,9 @@ export const CONTROL_GROUP_COLLAPSE_VARIABLE = '--reqore-control-group-collapse'
  * that 1px ("Clo…" for "Clone").
  */
 export const CONTROL_GROUP_CHILD_MAX_WIDTH = `calc(100% + var(${CONTROL_GROUP_COLLAPSE_VARIABLE},0px))`;
+
+/**
+ * Where a `sticky` control group is drawn among what scrolls under it: over a table's pinned columns and a panel's
+ * sticky title, which are drawn at 2. At the same level, they come later in the page and were drawn over the group.
+ */
+export const CONTROL_GROUP_STICKY_Z_INDEX = 3;

@@ -1152,7 +1152,8 @@ export const FoldKeepsTheCountThatNeedsAttention: Story = {
         story: `Renders a six-segment filter on a phone (390px) in a 360px slot, its "Failing 16" count in red. The
           chosen "All" and the one whose count needs attention fold last: both stay on screen, and the plain segments
           after and between them fold first, behind a label that says what it holds ("Running +3"). In a 275px slot
-          that label does not fit either, so it shortens to how many it holds ("+4").`,
+          that label does not fit either, so it shortens to how many it holds ("+4"), and keeps the label in full
+          ("Running +3") as its name for a screen reader.`,
       },
     },
     qlip: { viewport: { width: 390, height: 844 } },
@@ -1205,6 +1206,12 @@ export const FoldKeepsTheCountThatNeedsAttention: Story = {
       // the fold says what it holds, and where that does not fit, how many
       expect(wide).toContain('Running +3');
       expect(narrow?.trim()).toBe('+4');
+      // a fold that shows only how many is still named by what it holds; one drawn in full needs no other name
+      const [wideFold, narrowFold] = controls.map(
+        (control) => control.querySelector<HTMLElement>('.reqore-segmented-control-more')!
+      );
+      expect(narrowFold.getAttribute('aria-label')).toBe('Running +3');
+      expect(wideFold.hasAttribute('aria-label')).toBe(false);
     });
   },
 };

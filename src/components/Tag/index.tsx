@@ -7,6 +7,7 @@ import { ReqorePopover, useReqoreTheme } from '../..';
 import { reqoreMedia } from '../../constants/breakpoints';
 import { CONTROL_ICON_OPACITY } from '../../constants/colors';
 import { SYSTEM_FONT } from '../../constants/fonts';
+import { ReqoreFlushTextTagContext } from '../../context/FlushTextTagContext';
 import { IReqoreSurface, ReqoreSurfaceContext } from '../../context/SurfaceContext';
 import {
   BADGE_RADIUS_FROM_RADIUS_SIZE,
@@ -39,7 +40,17 @@ import styled, {
   REQORE_CONTROL_GROUP_CHILD_PROPS,
   TReqoreStylePropKeys,
 } from '../../helpers/styled';
-import { ActiveIconScale, InactiveIconScale, RaisedElement, ReadOnlyElement } from '../../styles';
+import {
+  ActiveIconScale,
+  getTapAreaSize,
+  InactiveIconScale,
+  RaisedElement,
+  ReadOnlyElement,
+  TapArea,
+  tapAreaMark,
+  TapAreaRoom,
+  TReqoreTapArea,
+} from '../../styles';
 import {
   IReqoreDisabled,
   IReqoreIntent,
@@ -143,6 +154,12 @@ export interface IReqoreTagAction
   icon: IReqoreIconName;
   show?: boolean | 'hover';
   onClick?: (event: React.MouseEvent<HTMLDivElement>) => void;
+  /**
+   * The action's area for a finger, where the primary pointer is coarse, as a button's `tapArea`: `true` for
+   * 44px each way, a number for px of its own. What is drawn does not change; the tag stops clipping what it
+   * holds there, so the area reaches past the tag's edge.
+   */
+  tapArea?: TReqoreTapArea;
 }
 
 export interface IReqoreCustomTagProps
@@ -222,6 +239,13 @@ export interface IReqoreCustomTagProps
    * than reaching for a single text node.
    */
   truncate?: 'end' | 'middle';
+  /**
+   * A ref to the element that cuts the label: `.reqore-tag-label` when the tag drops the
+   * label's end, the label's first part (`.reqore-tag-label-head`) when it drops the middle,
+   * and the label's own box otherwise. Its `scrollWidth` past its `clientWidth` says the label
+   * is cut, so a host can fade it, or offer the whole label, without reaching into the tag.
+   */
+  labelRef?: React.Ref<HTMLSpanElement>;
   asBadge?: boolean;
   intent?: TReqoreIntent;
   wrap?: boolean;
@@ -278,10 +302,26 @@ export interface IReqoreCustomTagProps
    */
   appearance?: TReqoreTagAppearance;
   /**
+   * With `appearance='text'`: the tag is its words and its icons, and nothing around them. No inset
+   * at its sides, and the line height of the text around it instead of a tag's height, so it starts
+   * on the edge the words beside it start on (a value in a column, a state beside a name). A leading
+   * icon keeps the tag's own gap to the label; `leftIconProps` sizes it (a small dot:
+   * `{ size: '8px' }`) and can widen the gap (`margin: 'right'`, `marginSize`). A solid or a soft tag
+   * keeps its inset, which its fill needs, so it ignores this. On by default in the text of a
+   * `ReqoreEntityRow` and a `ReqoreSeverityRow`; `flush={false}` keeps the inset there.
+   */
+  flush?: boolean;
+  /**
    * Tooltip shown on the remove ("X") affordance rendered when `onRemoveClick`
    * is set. Defaults to `'Remove'`.
    */
   removeTooltip?: string;
+  /**
+   * The remove cross's area for a finger, where the primary pointer is coarse, as an action's
+   * `tapArea`: `true` for 44px each way, a number for px of its own. What is drawn does not change;
+   * the tag stops clipping what it holds there, so the area reaches past the tag's edge.
+   */
+  removeTapArea?: TReqoreTapArea;
 }
 export interface IReqoreTagProps
   extends
@@ -304,10 +344,15 @@ export interface IReqoreTagStyle extends IReqoreTagProps {
   /** Set for a `soft` or `text` tag only: a solid tag keeps its original rules. */
   $appearance?: TReqoreTagAppearance;
   $appearanceColors?: IReqoreTagAppearanceColors;
+  /** A flush text tag (`flush` with `appearance='text'`): words, with no tag's box around them. */
+  $flush?: boolean;
   /** A minimal tag on a known surface (`ReqoreSurfaceContext`): its wash and its words, worked out there. */
   $minimalColours?: IReqoreMinimalTagColours;
   /** A minimal tag coloured `transparent`: it draws no wash. */
   $transparent?: boolean;
+  /** An action or the remove cross has a tap area (`tapArea`): under a coarse pointer the tag
+      stops clipping it. */
+  $tapAreaRoom?: boolean;
 }
 
 /**
@@ -328,6 +373,7 @@ export const REQORE_TAG_STYLE_PROPS = listReqoreStyleProps<
   effect: true,
   fixed: true,
   flat: true,
+  flush: true,
   fluid: true,
   icon: true,
   iconColor: true,
@@ -340,6 +386,7 @@ export const REQORE_TAG_STYLE_PROPS = listReqoreStyleProps<
   labelKey: true,
   labelKeyAlign: true,
   labelKeyEffect: true,
+  labelRef: true,
   leftIconColor: true,
   leftIconProps: true,
   loading: true,
@@ -353,6 +400,7 @@ export const REQORE_TAG_STYLE_PROPS = listReqoreStyleProps<
   readOnly: true,
   removable: true,
   removeTooltip: true,
+  removeTapArea: true,
   rightIcon: true,
   rightIconColor: true,
   rightIconProps: true,
@@ -674,9 +722,16 @@ export const StyledTag = styled(StyledEffect).withConfig({
           : !$transparent && color && color !== 'transparent' && !isAchromatic(color)
             ? minimalWordsColour(color)
             : 'inherit'
-        : color && color !== 'transparent'
-          ? getReadableColorFrom(color)
-          : getReadableColorFrom(changeLightness(theme.main, 0.1))};
+        : // a translucent fill (the muted intent) is read as it is drawn, over the surface under the tag
+          color && color !== 'transparent'
+          ? getReadableColorFrom(color, undefined, undefined, undefined, theme.originalMain)
+          : getReadableColorFrom(
+              changeLightness(theme.main, 0.1),
+              undefined,
+              undefined,
+              undefined,
+              theme.originalMain
+            )};
 
       ${StyledTagKeyWrapper} {
         background-color: ${labelKey ? rgba('#000000', minimal ? 0.1 : 0.3) : undefined};
@@ -707,7 +762,7 @@ export const StyledTag = styled(StyledEffect).withConfig({
                 color: ${minimal
                   ? ($minimalColours?.words ?? 'inherit')
                   : color
-                    ? getReadableColorFrom(color)
+                    ? getReadableColorFrom(color, undefined, undefined, undefined, theme.originalMain)
                     : getReadableColor(theme, undefined, undefined)};
               `}
             }
@@ -788,6 +843,32 @@ export const StyledTag = styled(StyledEffect).withConfig({
     }
   }
 
+  /* A flush text tag is words: no tag's height or least width, and the line height of the words
+     around it. Its sides have no inset (its parts below). */
+  ${({ $flush }) =>
+    $flush &&
+    css`
+      height: auto;
+      min-height: 0;
+      min-width: 0;
+      line-height: inherit;
+    `}
+
+  /* An action's or the remove cross's area for a finger (tapArea) reaches past the tag: under a
+     coarse pointer the tag does not clip it, and the key's surface keeps the tag's corners, which
+     the clip used to give it. */
+  ${({ $tapAreaRoom }) => TapAreaRoom($tapAreaRoom)}
+  ${({ $tapAreaRoom }) =>
+    $tapAreaRoom &&
+    css`
+      @media ${reqoreMedia.coarsePointer} {
+        && > .reqore-tag-key-content {
+          border-top-left-radius: inherit;
+          border-bottom-left-radius: inherit;
+        }
+      }
+    `}
+
   /* Inside the edge, where a clipping box around the tag (a cell, a scrolling group) cannot cut it. */
   &:focus-visible {
     outline: 2px solid ${({ theme }) => getFocusRingColor(theme)};
@@ -802,6 +883,7 @@ const StyledTagKeyWrapper = styled.span<{
   $wrap?: boolean;
   $hasWidth?: boolean;
   $capped?: boolean;
+  $flush?: boolean;
 }>`
   display: flex;
   align-items: center;
@@ -816,9 +898,10 @@ const StyledTagKeyWrapper = styled.span<{
     hasKey ? (fixed === 'key' || $capped ? '0 0 auto' : 1) : undefined};
   flex-shrink: 0;
   min-height: 100%;
-  padding-left: ${({ size, hasIcon }) => hasIcon && `${TAG_HORIZONTAL_PADDING_FROM_SIZE[size]}px`};
-  padding-right: ${({ size, padOnRight }) =>
-    padOnRight && `${TAG_HORIZONTAL_PADDING_FROM_SIZE[size]}px`};
+  padding-left: ${({ size, hasIcon, $flush }) =>
+    hasIcon && !$flush && `${TAG_HORIZONTAL_PADDING_FROM_SIZE[size]}px`};
+  padding-right: ${({ size, padOnRight, $flush }) =>
+    padOnRight && !$flush && `${TAG_HORIZONTAL_PADDING_FROM_SIZE[size]}px`};
 `;
 
 const StyledTagContentWrapper = styled.span<{
@@ -873,14 +956,19 @@ const StyledTagContent = styled(StyledTextEffect)<{
   $hasWidth?: boolean;
   $capped?: boolean;
   $truncates?: boolean;
+  /** Flush: no inset, only the tag's gap after an icon or a key before it (`$gapBefore`). */
+  $flush?: boolean;
+  $gapBefore?: boolean;
 }>`
   ${({ $capped, $truncates }) =>
     ($capped || $truncates) &&
     css`
       min-width: 0;
     `}
-  padding: ${({ $paddingSize = 'normal' }) => TAG_VERTICAL_PADDING_FROM_SIZE[$paddingSize]}px
-    ${({ size }) => TAG_HORIZONTAL_PADDING_FROM_SIZE[size]}px;
+  padding: ${({ $paddingSize = 'normal', size, $flush, $gapBefore }) =>
+    $flush
+      ? `0 0 0 ${$gapBefore ? TAG_HORIZONTAL_PADDING_FROM_SIZE[size] : 0}px`
+      : `${TAG_VERTICAL_PADDING_FROM_SIZE[$paddingSize]}px ${TAG_HORIZONTAL_PADDING_FROM_SIZE[size]}px`};
   min-height: 100%;
   display: flex;
   align-items: center;
@@ -1019,7 +1107,7 @@ const splitTagLabel = (label: string): [string, string] => {
 
 const StyledButtonWrapper = styled.span.withConfig({
   shouldForwardProp: omitStyleProps('color'),
-})<IReqoreTagStyle>`
+})<IReqoreTagStyle & { $tapArea?: TReqoreTapArea }>`
   flex-shrink: 0;
   font-size: ${({ size, theme }) => getControlTextSize(theme, size)}px;
   width: ${({ size }) => BADGE_SIZE_TO_PX[size]}px;
@@ -1047,6 +1135,14 @@ const StyledButtonWrapper = styled.span.withConfig({
       }
     }
   `}
+
+  /* A finger's area past the action (tapArea), under a coarse pointer only. */
+  ${({ $tapArea }) =>
+    getTapAreaSize($tapArea) &&
+    css`
+      position: relative;
+    `}
+  ${({ $tapArea }) => TapArea($tapArea)}
 `;
 
 const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
@@ -1080,6 +1176,7 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
       labelAlign,
       labelEffect,
       labelKeyEffect,
+      labelRef,
       leftIconProps,
       rightIconProps,
       loading,
@@ -1087,7 +1184,9 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
       compact,
       readOnly,
       removeTooltip = 'Remove',
+      removeTapArea,
       appearance = 'solid',
+      flush,
       ...rest
     }: IReqoreTagProps,
     ref
@@ -1099,6 +1198,8 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
       undefined,
       inheritCustomTheme
     );
+
+    const flushTextTag = useContext(ReqoreFlushTextTagContext);
 
     // If color or intent was specified, set the color
     const getCustomColor = useCallback(
@@ -1121,6 +1222,8 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
       : icon || leftIconProps?.icon;
 
     const hasLeftIcon = !!leftIcon || !!leftIconProps?.image;
+    // flush is a text tag's: a solid or a soft one keeps the inset its fill needs
+    const isFlush = (flush ?? flushTextTag) && appearance === 'text';
     const hasRightIcon = !!rightIcon || !!rightIconProps?.image;
 
     /* A cap only truncates when there is nothing else already deciding the label's
@@ -1191,6 +1294,14 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
       [intent, interactive, effectColorIsTagColor, JSON.stringify(rest.effect)]
     );
 
+    const removable = !!onRemoveClick && !rest.disabled;
+    const controlsTakeAFinger = useMemo(
+      () =>
+        (removable && !!getTapAreaSize(removeTapArea)) ||
+        !!actions?.some((action) => action.show !== false && getTapAreaSize(action.tapArea)),
+      [actions, removable, removeTapArea]
+    );
+
     return (
       <ReqoreTooltipComponent
         {...rest}
@@ -1204,8 +1315,10 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
         color={tagColor}
         $appearance={appearanceColors ? appearance : undefined}
         $appearanceColors={appearanceColors}
+        $flush={isFlush}
         $minimalColours={minimalColours}
         $transparent={transparentColour}
+        $tapAreaRoom={controlsTakeAFinger}
         className={`${className || ''} reqore-tag`}
         size={size}
         ref={ref}
@@ -1239,6 +1352,7 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
             hasIcon={hasLeftIcon}
             padOnRight={!label && !labelKey && !hasRightIcon}
             fixed={rest.fixed}
+            $flush={isFlush}
           >
             {leftIcon || leftIconProps?.image ? (
               <ReqoreIcon
@@ -1259,6 +1373,8 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
                 $hasWidth={!!width}
                 size={size}
                 $paddingSize={paddingSize}
+                $flush={isFlush}
+                $gapBefore={hasLeftIcon}
                 labelAlign={labelKeyAlign}
                 compact={compact}
                 effect={
@@ -1293,8 +1409,11 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
                 $hasWidth={!!width}
                 $capped={capped}
                 $truncates={truncates}
+                $flush={isFlush}
+                $gapBefore={hasLeftIcon || !!labelKey}
                 labelAlign={labelAlign || (labelKey ? 'left' : 'center')}
                 compact={compact}
+                ref={!capped && !truncates ? labelRef : undefined}
                 effect={
                   {
                     weight: 'bold',
@@ -1306,7 +1425,7 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
                   label
                 ) : middleParts ? (
                   <StyledMiddleTruncatedLabel className='reqore-tag-label'>
-                    <StyledTruncatedLabelHead className='reqore-tag-label-head'>
+                    <StyledTruncatedLabelHead className='reqore-tag-label-head' ref={labelRef}>
                       {middleParts[0]}
                     </StyledTruncatedLabelHead>
                     <StyledTruncatedLabelTail className='reqore-tag-label-tail'>
@@ -1314,7 +1433,9 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
                     </StyledTruncatedLabelTail>
                   </StyledMiddleTruncatedLabel>
                 ) : (
-                  <StyledTruncatedLabel className='reqore-tag-label'>{label}</StyledTruncatedLabel>
+                  <StyledTruncatedLabel className='reqore-tag-label' ref={labelRef}>
+                    {label}
+                  </StyledTruncatedLabel>
                 )}
               </StyledTagContent>
             ) : null}
@@ -1322,7 +1443,16 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
               <ReqoreIcon
                 icon={rightIcon}
                 size={`${TAG_ICON_FROM_SIZE[size]}px`}
-                margin={label || (!icon && !labelKey) ? 'right' : 'both'}
+                // flush, the icon after the words takes the tag's gap before it and nothing after it
+                margin={
+                  isFlush
+                    ? label || label === 0 || labelKey || hasLeftIcon
+                      ? 'left'
+                      : undefined
+                    : label || (!icon && !labelKey)
+                      ? 'right'
+                      : 'both'
+                }
                 color={rightIconColor || iconColor}
                 compact={compact}
                 effect={{
@@ -1336,7 +1466,7 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
         {_size(actions)
           ? actions
               .filter((action) => action.show !== false)
-              .map(({ intent, onClick, icon, tooltip, className, ...action }, index) => (
+              .map(({ intent, onClick, icon, tooltip, className, tapArea, ...action }, index) => (
                 <React.Fragment key={index}>
                   <ReqorePopover
                     component={StyledButtonWrapper}
@@ -1346,6 +1476,8 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
                       onClick: onClick,
                       effect: rest.effect,
                       $appearanceColors: appearanceColors,
+                      $tapArea: tapArea,
+                      ...tapAreaMark(tapArea),
                       ...action,
                       // MERGED, not replaced, and after the spread: a consumer
                       // passing `className` used to clobber `reqore-tag-action`
@@ -1375,7 +1507,7 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
                 </React.Fragment>
               ))
           : null}
-        {onRemoveClick && !rest.disabled ? (
+        {removable ? (
           <ReqorePopover
             component={StyledButtonWrapper}
             componentProps={{
@@ -1385,6 +1517,8 @@ const ReqoreTag = forwardRef<HTMLSpanElement, IReqoreTagProps>(
               onClick: onRemoveClick,
               effect: rest.effect,
               $appearanceColors: appearanceColors,
+              $tapArea: removeTapArea,
+              ...tapAreaMark(removeTapArea),
             }}
             isReqoreComponent
             content={removeTooltip}

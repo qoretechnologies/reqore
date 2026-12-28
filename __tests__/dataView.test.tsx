@@ -856,6 +856,18 @@ describe('editable DataView', () => {
     expect(last.label).toBe('Customer');
   });
 
+  it('renames a key from the keyboard, as a button is pressed', () => {
+    const { container } = render(wrap(<Harness />));
+    const row = findRow(container, 'display_name')!;
+    const shell = row.querySelector('.reqore-data-view-key-shell') as HTMLElement;
+
+    // A tab stop drawn as a button, which Enter and Space press.
+    expect(shell).toHaveAttribute('role', 'button');
+    expect(shell).toHaveAttribute('tabindex', '0');
+    fireEvent.keyDown(shell, { key: 'Enter' });
+    expect(row.querySelector('input.reqore-data-view-key-edit')).toBeTruthy();
+  });
+
   it('refuses a duplicate key rename', () => {
     const onCommit = vi.fn();
     const { container } = render(wrap(<Harness onCommit={onCommit} />));

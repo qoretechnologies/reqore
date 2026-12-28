@@ -3,6 +3,8 @@ import { expect, waitFor } from 'storybook/test';
 import { IReqoreCalloutProps, ReqoreCallout } from '../../components/Callout';
 import ReqoreButton from '../../components/Button';
 import ReqoreControlGroup from '../../components/ControlGroup';
+import { ReqoreH4 } from '../../components/Header';
+import { ReqoreSpan } from '../../components/Span';
 import ReqoreTextarea from '../../components/Textarea';
 import { TSizes } from '../../constants/sizes';
 import { DEFAULT_INTENTS } from '../../constants/theme';
@@ -10,6 +12,7 @@ import { StoryMeta } from '../utils';
 import { ALL_SIZES, FlatArg, IntentArg, RadiusSizeArg, SizeArg, argManager } from '../utils/args';
 
 import { ThemedSurfaceComparison } from '../utils/themedSurface';
+import { PHONE_STORY } from '../utils/touchScreen';
 const { createArg } = argManager<IReqoreCalloutProps>();
 
 const meta = {
@@ -867,5 +870,209 @@ export const FluidFillsTheWidthNeverTheHeight: Story = {
       Math.round(rowTextarea.getBoundingClientRect().width),
       'a fluid textarea fills the rest of a row'
     ).toBe(Math.round(row.clientWidth - button.getBoundingClientRect().width - 12));
+  },
+};
+
+/** Where a callout's words start and end, and where its row of actions is. */
+const actionsAndWords = (callout: Element) => {
+  const row = callout.querySelector<HTMLElement>('.reqore-callout-action-row');
+  if (!row) {
+    throw new Error('the row of actions is missing');
+  }
+  const words = Array.from(
+    callout.querySelectorAll<HTMLElement>(
+      '.reqore-callout-label, .reqore-callout-description, .reqore-callout-content'
+    )
+  ).map((element) => element.getBoundingClientRect());
+  return {
+    row: row.getBoundingClientRect(),
+    buttons: Array.from(row.querySelectorAll<HTMLElement>('.reqore-callout-action')).map(
+      (button) => button.getBoundingClientRect()
+    ),
+    wordsLeft: Math.round(Math.min(...words.map((box) => box.left))),
+    wordsBottom: Math.round(Math.max(...words.map((box) => box.bottom))),
+    callout: callout.getBoundingClientRect(),
+  };
+};
+
+/** The actions start on the words' edge, under them, inside the callout. */
+const expectActionsUnderTheWords = async (callout: Element) => {
+  const { row, buttons, wordsLeft, wordsBottom, callout: box } = actionsAndWords(callout);
+  await expect(Math.round(row.left)).toBe(wordsLeft);
+  await expect(Math.round(buttons[0].left)).toBe(wordsLeft);
+  await expect(Math.round(row.top)).toBeGreaterThan(wordsBottom);
+  for (const button of buttons) {
+    await expect(Math.round(button.right)).toBeLessThanOrEqual(Math.round(box.right));
+  }
+};
+
+export const WithActions: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders three callouts with `actions`: a label, a description and two buttons; a sentence of children and one button; and a label and two buttons in a danger callout. Each row of buttons sits under the words, starting on their edge rather than under the icon, at the callout\'s size.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical gapSize='big' style={{ width: 560 }}>
+      <ReqoreCallout
+        className='next-step'
+        icon='ArrowRightCircleLine'
+        label='What to do'
+        description='Check the connection, then run the export again.'
+        actions={[
+          { label: 'Run again', icon: 'RefreshLine', intent: 'info' },
+          { label: 'Open the connection' },
+        ]}
+      />
+      <ReqoreCallout
+        className='children-only'
+        icon='InformationLine'
+        actions={[{ label: 'See the runs', rightIcon: 'ArrowRightLine' }]}
+      >
+        The export failed twice tonight.
+      </ReqoreCallout>
+      <ReqoreCallout
+        className='label-only'
+        intent='danger'
+        icon='ErrorWarningLine'
+        label='The export stopped'
+        actions={[{ label: 'Run again', intent: 'danger' }, { label: 'Dismiss' }]}
+      />
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const name of ['next-step', 'children-only', 'label-only']) {
+      await expectActionsUnderTheWords(canvasElement.querySelector(`.${name}`)!);
+    }
+  },
+};
+
+export const ActionsWrapOnAPhone: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          "Renders a callout with a label, a description and three actions across a phone's width (390px). The buttons that do not fit go to the next line, still starting on the words' edge, and none runs past the callout.",
+      },
+    },
+  },
+  render: () => (
+    <ReqoreCallout
+      className='phone-callout'
+      icon='ArrowRightCircleLine'
+      label='What to do'
+      description='Check the connection, then run the export again.'
+      actions={[
+        { label: 'Run again', icon: 'RefreshLine', intent: 'info' },
+        { label: 'Open the connection' },
+        { label: 'See the runs' },
+      ]}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const callout = canvasElement.querySelector('.phone-callout')!;
+    await expectActionsUnderTheWords(callout);
+    // more than one line of buttons: the last starts below the first
+    const { buttons, wordsLeft } = actionsAndWords(callout);
+    await expect(Math.round(buttons[buttons.length - 1].top)).toBeGreaterThan(
+      Math.round(buttons[0].top)
+    );
+    await expect(Math.round(buttons[buttons.length - 1].left)).toBe(wordsLeft);
+    await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+  },
+};
+
+const CARD_GRID = {
+  display: 'grid',
+  gridTemplateColumns: '1fr 1fr',
+  gap: 16,
+  width: 640,
+} as const;
+
+const CARD_COLUMN = { display: 'flex', flexDirection: 'column', gap: 8 } as const;
+
+export const CardsInARowEndLevel: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders two cards side by side, each under its heading in a grid column, that ' +
+          'fill the rest of their column (`fill`). One has a short description and an author row as its ' +
+          'children, the other a long description and a row of actions. The cards end level, ' +
+          'their words start on one line, and the author row and the actions sit on one line ' +
+          'at the bottom edge.',
+      },
+    },
+  },
+  render: () => (
+    <div style={CARD_GRID}>
+      <div className='card-column' style={CARD_COLUMN}>
+        <ReqoreH4>Easiest to start</ReqoreH4>
+        <ReqoreCallout
+          className='card-short'
+          fill
+          flat={false}
+          icon='SeedlingLine'
+          label='Sync new orders'
+          description='Copies each new order to the warehouse.'
+        >
+          <ReqoreControlGroup className='card-footer' spaceBetween fluid>
+            <ReqoreSpan size='small'>By the integrations team</ReqoreSpan>
+            <ReqoreSpan size='small'>4.8 (32)</ReqoreSpan>
+          </ReqoreControlGroup>
+        </ReqoreCallout>
+      </div>
+      <div className='card-column' style={CARD_COLUMN}>
+        <ReqoreH4>Made for your apps</ReqoreH4>
+        <ReqoreCallout
+          className='card-long'
+          fill
+          flat={false}
+          icon='PlugLine'
+          label='Reconcile invoices'
+          description={
+            'Matches each paid invoice in the accounting app with its order, flags the ones ' +
+            'that differ, and sends a summary to the finance channel at the end of the day.'
+          }
+          actions={[{ label: 'Open' }, { label: 'Install', intent: 'info' }]}
+        />
+      </div>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const [short, long] = await waitFor(() => {
+      const found = ['.card-short', '.card-long'].map((selector) =>
+        canvasElement.querySelector<HTMLElement>(selector)
+      );
+      expect(found.every(Boolean)).toBe(true);
+      return found as HTMLElement[];
+    });
+    const box = (element: Element) => element.getBoundingClientRect();
+    // each fills the rest of its column, under its heading
+    for (const card of [short, long]) {
+      const column = card.closest('.card-column')!;
+      const heading = column.querySelector('h4')!;
+      await expect(Math.abs(box(card).bottom - box(column).bottom)).toBeLessThanOrEqual(1);
+      await expect(box(card).top).toBeGreaterThan(box(heading).bottom);
+    }
+    await expect(Math.abs(box(short).height - box(long).height)).toBeLessThanOrEqual(1);
+    // the words start together
+    const labelTop = (card: Element) => box(card.querySelector('.reqore-callout-label')!).top;
+    await expect(Math.abs(labelTop(short) - labelTop(long))).toBeLessThanOrEqual(1);
+    // the last rows sit at the bottom edge, on one line
+    const footer = short.querySelector('.reqore-callout-content')!;
+    const actions = long.querySelector('.reqore-callout-action-row')!;
+    await expect(Math.abs(box(footer).bottom - box(actions).bottom)).toBeLessThanOrEqual(1);
+    const padding = parseFloat(getComputedStyle(short).paddingBottom);
+    await expect(box(short).bottom - box(footer).bottom).toBeLessThanOrEqual(padding + 2);
+    // with room above it: the short card's footer is well below its description
+    const description = short.querySelector('.reqore-callout-description')!;
+    await expect(box(footer).top - box(description).bottom).toBeGreaterThan(20);
   },
 };

@@ -32,6 +32,7 @@ export interface IReqoreOptions
     | 'dialogWidth'
     | 'dialogBlur'
     | 'panel'
+    | 'drawers'
     | 'schedule'
   > {
   withSidebar?: boolean;
@@ -181,13 +182,15 @@ const ReqoreUIProvider: React.FC<IReqoreUIProviderProps> = memo(
     const _theme: Partial<IReqoreTheme> = useMemo(() => cloneDeep(theme || {}), [theme]);
     const _defaultTheme: IReqoreTheme = useMemo(() => cloneDeep(DEFAULT_THEME), []);
     const rebuiltTheme: IReqoreTheme = useMemo(
-      () => buildTheme(merge(_defaultTheme, _theme)),
+      // A new object for each theme given, and the same one until then: whatever reads the theme draws again
+      // when its identity changes, and the provider draws once more itself as soon as its portal is there.
+      () => ({ ...buildTheme(merge(_defaultTheme, _theme)) }),
       [_defaultTheme, _theme]
     );
 
     return (
       <>
-        <ThemeContext.Provider value={{ ...rebuiltTheme }}>
+        <ThemeContext.Provider value={rebuiltTheme}>
           <ReqoreThemeProvider>
             <GlobalStyle $customPortalId={options?.customPortalId} />
           </ReqoreThemeProvider>

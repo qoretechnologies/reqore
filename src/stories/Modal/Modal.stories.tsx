@@ -19,6 +19,7 @@ import {
 } from '../../index';
 import { StoryMeta } from '../utils';
 import { FlatArg, IntentArg, argManager } from '../utils/args';
+import { withTheCaptureSheetLifted } from '../utils/captureSheet';
 import { expectLabelsClearTheirCorners } from '../utils/cornerClearance';
 import { dragPointer } from '../utils/pointer';
 import { requiredElement } from '../utils/required';
@@ -330,16 +331,10 @@ export const SetsThePageBehindItBack: Story = {
   ),
   play: async () => {
     await _testsWaitForText('The dialog in front of the page.');
-    /* The screenshot tool turns every backdrop-filter off for its capture (headless Chromium draws one
-       black) and leaves that sheet on the page, so a story played after a captured one reads none.
-       This story measures the dialog's own CSS: it takes the sheet out for the check and puts it back
-       for the capture. */
-    const captureOverrides = document.getElementById('__qlip-capture-style-overrides');
-    const captureOverridesHost = captureOverrides?.parentNode;
-    captureOverrides?.remove();
-    try {
+    // the dialog's own backdrop filter, read with the capture's stylesheet off the page
+    await withTheCaptureSheetLifted(() =>
       // one an earlier story left open may sit beside it; this dialog's is the blurred one
-      await waitFor(
+      waitFor(
         () =>
           expect(
             Array.from(document.querySelectorAll<HTMLElement>('.reqore-drawer-backdrop')).map(
@@ -347,10 +342,8 @@ export const SetsThePageBehindItBack: Story = {
             )
           ).toContain('blur(5px)'),
         { timeout: 5000 }
-      );
-    } finally {
-      if (captureOverrides && captureOverridesHost) captureOverridesHost.appendChild(captureOverrides);
-    }
+      )
+    );
   },
 };
 

@@ -2,6 +2,7 @@
 import { isEqual, pick } from 'lodash';
 import { ReactElement, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { TSizes } from '../../constants/sizes';
+import { getTextMeasuringContext } from '../../helpers/measureText';
 import styled from '../../helpers/styled';
 import ReqoreButton from '../Button';
 import { IReqoreTableColumn, IReqoreTableRowData, TReqoreTableCellAction } from './index';
@@ -49,19 +50,6 @@ const StyledFoldedActionsProbe = styled.div`
     align-items: flex-start;
   }
 `;
-
-let canvas: HTMLCanvasElement | undefined;
-
-/** One canvas for every measurement: allocating it is the expensive part. */
-const getCanvasContext = (): CanvasRenderingContext2D | null => {
-  try {
-    canvas = canvas ?? document.createElement('canvas');
-
-    return canvas.getContext('2d');
-  } catch {
-    return null;
-  }
-};
 
 export interface IUseFoldedActionWidths {
   /** Each folded column's width for its words, by column id; `Infinity` where they cannot be measured. */
@@ -125,7 +113,7 @@ export const useFoldedActionWidths = (
       const text = button?.querySelector<HTMLElement>(
         '.reqore-button-text-content:not([aria-hidden])'
       );
-      const context = !unmeasurable && text ? getCanvasContext() : null;
+      const context = !unmeasurable && text ? getTextMeasuringContext() : null;
 
       if (!button || !text || !context) {
         next[dataId] = Infinity;

@@ -10,6 +10,7 @@ import {
   TSizes,
 } from '../../constants/sizes';
 import { getTextSize } from '../../helpers/typeScale';
+import { pressOnEnterOrSpace } from '../../helpers/press';
 import { IReqoreTheme } from '../../constants/theme';
 import { changeLightness, getFocusRingColor, getReadableColor } from '../../helpers/colors';
 import styled, { omitStyleProps } from '../../helpers/styled';
@@ -597,7 +598,6 @@ interface ITimelineItemRendererProps {
   stacked?: boolean;
   onToggle: (event: React.MouseEvent) => void;
   onItemClick: (item: IReqoreTimelineItem) => void;
-  onKeyDown: (event: React.KeyboardEvent, item: IReqoreTimelineItem) => void;
 }
 
 const TITLE_STYLE: React.CSSProperties = { fontWeight: 500 };
@@ -618,7 +618,6 @@ const TimelineItemRenderer = memo(
     stacked,
     onToggle,
     onItemClick,
-    onKeyDown,
   }: ITimelineItemRendererProps) => {
     const itemTheme = useReqoreTheme('main', customTheme, item.intent || intent);
     const isClickable = !!item.onClick && !item.disabled;
@@ -640,7 +639,7 @@ const TimelineItemRenderer = memo(
         disabled={item.disabled}
         aria-disabled={item.disabled || undefined}
         onClick={() => onItemClick(item)}
-        onKeyDown={(e) => onKeyDown(e, item)}
+        onKeyDown={isClickable ? pressOnEnterOrSpace : undefined}
         tabIndex={isClickable ? 0 : undefined}
         role='listitem'
         aria-current={item.highlighted ? 'step' : undefined}
@@ -829,12 +828,7 @@ const CollapsedRunRenderer = memo(
         isLast={isLast}
         $stacked={stacked}
         onClick={onToggle}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            onToggle();
-          }
-        }}
+        onKeyDown={pressOnEnterOrSpace}
         tabIndex={0}
         role='listitem'
         className='reqore-timeline-item reqore-timeline-collapsed-run'
@@ -970,13 +964,6 @@ const ReqoreTimeline = memo(
 
       const handleItemClick = useCallback((item: IReqoreTimelineItem) => {
         if (item.onClick && !item.disabled) {
-          item.onClick();
-        }
-      }, []);
-
-      const handleKeyDown = useCallback((event: React.KeyboardEvent, item: IReqoreTimelineItem) => {
-        if ((event.key === 'Enter' || event.key === ' ') && item.onClick && !item.disabled) {
-          event.preventDefault();
           item.onClick();
         }
       }, []);
@@ -1153,7 +1140,6 @@ const ReqoreTimeline = memo(
                 stacked={stacked}
                 onToggle={row.onToggle}
                 onItemClick={handleItemClick}
-                onKeyDown={handleKeyDown}
               />
             );
           })}

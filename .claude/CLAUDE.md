@@ -474,5 +474,12 @@ const StyledButton = styled.button<IReqoreButtonStyle>`
   transform ending is no resize, so nothing measured again); `clientWidth` hid it only by rounding. How to apply: a
   measuring effect in a component that can sit in a modal or a drawer takes the scale once and divides every box
   width and position by it; at rest the scale is 1 and fractions are kept. The bottom bar's least-width check
-  (`getBottomActionsLeastWidth` against `clientWidth`) still mixes the two. Gate: `Dialogs/Modal · A Two Line Title
-  Keeps Its Close Beside It On A Phone`.
+  (`getBottomActionsLeastWidth`) reads its buttons the same way. Gates: `Dialogs/Modal · A Two Line Title Keeps Its
+  Close Beside It On A Phone` and `__tests__/panelBottomActionsLeastWidth.test.ts` (a bar scaling in).
+- **2026-12-17 — A styled component never selects its own siblings with `& + &` or `& ~ &`.** Why: styled-components
+  writes the second `&` as the component's one class, not the class of the props it was drawn with, so the rule of
+  every instance on a page reaches the siblings of every other, and the instance injected last wins: two panels with
+  dividers on one page took one gap. jsdom does not show it with one instance on the page. How to apply: give a child
+  where it stands as a prop (`$first`, `$last`, as `ReqorePanel`'s `dividers` rows are given), or select on the
+  instance's own class (`&:not(:first-child)`). Gate: `__tests__/noSiblingSelectorOfItsOwnComponent.test.ts`, and a
+  unit test with two instances on one page wherever a component's rule depends on its props.

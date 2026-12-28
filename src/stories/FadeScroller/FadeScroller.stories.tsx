@@ -543,3 +543,135 @@ export const Marquee: Story = {
     </div>
   ),
 };
+
+
+/* Two cards in view: each card's width is worked out from the row's gap, as a rail of whole cards
+   is (the row less one gap, halved). The scale has no 12px step, so the gap is given in px. */
+const RAIL_GAP = 12;
+
+export const AGapInPxLaysOutWholeCards: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a 360px row of five stat cards whose widths are worked out from a 12px gap (`gap={12}`, a step the size scale lacks), stretched to one height: exactly two whole cards show, the third starts past the right edge under its fade.',
+      },
+    },
+  },
+  render: () => (
+    <NarrowWrapper>
+      <ReqoreFadeScroller gap={RAIL_GAP} verticalAlign='stretch' className='story-rail'>
+        {ALL_CARDS.map((card) => (
+          <ReqoreStatistic
+            key={card.label}
+            label={card.label}
+            value={card.value}
+            suffix={card.suffix}
+            intent={card.intent}
+            icon={card.icon}
+            flat={false}
+            padded
+            rounded
+            className='story-rail-card'
+            style={{ width: `calc((100% - ${RAIL_GAP}px) / 2)` }}
+          />
+        ))}
+      </ReqoreFadeScroller>
+    </NarrowWrapper>
+  ),
+  play: async ({ canvasElement }) => {
+    const rail = await waitFor(() => {
+      const found = canvasElement.querySelector<HTMLElement>('.story-rail');
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    const row = rail.querySelector<HTMLElement>('.reqore-fade-scroller-content')!;
+
+    await waitFor(() => {
+      const cards = Array.from(rail.querySelectorAll<HTMLElement>('.story-rail-card')).map(
+        (card) => card.getBoundingClientRect()
+      );
+      const edge = row.getBoundingClientRect().right;
+
+      expect(getComputedStyle(row).columnGap).toBe(`${RAIL_GAP}px`);
+      expect(cards[1].left - cards[0].right).toBeCloseTo(RAIL_GAP, 0);
+      // the second card ends at the row's edge; the third starts one gap past it
+      expect(Math.abs(cards[1].right - edge)).toBeLessThan(1);
+      expect(cards[2].left - edge).toBeCloseTo(RAIL_GAP, 0);
+      expect(rail.classList.contains('reqore-fade-scroller-fade-right')).toBe(true);
+    });
+  },
+};
+
+const MAPPING_FIELDS = Array.from({ length: 14 }, (_, index) => `field_${index + 1}`);
+
+export const FillsItsColumn: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a 320px by 260px column holding a heading and a scroller given `fill` and `verticalAlign="stretch"`. The scroller takes the rest of the column down to its bottom edge, and the two 220px lists inside it take its full height and scroll on their own. The right edge fades where the second list runs past it.',
+      },
+    },
+  },
+  render: () => (
+    <div
+      className='story-fill-column'
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        width: 320,
+        height: 260,
+        border: '1px dashed #777',
+      }}
+    >
+      <ReqoreP style={{ padding: 8, margin: 0 }}>Mapping</ReqoreP>
+      <ReqoreFadeScroller fill verticalAlign='stretch' gapSize='big'>
+        <div className='story-fill-page' style={{ display: 'flex', gap: 12 }}>
+          {['Inputs', 'Outputs'].map((side) => (
+            <div
+              key={side}
+              className='story-fill-list'
+              style={{
+                width: 220,
+                overflowY: 'auto',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+              }}
+            >
+              {MAPPING_FIELDS.map((field) => (
+                <ReqoreTag key={field} label={`${side.toLowerCase()}.${field}`} fixed />
+              ))}
+            </div>
+          ))}
+        </div>
+      </ReqoreFadeScroller>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const column = await waitFor(() => {
+      const found = canvasElement.querySelector<HTMLElement>('.story-fill-column');
+      expect(found?.querySelector('.story-fill-list')).toBeTruthy();
+      return found!;
+    });
+    const scroller = column.querySelector<HTMLElement>('.reqore-fade-scroller')!;
+    const row = scroller.querySelector<HTMLElement>('.reqore-fade-scroller-content')!;
+    const page = column.querySelector<HTMLElement>('.story-fill-page')!;
+    const list = column.querySelector<HTMLElement>('.story-fill-list')!;
+
+    await waitFor(() => {
+      const box = column.getBoundingClientRect();
+      const bottom = box.top + column.clientTop + column.clientHeight;
+      const rowInner = row.clientHeight - parseFloat(getComputedStyle(row).paddingBottom);
+
+      // the scroller reaches the column's bottom, and the page takes the row's height
+      expect(Math.abs(scroller.getBoundingClientRect().bottom - bottom)).toBeLessThan(1);
+      expect(Math.abs(page.getBoundingClientRect().height - rowInner)).toBeLessThan(1);
+      // the lists scroll, not the column
+      expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
+      expect(column.scrollHeight).toBeLessThanOrEqual(column.clientHeight);
+      expect(scroller.classList.contains('reqore-fade-scroller-fade-right')).toBe(true);
+    });
+  },
+};

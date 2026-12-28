@@ -11,6 +11,7 @@ import React, {
 import { css } from 'styled-components';
 import { reqoreMedia } from '../../constants/breakpoints';
 import styled from '../../helpers/styled';
+import { pressOnEnterOrSpace } from '../../helpers/press';
 import {
   clearCorner,
   GAP_FROM_SIZE,
@@ -25,7 +26,7 @@ import {
   getMainBackgroundColor,
   getPanelBackgroundColor,
   getPanelHairlineColor,
-  getReadableColor,
+  getReadableColorOnFill,
   getSecondaryTextEffect,
 } from '../../helpers/colors';
 import { getOneLessSize } from '../../helpers/utils';
@@ -53,7 +54,8 @@ import { ReqoreTooltipComponent } from '../TooltipComponent';
 export interface IReqoreAccordionItem {
   /**
    * Unique identifier for the item. It holds the item's open state, so an item that appears or goes
-   * away before it moves no other item's; an item without one is held by its index.
+   * away before it moves no other item's; an item without one is held by its index. It is also
+   * the item's `data-reqore-accordion-item-id`, so a host can find the item, or scroll to it.
    */
   id?: string;
   /** Title displayed in the header */
@@ -215,7 +217,8 @@ const StyledAccordionHeader = styled.div<IStyledAccordionHeader>`
     }
     return rgba(changeLightness(getMainBackgroundColor(theme), 0.03), opacity);
   }};
-  color: ${({ theme }) => getReadableColor(theme, undefined, undefined, true)};
+  color: ${({ theme, opacity = 1, minimal }) =>
+    getReadableColorOnFill(theme, true, !minimal && opacity > 0)};
   font-size: ${({ size, theme }) => getTextSize(theme, size)}px;
 
   ${StyledIconWrapper} {
@@ -294,7 +297,7 @@ const StyledAccordionContentBody = styled.div<{
     return `${PADDING_FROM_SIZE[size] * 3}px ${sides}px`;
   }};
   font-size: ${({ size, theme }) => getTextSize(theme, size)}px;
-  color: ${({ theme }) => getReadableColor(theme, undefined, undefined, true)};
+  color: ${({ theme }) => getReadableColorOnFill(theme, true)};
   background-color: ${({ theme }) => rgba(getPanelBackgroundColor(theme), 1)};
   border-top: 1px solid ${({ theme }) => changeLightness(getMainBackgroundColor(theme), 0.05)};
 `;
@@ -317,7 +320,6 @@ interface IAccordionItemRendererProps {
   cornerInset: number;
   contentInset?: IReqoreAccordionProps['contentInset'];
   onToggle: (index: number) => void;
-  onKeyDown: (event: React.KeyboardEvent, index: number) => void;
 }
 
 /** What an item's open state is kept by: its `id`, or its index when it has none. */
@@ -343,7 +345,6 @@ const AccordionItemRenderer = memo(
     cornerInset,
     contentInset,
     onToggle,
-    onKeyDown,
   }: IAccordionItemRendererProps) => {
     const itemIntent = item.intent || intent;
     const itemTheme = useReqoreTheme('main', customTheme, itemIntent);
@@ -395,6 +396,7 @@ const AccordionItemRenderer = memo(
         rounded={rounded}
         opacity={effectiveOpacity}
         className='reqore-accordion-item'
+        data-reqore-accordion-item-id={item.id}
       >
         <StyledAccordionHeader
           theme={itemTheme}
@@ -407,7 +409,7 @@ const AccordionItemRenderer = memo(
           opacity={effectiveOpacity}
           $cornerInset={cornerInset}
           onClick={() => onToggle(index)}
-          onKeyDown={(e) => onKeyDown(e, index)}
+          onKeyDown={pressOnEnterOrSpace}
           tabIndex={isItemDisabled ? undefined : 0}
           role='button'
           aria-expanded={isOpen}
@@ -549,16 +551,6 @@ export const ReqoreAccordion = memo(
         [allowMultiple, controlled, disabled, isItemOpen, items, onItemToggle]
       );
 
-      const handleKeyDown = useCallback(
-        (event: React.KeyboardEvent, index: number) => {
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            handleToggle(index);
-          }
-        },
-        [handleToggle]
-      );
-
       const transformedEffect: IReqoreEffect = useMemo(() => {
         if (!effect) return undefined;
 
@@ -618,7 +610,6 @@ export const ReqoreAccordion = memo(
               cornerInset={cornerInset}
               contentInset={contentInset}
               onToggle={handleToggle}
-              onKeyDown={handleKeyDown}
             />
           ))}
         </ReqoreTooltipComponent>

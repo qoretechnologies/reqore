@@ -9,7 +9,7 @@ import {
   changeLightness,
   getMainBackgroundColor,
   getPanelHairlineColor,
-  getReadableColor,
+  getReadableColorOnFill,
   getSecondaryTextEffect,
 } from '../../helpers/colors';
 import {
@@ -51,6 +51,7 @@ import ReqoreRowActionsMenu, {
   rowLabelText,
   TReqoreNarrowRowActions,
 } from '../RowActionsMenu';
+import { ReqoreRowText } from '../RowText';
 import { ReqoreTooltipComponent } from '../TooltipComponent';
 
 export interface IReqoreSeverityRowAction
@@ -238,7 +239,9 @@ const StyledRow = styled(StyledEffect).withConfig({
         )}`};
   align-items: ${({ $verticalAlign }) => $verticalAlign};
   width: ${({ $fluid }) => ($fluid ? '100%' : 'auto')};
-  color: ${({ theme }) => getReadableColor(theme, undefined, undefined, true)};
+  // an intent's tint or a transparent row paints none of the theme's main under its words
+  color: ${({ theme, $intent, $transparent }) =>
+    getReadableColorOnFill(theme, true, !$intent && !$transparent)};
   transition: background-color 0.15s ease-out;
 
   /* Narrow-container layout — driven by a data-narrow attribute
@@ -396,28 +399,6 @@ const StyledLabelLine = styled.div<{ $wrap: boolean }>`
   font-weight: 500;
 `;
 
-// `text-overflow: ellipsis` only works on the actual text-bearing element,
-// not its wrapper. Cascade the ellipsis CSS into the child <ReqoreP>/<ReqoreSpan>
-// so the `…` glyph actually appears, while keeping the wrapper itself a flex
-// item that can shrink (`min-width: 0; flex: 1 1 auto`) inside its parent.
-const StyledTextSlot = styled.div<{ $wrap: boolean }>`
-  min-width: 0;
-  ${({ $wrap }) =>
-    !$wrap &&
-    css`
-      flex: 1 1 auto;
-      overflow: hidden;
-
-      & > * {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        display: block;
-        max-width: 100%;
-      }
-    `}
-`;
-
 const ReqoreSeverityRow = memo(
   forwardRef<HTMLDivElement, IReqoreSeverityRowProps>(
     (
@@ -456,6 +437,9 @@ const ReqoreSeverityRow = memo(
     ) => {
       const theme = useReqoreTheme('main', customTheme, undefined, undefined, inheritCustomTheme);
       const secondarySize = useMemo(() => getOneLessSize(size), [size]);
+      /* A row aligned to its label's first line needs that line as tall as the label's own text: the mark and
+         the actions sit on it. */
+      const titleLineSize = verticalAlign === 'start' ? size : undefined;
       const descriptionTextEffect = useMemo(
         (): IReqoreEffect => ({ ...getSecondaryTextEffect(theme, 0.6), ...descriptionEffect }),
         [theme, descriptionEffect]
@@ -586,18 +570,18 @@ const ReqoreSeverityRow = memo(
                 {hasLeading && !leadingColumn && !leadingAbove ? (
                   <StyledLeadingGroup className='reqore-severity-row-leading'>
                     {leading}
-                    <StyledTextSlot $wrap={wrap}>
+                    <ReqoreRowText wrap={wrap} size={titleLineSize}>
                       <ReqoreSpan size={size} effect={labelEffect}>
                         {label}
                       </ReqoreSpan>
-                    </StyledTextSlot>
+                    </ReqoreRowText>
                   </StyledLeadingGroup>
                 ) : (
-                  <StyledTextSlot $wrap={wrap}>
+                  <ReqoreRowText wrap={wrap} size={titleLineSize}>
                     <ReqoreSpan size={size} effect={labelEffect}>
                       {label}
                     </ReqoreSpan>
-                  </StyledTextSlot>
+                  </ReqoreRowText>
                 )}
                 {hasBadge && (
                   <ButtonBadge
@@ -608,7 +592,7 @@ const ReqoreSeverityRow = memo(
                 )}
               </StyledLabelLine>
               {description && (
-                <StyledTextSlot $wrap={wrap}>
+                <ReqoreRowText wrap={wrap}>
                   <ReqoreP
                     as={getReqoreTextElement(description)}
                     size={secondarySize}
@@ -617,7 +601,7 @@ const ReqoreSeverityRow = memo(
                   >
                     {description}
                   </ReqoreP>
-                </StyledTextSlot>
+                </ReqoreRowText>
               )}
             </StyledBody>
             {actionsAsMenu && (

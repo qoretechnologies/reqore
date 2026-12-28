@@ -1,5 +1,12 @@
 import { createPortal } from 'react-dom';
-import React, { createContext, ReactElement, useCallback, useContext, useState } from 'react';
+import React, {
+  createContext,
+  ReactElement,
+  useCallback,
+  useContext,
+  useDeferredValue,
+  useState,
+} from 'react';
 import { useUpdateEffect } from 'react-use';
 import { css } from 'styled-components';
 import { ReqoreErrorBoundary } from '../..';
@@ -67,6 +74,13 @@ export interface IReqoreTabsProps extends IReqoreComponent, React.HTMLAttributes
   intent?: TReqoreIntent;
   unMountOnTabChange?: boolean;
   loadingIconType?: IWithReqoreLoading['loadingIconType'];
+  /**
+   * The row marks a clicked tab at once, and the content follows at a low priority
+   * (`useDeferredValue`): a tab whose content is slow, or waits for its data, keeps the content
+   * it replaces on screen, dimmed and `aria-busy`, until its own is ready, and never holds the
+   * row. `false` draws the content in the same update as the row, so a slow tab holds the page
+   * until it is drawn. Default `true`.
+   */
   useReactTransition?: boolean;
   /**
    * Props forwarded to the `ReqoreMenu` that hosts tabs which overflowed into
@@ -96,6 +110,18 @@ export interface IReqoreTabsProps extends IReqoreComponent, React.HTMLAttributes
    * listing every folded tab is as wide as they are and makes no room.
    */
   overflowLabel?: TReqoreTabsOverflowLabel;
+  /**
+   * What the row does with tabs that do not fit on its line. `'menu'` (the default): they fold into
+   * a "More" tab, as before. `'wrap'`: none is folded; the row wraps onto more lines, and a tab wider
+   * than the row shrinks to it, its label cut by an ellipsis (or wrapped, with `wrapTabNames`). A
+   * vertical list has no line to run out of and ignores it.
+   */
+  overflow?: 'menu' | 'wrap';
+  /**
+   * The tab list (`.reqore-tabs-list`), for a host that measures it or brings a tab's content into
+   * view below it. `null` while the list is not drawn (`hideTabsList`).
+   */
+  listRef?: React.Ref<HTMLDivElement>;
   /**
    * When true the tab strip is not rendered at all — the tabs component
    * behaves as a bare content switcher driven only by `activeTab`. Use this
@@ -171,12 +197,20 @@ const ReqoreTabs = ({
   overflowMenuProps,
   overflowPopoverProps,
   overflowLabel,
+  overflow,
+  listRef,
   hideTabsList,
   tabRow,
   errorBoundaryOptions,
   ...rest
 }: IReqoreTabsProps) => {
   const [_activeTab, setActiveTab] = useState<string | number>(activeTab || tabs[0].id);
+  /* The row reads the tab just chosen; the content follows it at a low priority, so a slow tab's
+     content keeps the one it replaces on screen until it is ready. Both a click and a controlled
+     `activeTab` move the row at once: the click is no longer what waits. */
+  const deferredTab = useDeferredValue(_activeTab);
+  const shownTab = useReactTransition ? deferredTab : _activeTab;
+  const waiting = shownTab !== _activeTab;
 
   useUpdateEffect(() => {
     if (activeTab || activeTab === 0) {
@@ -227,6 +261,8 @@ const ReqoreTabs = ({
       overflowMenuProps={overflowMenuProps}
       overflowPopoverProps={overflowPopoverProps}
       overflowLabel={overflowLabel}
+      overflow={overflow}
+      listRef={listRef}
     />
   );
 
@@ -251,17 +287,19 @@ const ReqoreTabs = ({
         {React.Children.map(children, (child) =>
           child &&
           tabs.find((tab) => tab.id === child.props?.tabId)?.show !== false &&
-          (child.props?.tabId === _activeTab || !unMountOnTabChange) ? (
+          (child.props?.tabId === shownTab || !unMountOnTabChange) ? (
             <ParentTabRow.Provider
               key={child.props.tabId}
-              value={host && child.props.tabId === _activeTab ? slot : null}
+              value={host && child.props.tabId === shownTab ? slot : null}
             >
               {React.cloneElement(child, {
                 padded: child.props?.padded || tabsPadding,
                 style:
-                  child.props.tabId === _activeTab
+                  child.props.tabId === shownTab
                     ? child.props.style
                     : { ...(child.props.style || {}), display: 'none' },
+                // the content on screen while the chosen tab's is on its way
+                ...(waiting && child.props.tabId === shownTab ? { 'aria-busy': true } : {}),
               })}
             </ParentTabRow.Provider>
           ) : null

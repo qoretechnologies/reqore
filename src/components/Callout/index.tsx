@@ -1,5 +1,5 @@
 import { rgba } from 'polished';
-import { forwardRef, memo, useMemo } from 'react';
+import { forwardRef, isValidElement, memo, useMemo } from 'react';
 import { css } from 'styled-components';
 import { reqoreMedia } from '../../constants/breakpoints';
 import styled, { omitStyleProps, REQORE_CONTROL_GROUP_CHILD_PROPS } from '../../helpers/styled';
@@ -14,7 +14,12 @@ import {
   getReadableColor,
   getSecondaryTextEffect,
 } from '../../helpers/colors';
-import { getOneLessSize, resolveAccentSize, TReqorePadded } from '../../helpers/utils';
+import {
+  getOneLessSize,
+  resolveAccentSize,
+  TReqorePadded,
+  withStoppedPropagation,
+} from '../../helpers/utils';
 import { useReqoreTheme } from '../../hooks/useTheme';
 import { DisabledElement, RaisedElement } from '../../styles';
 import {
@@ -31,12 +36,18 @@ import {
 } from '../../types/global';
 import { IReqoreIconName } from '../../types/icons';
 import ReqoreButton, { ButtonBadge, IReqoreButtonProps, TReqoreBadge } from '../Button';
-import ReqoreControlGroup from '../ControlGroup';
+import ReqoreControlGroup, { IReqoreControlGroupProps } from '../ControlGroup';
 import { IReqoreEffect, StyledEffect, StyledTextEffect, TReqoreEffectColor } from '../Effect';
 import ReqoreIcon, { IReqoreIconProps } from '../Icon';
 import { getReqoreTextElement, ReqoreP } from '../Paragraph';
 import { ReqoreSpan } from '../Span';
 import { ReqoreTooltipComponent } from '../TooltipComponent';
+
+/** A button under a callout's words: a label and the props of a `ReqoreButton`. */
+export interface IReqoreCalloutAction extends Omit<IReqoreButtonProps, 'children'> {
+  /** Visible button label. */
+  label?: string;
+}
 
 export interface IReqoreCalloutProps
   extends React.HTMLAttributes<HTMLDivElement>,
@@ -56,6 +67,14 @@ export interface IReqoreCalloutProps
    * a description under it the icon sits on the label line.
    */
   label?: React.ReactNode;
+  /**
+   * Fills its host's height, as a panel's `fill` does (`height: 100%` and `flex: 1`): two cards
+   * side by side in a grid or a row end level. Its words stay at the top, and its last row (what it
+   * draws under its words: its `children` or its `actions`) sits at its bottom edge, so a footer
+   * row (an author, a rating, a button row) lines up across the cards. A control group given
+   * `fill` hands it on, as it does to a panel. Default `false`.
+   */
+  fill?: boolean;
   /** Effect applied to the label. */
   labelEffect?: IReqoreEffect;
   /**
@@ -133,7 +152,27 @@ export interface IReqoreCalloutProps
    * scale the padding independently from the callout's text scale.
    */
   paddingSize?: TSizes;
+  /**
+   * What to do about what the callout says: buttons on a row of their own under its words (the
+   * label, the description and the children), starting on the words' edge, not under the icon,
+   * and wrapping to more lines where they do not fit. Each is a label and the props of a
+   * `ReqoreButton`, at the callout's size, disabled with it, and a press on one is never a press
+   * on the callout. Any other node (a control of the host's own) goes on the row as it is.
+   */
+  actions?: IReqoreCalloutAction[] | React.ReactNode;
+  /**
+   * Props for the row of actions, a `ReqoreControlGroup` (wrapping, `gapSize` small):
+   * `horizontalAlign='flex-end'` to right-align it, `gapSize`, `className`, `style`.
+   */
+  actionsProps?: Partial<IReqoreControlGroupProps>;
 }
+
+/** Whether `actions` is a list of buttons to draw, not a node of the host's own. */
+const isCalloutActionList = (
+  actions: IReqoreCalloutProps['actions']
+): actions is IReqoreCalloutAction[] =>
+  Array.isArray(actions) &&
+  actions.every((action) => !!action && typeof action === 'object' && !isValidElement(action));
 
 interface IStyledCalloutProps
   extends Omit<IReqoreCalloutProps, 'transparent' | 'raised' | 'accentSize'> {
@@ -152,6 +191,8 @@ interface IStyledCalloutProps
   /** The callout's inner corner radius, or 0 when it draws no corner. Its padded sides are at
    *  least this, so the icon and the label start clear of the curve (`clearCorner`). */
   $cornerInset?: number;
+  /** It fills its host's height (`fill`). */
+  $fillHost?: boolean;
 }
 
 // Its styling flags, and the layout flags a containing `ReqoreControlGroup` hands it, are not
@@ -241,6 +282,16 @@ const StyledCallout = styled(StyledEffect).withConfig({
      a row, but it never grows along the host's main axis. Growing (\`flex: 1\`) filled a row's width, and in a column
      host it filled the column's whole height instead, so a fluid callout in a dialog body stood a screen tall. */
   flex: ${({ fluid }) => (fluid ? '0 1 auto' : '0 0 auto')};
+  ${({ $fillHost }) =>
+    $fillHost
+      ? css`
+          /* \`fill\` asks for the growing \`fluid\` never does: a panel's fill, the host's height and
+             the rest of a column it shares. Its padding is inside that height. */
+          box-sizing: border-box;
+          height: 100%;
+          flex: 1;
+        `
+      : undefined}
   transition:
     background-color 0.16s ease,
     transform 0.16s ease;
@@ -289,12 +340,38 @@ const StyledCallout = styled(StyledEffect).withConfig({
       : undefined}
 `;
 
-const StyledCalloutBody = styled.div`
+const StyledCalloutBody = styled.div<{ $fillHost?: boolean }>`
   display: flex;
   flex-flow: column;
   gap: 6px;
   flex: 1 1 auto;
   min-width: 0;
+
+  ${({ $fillHost }) =>
+    $fillHost &&
+    css`
+      /* The callout's height, whatever its icon is aligned to. Its words stay at the top and its
+         last row, what is drawn under them, goes to the bottom edge. */
+      align-self: stretch;
+
+      > .reqore-callout-action-row:last-child,
+      > .reqore-callout-content:last-child:not(:first-child) {
+        margin-top: auto;
+      }
+    `}
+`;
+
+/** The row of actions under a callout's words: a little more room above it than between them. */
+const StyledCalloutActionRow = styled.div<{ $size: TSizes; $fillHost?: boolean }>`
+  margin-top: ${({ $size }) => PADDING_FROM_SIZE[$size] / 2}px;
+  min-width: 0;
+
+  ${({ $fillHost, $size }) =>
+    $fillHost &&
+    css`
+      /* At the bottom edge (an auto margin), with the room above it it always has. */
+      padding-top: ${PADDING_FROM_SIZE[$size] / 2}px;
+    `}
 `;
 
 const StyledCalloutLabelRow = styled.div`
@@ -381,6 +458,9 @@ export const ReqoreCallout = memo(
         accentSize,
         padded = true,
         paddingSize,
+        actions,
+        actionsProps,
+        fill = false,
         ...rest
       },
       ref
@@ -398,14 +478,50 @@ export const ReqoreCallout = memo(
       const hasBadge = badge !== undefined && badge !== null;
       const hasIcon = !!icon || !!iconProps?.image;
       const hasStructuredContent = !!label || !!description;
-      // Exactly one piece of text beside the icon — see `StyledCallout`.
-      const loneText = !children && !!label !== !!description;
+      const hasActions = isCalloutActionList(actions)
+        ? actions.length > 0
+        : actions !== undefined && actions !== null && actions !== false;
+      // Exactly one piece of text beside the icon — see `StyledCallout`. A row of actions under
+      // it is more than one, and the icon stays on the first line.
+      const loneText = !children && !hasActions && !!label !== !!description;
       // The corner the padded sides clear: the radius less the border. A flat, transparent
       // callout has neither a surface nor an edge, so it draws no corner to clear.
       const cornerInset =
         rounded && (!flat || !transparent)
           ? Math.max(0, resolvePanelRadius(theme, rest.radiusSize, size) - (flat ? 0 : 1))
           : 0;
+
+      const actionRow = useMemo(
+        () =>
+          hasActions ? (
+            <StyledCalloutActionRow
+              $size={size}
+              $fillHost={fill}
+              className='reqore-callout-action-row'
+            >
+              <ReqoreControlGroup wrap gapSize='small' size={size} {...actionsProps}>
+                {isCalloutActionList(actions)
+                  ? actions.map(({ label: actionLabel, ...action }, index) => (
+                      <ReqoreButton
+                        key={index}
+                        size={size}
+                        customTheme={customTheme}
+                        // A disabled callout's actions are disabled, out of the tab order too.
+                        disabled={disabled}
+                        {...action}
+                        className={`${action.className || ''} reqore-callout-action`.trim()}
+                        // An action is a control: a press on it is never a press on the callout.
+                        onClick={withStoppedPropagation<HTMLButtonElement>(action.onClick)}
+                      >
+                        {actionLabel}
+                      </ReqoreButton>
+                    ))
+                  : actions}
+              </ReqoreControlGroup>
+            </StyledCalloutActionRow>
+          ) : null,
+        [hasActions, actions, actionsProps, size, customTheme, disabled, fill]
+      );
 
       const resolvedIconColor: TReqoreEffectColor = useMemo(() => {
         if (iconColor) return iconColor;
@@ -442,6 +558,7 @@ export const ReqoreCallout = memo(
           $paddingSize={paddingSize ?? size}
           $loneText={loneText}
           $cornerInset={cornerInset}
+          $fillHost={fill}
           className={`${className || ''} reqore-callout`}
         >
           {hasIcon && (
@@ -454,7 +571,7 @@ export const ReqoreCallout = memo(
             />
           )}
           {hasStructuredContent ? (
-            <StyledCalloutBody className='reqore-callout-body'>
+            <StyledCalloutBody className='reqore-callout-body' $fillHost={fill}>
               {label && (
                 <StyledCalloutLabelRow className='reqore-callout-label-row'>
                   <ReqoreSpan
@@ -500,6 +617,22 @@ export const ReqoreCallout = memo(
                 </StyledCalloutContent>
               )}
               {!label && hasBadge && <ButtonBadge size={size} content={badge} margin='none' />}
+              {actionRow}
+            </StyledCalloutBody>
+          ) : hasActions ? (
+            // Words and their actions in one column: the actions start where the words do
+            <StyledCalloutBody className='reqore-callout-body' $fillHost={fill}>
+              <StyledCalloutContent
+                as='div'
+                theme={theme}
+                size={size}
+                effect={contentEffect || {}}
+                className='reqore-callout-content'
+              >
+                {children}
+                {hasBadge && <ButtonBadge size={size} content={badge} margin='left' />}
+              </StyledCalloutContent>
+              {actionRow}
             </StyledCalloutBody>
           ) : (
             <StyledCalloutContent

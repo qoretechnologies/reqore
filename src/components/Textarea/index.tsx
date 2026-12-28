@@ -1,9 +1,10 @@
 import { nanoid } from 'nanoid';
 import { rgba } from 'polished';
-import React, { forwardRef, useCallback, useEffect, useRef, useState } from 'react';
+import React, { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { css } from 'styled-components';
 import { ReqoreDropdown, useReqoreTheme } from '../..';
 import { reqoreMedia } from '../../constants/breakpoints';
+import { CONTROL_ICON_OPACITY } from '../../constants/colors';
 import {
   resolveRadius,
   SIZE_TO_PX,
@@ -23,7 +24,14 @@ import { IReqoreAutoFocusRules, useAutoFocus } from '../../hooks/useAutoFocus';
 import { useCombinedRefs } from '../../hooks/useCombinedRefs';
 import { useReqoreProperty } from '../../hooks/useReqoreContext';
 import useAutosizeTextArea from '../../hooks/useTextareaAutoSize';
-import { DisabledElement, ReadOnlyElement } from '../../styles';
+import {
+  ActiveIconScale,
+  DisabledElement,
+  InactiveIconScale,
+  ReadOnlyElement,
+  TapAreaRoom,
+  TReqoreTapArea,
+} from '../../styles';
 import {
   IReqoreDisabled,
   IReqoreIntent,
@@ -32,8 +40,10 @@ import {
   IWithReqoreEffect,
   IWithReqoreTooltip,
 } from '../../types/global';
+import { IReqoreIconName } from '../../types/icons';
 import { IReqoreDropdownProps } from '../Dropdown';
-import { StyledEffect } from '../Effect';
+import { StyledEffect, TReqoreEffectColor } from '../Effect';
+import ReqoreIcon, { IReqoreIconProps } from '../Icon';
 import { IReqoreInputStyle } from '../Input';
 import ReqoreInputClearButton from '../InputClearButton';
 import { ReqoreKeyboardShortcut } from '../KeyboardShortcut';
@@ -79,6 +89,12 @@ export interface IReqoreTextareaProps
   onClearClick?: () => any;
   /** What the clear button is called, for a screen reader and a test (`Clear` unless given): a host's own words. */
   clearLabel?: string;
+  /**
+   * The clear button's area for a finger, where the primary pointer is coarse (its `tapArea`:
+   * `true` for 44px each way, or px of its own). The field stops clipping there, so the area
+   * reaches past its edge; with a mouse nothing changes.
+   */
+  clearButtonTapArea?: TReqoreTapArea;
   wrapperStyle?: React.CSSProperties;
   focusRules?: IReqoreAutoFocusRules;
   /**
@@ -99,12 +115,27 @@ export interface IReqoreTextareaProps
   keepTemplatesOpenWhileTyping?: boolean;
   transparent?: boolean;
   as?: React.ElementType;
+  /**
+   * An icon inside the field at its leading edge, on its first line, as `ReqoreInput`'s `icon`:
+   * the text and the placeholder start past it. A rich-text editor takes it too.
+   */
+  icon?: IReqoreIconName;
+  /** The icon's colour. */
+  iconColor?: TReqoreEffectColor;
+  /**
+   * Props for the icon (`ReqoreIcon`): its `icon` or `image` draws one where `icon` is not given.
+   */
+  iconProps?: IReqoreIconProps;
 }
 
 export interface IReqoreTextareaStyle extends IReqoreTextareaProps {
   theme: IReqoreTheme;
   hasClearButton?: boolean;
   _size?: TSizes;
+  /** Room past the field's edge for its clear button's tap area. */
+  $tapArea?: TReqoreTapArea;
+  /** An icon at the leading edge: the text starts past it. */
+  $hasIcon?: boolean;
 }
 
 // `width` and `height` size the wrapper through its styles; a `div` has neither attribute.
@@ -132,7 +163,31 @@ export const StyledTextareaWrapper = styled.div.withConfig({
 
     outline: 2px solid ${({ theme }) => getFocusRingColor(theme)};
     outline-offset: -2px;
+
+    .reqore-textarea-icon {
+      ${ActiveIconScale}
+    }
   }
+
+  ${({ $tapArea }) => TapAreaRoom($tapArea)}
+`;
+
+/* The icon at the leading edge, as wide as an input's and as tall as the field's first line with
+   its border and padding above and below it, so the icon sits on that line at every size. Drawn
+   after the field, so it is above it where the field is positioned (a rich-text editor's is), and
+   a press on it goes through to the field. */
+const StyledTextareaIcon = styled.div<{ $size: TSizes; $lineBox: number }>`
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: ${({ $size }) => SIZE_TO_PX[$size]}px;
+  height: ${({ $lineBox }) => $lineBox}px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  pointer-events: none;
+
+  ${InactiveIconScale}
 `;
 
 /**
@@ -146,6 +201,7 @@ export const StyledTextareaWrapper = styled.div.withConfig({
 export const REQORE_TEXTAREA_STYLE_PROPS = listReqoreStyleProps<
   TReqoreStylePropKeys<IReqoreTextareaStyle, React.TextareaHTMLAttributes<HTMLTextAreaElement>>
 >({
+  clearButtonTapArea: true,
   clearLabel: true,
   customTheme: true,
   effect: true,
@@ -155,6 +211,9 @@ export const REQORE_TEXTAREA_STYLE_PROPS = listReqoreStyleProps<
   focusRules: true,
   hasClearButton: true,
   height: true,
+  icon: true,
+  iconColor: true,
+  iconProps: true,
   inheritCustomTheme: true,
   intent: true,
   keepTemplatesOpenWhileTyping: true,
@@ -193,6 +252,8 @@ export const StyledTextarea = styled(StyledEffect).withConfig({
   padding: ${({ _size = 'normal' }) => TEXTAREA_PADDING_FROM_SIZE[_size]}px;
   padding-right: ${({ hasClearButton, _size = 'normal' }) =>
     hasClearButton ? `${SIZE_TO_PX[_size]}px` : undefined};
+  padding-left: ${({ $hasIcon, _size = 'normal' }) =>
+    $hasIcon ? `${SIZE_TO_PX[_size]}px` : undefined};
   min-height: ${({ _size = 'normal' }) => SIZE_TO_PX[_size]}px;
   line-height: ${({ _size = 'normal', theme }) =>
     SIZE_TO_PX[_size] - getControlTextSize(theme, _size as TSizes)}px;
@@ -277,6 +338,7 @@ function Textarea<T>(
     className,
     onClearClick,
     clearLabel,
+    clearButtonTapArea,
     fluid,
     tooltip,
     customTheme,
@@ -293,6 +355,9 @@ function Textarea<T>(
     templates,
     keepTemplatesOpenWhileTyping,
     rows = 1,
+    icon,
+    iconColor,
+    iconProps,
     ...rest
   }: T & IReqoreTextareaProps,
   ref
@@ -310,6 +375,22 @@ function Textarea<T>(
   const [_value, setValue] = useState(value || '');
   const [popoverData, setPopoverData] = useState<IPopoverControls>(null);
   const uuid = useRef(nanoid());
+  const hasIcon = !!(icon || iconProps?.icon || iconProps?.image);
+  /* The field's first line with its top border and padding on both sides: the box the icon is
+     centred in. Its line is its own, or one its style gives (a rich-text editor's, in px). */
+  const ownLineHeight = rest.style?.lineHeight;
+  const iconLineBox = useMemo(() => {
+    const textSize = getControlTextSize(theme, size);
+    const line =
+      typeof ownLineHeight === 'number'
+        ? ownLineHeight * textSize
+        : typeof ownLineHeight === 'string' && ownLineHeight.endsWith('px')
+          ? parseFloat(ownLineHeight)
+          : SIZE_TO_PX[size] - textSize;
+    const topBorder = !rest.minimal && !rest.flat ? 1 : 0;
+
+    return 2 * (topBorder + TEXTAREA_PADDING_FROM_SIZE[size]) + line;
+  }, [ownLineHeight, theme, size, rest.minimal, rest.flat]);
 
   useEffect(() => {
     setValue(value || '');
@@ -557,13 +638,30 @@ function Textarea<T>(
           readOnly={rest?.readOnly}
           tabIndex={rest?.disabled ? -1 : 0}
           hasClearButton={!rest?.readOnly && !rest?.disabled && !!(onClearClick && onChange)}
+          $hasIcon={hasIcon}
         />
+        {hasIcon && (
+          <StyledTextareaIcon
+            className='reqore-textarea-icon'
+            $size={size}
+            $lineBox={iconLineBox}
+          >
+            <ReqoreIcon
+              size={size}
+              color={iconColor}
+              effect={{ opacity: CONTROL_ICON_OPACITY }}
+              {...iconProps}
+              icon={icon || iconProps?.icon}
+            />
+          </StyledTextareaIcon>
+        )}
         <ReqoreInputClearButton
           enabled={!rest?.readOnly && !rest?.disabled && !!(onClearClick && onChange)}
           show={_value && _value !== ''}
           onClick={onClearClick}
           label={clearLabel}
           size={size}
+          tapArea={clearButtonTapArea}
         />
         {showShortcutHint && (
           <StyledTextareaShortcutWrapper>
@@ -622,6 +720,7 @@ function Textarea<T>(
       _size={size}
       radiusSize={radiusSize}
       rounded={rounded}
+      $tapArea={clearButtonTapArea}
       theme={theme}
       style={wrapperStyle}
       ref={setRef}

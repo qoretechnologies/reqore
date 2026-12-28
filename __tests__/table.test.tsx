@@ -1,7 +1,13 @@
 import { fireEvent, render, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { act } from 'react-dom/test-utils';
-import { ReqoreLayoutContent, ReqoreTable, ReqoreUIProvider } from '../src';
+import {
+  ReqoreContent,
+  ReqoreControlGroup,
+  ReqoreLayoutContent,
+  ReqoreTable,
+  ReqoreUIProvider,
+} from '../src';
 import { IReqoreTableColumn, IReqoreTableProps } from '../src/components/Table';
 import tableData from '../src/mock/tableData';
 import { getQueryMatchScore, rankTableDataByQuery } from '../src/components/Table/helpers';
@@ -1989,4 +1995,35 @@ test('A row is selected with a square box unless the table asks for the round gl
   expect(square).not.toBe(round);
   // a reader building a set of rows expects a box, so that is what a table draws by default
   expect(selectBox()).toBe(square);
+});
+
+test('a group in a cell has the side padding as room for a glow', () => {
+  render(
+    <ReqoreUIProvider>
+      <ReqoreLayoutContent>
+        <ReqoreContent>
+          <ReqoreTable
+            columns={[
+              {
+                dataId: 'status',
+                header: { label: 'Status' },
+                width: 180,
+                cell: { content: () => <ReqoreControlGroup className='status'>Paid</ReqoreControlGroup> },
+              },
+            ]}
+            data={[{ status: 'paid' }]}
+            virtualized={false}
+          />
+        </ReqoreContent>
+      </ReqoreLayoutContent>
+    </ReqoreUIProvider>
+  );
+
+  const styles = Array.from(document.querySelectorAll('style'))
+    .flatMap((style) => Array.from(style.sheet?.cssRules ?? []))
+    .map((rule) => rule.cssText)
+    .filter((css) => css.includes('> .reqore-control-group') && css.includes('clip-margin'));
+
+  expect(document.querySelector('.reqore-table-cell .status')).toBeTruthy();
+  expect(styles.join()).toMatch(/overflow-clip-margin:\s*10px/);
 });

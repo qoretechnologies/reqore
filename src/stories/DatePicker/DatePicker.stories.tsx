@@ -1,5 +1,6 @@
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { StoryObj } from '@storybook/react';
+import { getLuminance } from 'polished';
 import { Fragment, useState } from 'react';
 import { _testsClickButton, _testsWaitForText } from '../../../__tests__/utils';
 import ReqoreControlGroup from '../../components/ControlGroup';
@@ -386,7 +387,7 @@ export const WithEffect: Story = {
     docs: {
       description: {
         story:
-          'Renders DatePicker with a visual effect applied.',
+          'Renders DatePicker with its calendar open on a light blue gradient. The month, the year and the chosen day are translucent grey buttons that let the gradient show, and their words are dark, read against that blue rather than against the dark theme.',
       },
     },
   },
@@ -399,6 +400,19 @@ export const WithEffect: Story = {
         },
       },
     },
+  },
+  play: async () => {
+    await waitFor(() => {
+      const buttons = Array.from(
+        document.querySelectorAll<HTMLElement>('.reqore-popover-content .reqore-dropdown-control')
+      );
+
+      expect(buttons.length).toBeGreaterThanOrEqual(2);
+      // dark words on the light blue: white ones were 2.5:1 there
+      buttons.forEach((button) =>
+        expect(getLuminance(getComputedStyle(button).color)).toBeLessThan(0.1)
+      );
+    });
   },
 };
 export const Minimal: Story = {

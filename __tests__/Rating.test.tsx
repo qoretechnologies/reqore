@@ -271,3 +271,26 @@ test('A mouse resting on a star previews it', () => {
 
   expect(screen.getByText('2 / 5')).toBeTruthy();
 });
+
+test('A rating with a tooltip keeps its slider role, its name and its keyboard', () => {
+  const onChange = vi.fn();
+  render(
+    <ReqoreUIProvider>
+      <ReqoreLayoutContent>
+        <ReqoreContent>
+          <ReqoreRating value={2} max={5} onChange={onChange} tooltip='How useful was it?' aria-label='Usefulness' />
+        </ReqoreContent>
+      </ReqoreLayoutContent>
+    </ReqoreUIProvider>
+  );
+
+  const rating = document.querySelector<HTMLElement>('.reqore-rating')!;
+  expect(rating.getAttribute('role')).toBe('slider');
+  expect(rating.getAttribute('aria-valuenow')).toBe('2');
+  expect(rating.getAttribute('aria-valuemax')).toBe('5');
+  expect(rating.getAttribute('aria-label')).toBe('Usefulness');
+  expect(rating.tabIndex).toBe(0);
+
+  fireEvent.keyDown(rating, { key: 'ArrowRight' });
+  expect(onChange).toHaveBeenCalledWith(3);
+});

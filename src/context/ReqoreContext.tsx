@@ -29,6 +29,15 @@ export interface IReqorePanelDefaults {
   descriptionMaxLines?: number;
 }
 
+/** What every drawer and modal does when it says nothing of its own. */
+export interface IReqoreDrawerDefaults {
+  /**
+   * Whether an open drawer or modal holds the page under it still (`lockPageScroll`). Unset,
+   * neither does.
+   */
+  lockPageScroll?: boolean;
+}
+
 /** Narrower dialog widths for `options.dialogWidth`: a form reads at 720px, a wide dialog at 960px. */
 export const NARROW_DIALOG_WIDTHS: Required<IReqoreDialogWidths> = { form: '720px', wide: '960px' };
 
@@ -141,6 +150,8 @@ export interface IReqoreContext {
   readonly dialogBlur?: number;
   /** What every panel does when it says nothing of its own: `descriptionMaxLines`. */
   readonly panel?: IReqorePanelDefaults;
+  /** What every drawer and modal does when it says nothing of its own: `lockPageScroll`. */
+  readonly drawers?: IReqoreDrawerDefaults;
   readonly customPortalId?: string;
   readonly closePopoversOnEscPress?: boolean;
   readonly closeModalsOnEscPress?: boolean;
@@ -184,6 +195,7 @@ export default createContext<IReqoreContext>({
   dialogWidth: undefined,
   dialogBlur: undefined,
   panel: undefined,
+  drawers: undefined,
   escClosableModals: [],
   addEscClosableModal: null,
   removeEscClosableModal: null,

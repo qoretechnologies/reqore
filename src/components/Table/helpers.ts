@@ -23,6 +23,7 @@ import {
   WEIGHT_TO_NUMBER,
 } from '../../constants/sizes';
 import { IReqoreTheme } from '../../constants/theme';
+import { getTextMeasuringContext } from '../../helpers/measureText';
 import { getTextSize } from '../../helpers/typeScale';
 import { getOneLessSize, isStringSize } from '../../helpers/utils';
 import { IReqoreEffect } from '../Effect';
@@ -800,24 +801,6 @@ export interface IReqoreTableHeaderLook {
   theme?: IReqoreTheme;
 }
 
-/** One canvas for every table header measured; none where there is no canvas (a test's DOM), and words are guessed. */
-let headerMeasureContext: CanvasRenderingContext2D | null | undefined;
-const getHeaderMeasureContext = (): CanvasRenderingContext2D | null => {
-  if (headerMeasureContext === undefined) {
-    try {
-      headerMeasureContext =
-        typeof document === 'undefined' ||
-        (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent))
-          ? null
-          : document.createElement('canvas').getContext('2d');
-    } catch {
-      headerMeasureContext = null;
-    }
-  }
-
-  return headerMeasureContext;
-};
-
 /**
  * The width a column's header takes as it is drawn: its words in the header's type (uppercase, thick and spaced by
  * default, as `headerEffect` and the column's own `header.effect` say), its icon, the arrow it may show when sorted,
@@ -856,7 +839,8 @@ export const getColumnHeaderWidth = (
     : typeof document !== 'undefined' && document.body
       ? getComputedStyle(document.body).fontFamily
       : 'sans-serif';
-  const context = getHeaderMeasureContext();
+  // None where there is no canvas (a test's document), and the words are guessed.
+  const context = getTextMeasuringContext();
   let textWidth = text.length * fontSize * 0.62;
 
   if (context) {

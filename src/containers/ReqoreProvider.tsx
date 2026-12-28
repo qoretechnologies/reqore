@@ -368,6 +368,7 @@ const ReqoreProvider: React.FC<IReqoreNotifications> = memo(({ children, options
       dialogWidth: options?.dialogWidth,
       dialogBlur: options?.dialogBlur,
       panel: options?.panel,
+      drawers: options?.drawers,
       errorBoundaryOptions: options?.errorBoundaryOptions || DEFAULT_ERROR_BOUNDARY_OPTIONS,
       schedule: options?.schedule ?? scheduleOnTimer,
     }),
@@ -409,6 +410,7 @@ const ReqoreProvider: React.FC<IReqoreNotifications> = memo(({ children, options
         dialogWidth: resolvedOptions.dialogWidth,
         dialogBlur: resolvedOptions.dialogBlur,
         panel: resolvedOptions.panel,
+        drawers: resolvedOptions.drawers,
         closePopoversOnEscPress: resolvedOptions.closePopoversOnEscPress,
         // ESC Closable modals management
         closeModalsOnEscPress: resolvedOptions.closeModalsOnEscPress,

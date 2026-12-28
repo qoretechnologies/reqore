@@ -1,8 +1,9 @@
 import { expect, fireEvent, waitFor, within } from 'storybook/test';
 import { StoryFn, StoryObj } from '@storybook/react';
+import { Suspense, useCallback, useRef } from 'react';
 import { _testsWaitForText } from '../../../__tests__/utils';
 import { IReqoreTabsProps } from '../../components/Tabs';
-import { ReqoreH3, ReqoreTabs, ReqoreTabsContent } from '../../index';
+import { ReqoreH3, ReqoreP, ReqoreTabs, ReqoreTabsContent } from '../../index';
 import { StoryMeta } from '../utils';
 import { IntentArg, SizeArg, argManager } from '../utils/args';
 
@@ -576,17 +577,18 @@ export const WithSlowTab: Story = {
   args: {
     loadingIconType: 5,
   },
-  // This story relies on React's startTransition to keep the old tab visible while a
-  // slow tab renders. Storybook's jsxDecorator generates the dynamic "Show code" source
-  // via its addon-hooks (useEffect), which is not concurrent-safe and throws
-  // "Rendered more hooks than during the previous render" during the interrupted
-  // transition render. Using static source skips that hook path.
+  // This story relies on React rendering the slow tab's content at a low priority while the old
+  // tab stays visible. Storybook's jsxDecorator generates the dynamic "Show code" source via its
+  // addon-hooks (useEffect), which is not concurrent-safe and throws "Rendered more hooks than
+  // during the previous render" during the interrupted render. Using static source skips that path.
   parameters: {
     docs: {
       description: {
         story:
-          'Renders Tabs with one tab that mounts slowly to exercise the loading path.',
-      }, source: { type: 'code' } },
+          'Renders Tabs with one tab whose content takes about 1.5s to draw. When it is clicked, the row marks it at once and it is not drawn as loading; the content it replaces stays, marked busy, until the slow tab is drawn.',
+      },
+      source: { type: 'code' },
+    },
   },
   render: (args) => {
     return (
@@ -618,14 +620,92 @@ export const WithSlowTab: Story = {
     // intermediate "old tab still visible" state unobservable.
     canvasElement.querySelectorAll<HTMLElement>('.reqore-button')[1].click();
 
-    // Capture the visible content synchronously — the tab switch happens inside
-    // startTransition, so tab 1 must still be mounted right after the click while
-    // the slow tab renders in the background.
+    // Capture the visible content synchronously: the content follows the row at a low priority,
+    // so tab 1 is still mounted right after the click while the slow tab renders in the background.
     const visibleContent = canvasElement.querySelector('.reqore-tabs-content')?.textContent;
     await expect(visibleContent).toBe('I am Tab 1');
 
+    // the row marks the slow tab at once, and tab 1's content says it is waiting
+    await waitFor(() => {
+      expect(
+        canvasElement.querySelector('.reqore-tabs-list-item-active')?.textContent
+      ).toContain('Slow Tab');
+      expect(canvasElement.querySelector('.reqore-tabs-content')).toHaveAttribute(
+        'aria-busy',
+        'true'
+      );
+    });
+
     // Once the slow tab finishes rendering, it replaces tab 1
     await _testsWaitForText('SlowTab');
+    await expect(canvasElement.querySelector('.reqore-tabs-content')).not.toHaveAttribute(
+      'aria-busy'
+    );
+  },
+};
+
+/** A report still on its way: it never arrives, so the tab waits for it as long as it is open. */
+const reportOnItsWay = new Promise<never>(() => undefined);
+
+const ReportOnItsWay = (): JSX.Element => {
+  throw reportOnItsWay;
+};
+
+export const ATabWaitingForItsData: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders tabs whose Report tab waits for data that is still on its way. When Report is clicked, the row marks it at once and it is not drawn as loading, while the summary it replaces stays on screen, dimmed and marked busy, until the report arrives (here it never does).',
+      },
+      // the same concurrent render as With Slow Tab: static source keeps the docs hooks out of it
+      source: { type: 'code' },
+    },
+  },
+  render: (args) => (
+    <Suspense fallback={<ReqoreH3>Nothing to show yet</ReqoreH3>}>
+      <ReqoreTabs
+        {...args}
+        tabs={[
+          { id: 'summary', label: 'Summary', icon: 'FileList3Line' },
+          { id: 'report', label: 'Report', icon: 'FileChartLine' },
+        ]}
+      >
+        <ReqoreTabsContent tabId='summary'>
+          <ReqoreH3>This week</ReqoreH3>
+          <ReqoreP>1,284 orders, 12 of them held for review.</ReqoreP>
+        </ReqoreTabsContent>
+        <ReqoreTabsContent tabId='report'>
+          <ReportOnItsWay />
+        </ReqoreTabsContent>
+      </ReqoreTabs>
+    </Suspense>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const report = await waitFor(() => {
+      const item = Array.from(
+        canvasElement.querySelectorAll<HTMLElement>('.reqore-tabs-list-item')
+      ).find((tab) => tab.textContent?.includes('Report'));
+      expect(item).toBeDefined();
+      return item!;
+    });
+
+    await fireEvent.click(report);
+
+    // the row marks Report at once, and draws it as it draws any open tab
+    await waitFor(() =>
+      expect(
+        canvasElement.querySelector('.reqore-tabs-list-item-active')?.textContent
+      ).toContain('Report')
+    );
+    await expect(report).not.toBeDisabled();
+
+    // the summary stays, marked busy and dimmed, and no fallback takes its place
+    const summary = canvas.getByText('This week').closest('.reqore-tabs-content')!;
+    await expect(summary).toHaveAttribute('aria-busy', 'true');
+    await waitFor(() => expect(getComputedStyle(summary).opacity).toBe('0.5'));
+    await expect(canvas.queryByText('Nothing to show yet')).toBeNull();
   },
 };
 
@@ -998,5 +1078,144 @@ export const LongerSecondaryList: Story = {
         Math.abs(primary.getBoundingClientRect().bottom - secondary.getBoundingClientRect().bottom)
       ).toBeLessThan(2);
     });
+  },
+};
+
+const WORKSPACE_TABS = [
+  'Overview',
+  'Documents',
+  'Sources',
+  'Retrieval',
+  'Evaluation',
+  'Access',
+  'History',
+  'Retrieval and evaluation settings for every source',
+].map((label, index) => ({ id: `workspace-${index}`, label }));
+
+export const TabsWrapOntoMoreLines: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders eight tabs in a 360px box that keeps every tab on screen ' +
+          "(`overflow='wrap'`): nothing folds into \"More\", the row wraps onto as many lines " +
+          'as the tabs take, and the one tab wider than the row shrinks to it, its label cut ' +
+          'by an ellipsis. A tab on a later line opens its content.',
+      },
+    },
+  },
+  render: () => (
+    <div style={{ width: 360 }}>
+      <ReqoreTabs tabs={WORKSPACE_TABS} overflow='wrap' activeTab='workspace-0'>
+        {WORKSPACE_TABS.map(({ id, label }) => (
+          <ReqoreTabsContent key={id} tabId={id}>
+            <ReqoreP>{label}, as the workspace shows it</ReqoreP>
+          </ReqoreTabsContent>
+        ))}
+      </ReqoreTabs>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const list = await waitFor(() => {
+      const found = canvasElement.querySelector<HTMLElement>('.reqore-tabs-list');
+      const drawn = found?.querySelectorAll('.reqore-tabs-list-item');
+      expect(drawn).toHaveLength(WORKSPACE_TABS.length);
+      return found!;
+    });
+    await expect(list.querySelector('.reqore-tabs-list-item-menu')).toBeNull();
+    const items = Array.from(list.querySelectorAll<HTMLElement>('.reqore-tabs-list-item'));
+    const edge = list.getBoundingClientRect().right + 1;
+    for (const item of items) {
+      await expect(item.getBoundingClientRect().right).toBeLessThanOrEqual(edge);
+    }
+    // more than one line
+    const topOf = (item: HTMLElement) => Math.round(item.getBoundingClientRect().top);
+    await expect(new Set(items.map(topOf)).size).toBeGreaterThan(1);
+    // the long one is cut, not run past the row
+    const longLabel = Array.from(
+      items[items.length - 1].querySelectorAll<HTMLElement>('.reqore-button-text-content')
+    ).find((label) => getComputedStyle(label).opacity !== '0')!;
+    await expect(longLabel.scrollWidth).toBeGreaterThan(longLabel.clientWidth);
+    // a tab on a later line opens its content
+    const later = items.findIndex((item) => topOf(item) !== topOf(items[0]));
+    await expect(later).toBeGreaterThan(0);
+    await fireEvent.click(items[later]);
+    await _testsWaitForText(`${WORKSPACE_TABS[later].label}, as the workspace shows it`);
+  },
+};
+
+const INTRO = [
+  'A workspace keeps its profile, its documents and its settings under one set of tabs.',
+  'Each tab opens below the row of tabs, so the row stays where the reader left it.',
+  'Choosing a tab brings the row to the top of the page, with the tab it opened under it.',
+];
+
+/** Tabs below an introduction in a scrolling box, brought to its top when a tab is chosen. */
+const TabsBroughtIntoView = () => {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const bringIntoView = useCallback(() => {
+    const box = boxRef.current;
+    const list = listRef.current;
+    if (!box || !list) return;
+    box.scrollTop += list.getBoundingClientRect().top - box.getBoundingClientRect().top;
+  }, []);
+  return (
+    <div
+      ref={boxRef}
+      className='tabs-scroll-box'
+      style={{ width: 420, height: 320, overflowY: 'auto' }}
+    >
+      {INTRO.map((line) => (
+        <ReqoreP key={line} style={{ marginBottom: 24 }}>
+          {line}
+        </ReqoreP>
+      ))}
+      <ReqoreTabs
+        tabs={[
+          { id: 'profile', label: 'Profile' },
+          { id: 'documents', label: 'Documents' },
+        ]}
+        listRef={listRef}
+        onTabChange={bringIntoView}
+      >
+        {['profile', 'documents'].map((id) => (
+          <ReqoreTabsContent key={id} tabId={id}>
+            {Array.from({ length: 30 }, (_, index) => (
+              <ReqoreP key={index}>{`The ${id}, line ${index + 1}`}</ReqoreP>
+            ))}
+          </ReqoreTabsContent>
+        ))}
+      </ReqoreTabs>
+    </div>
+  );
+};
+
+export const ATabsContentComesIntoViewBelowItsList: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders tabs below an introduction in a scrolling box, which reads the tab list ' +
+          '(`listRef`): choosing Documents brings the list to the top of the box, with the ' +
+          'documents under it.',
+      },
+    },
+  },
+  render: () => <TabsBroughtIntoView />,
+  play: async ({ canvasElement }) => {
+    const box = await waitFor(() => {
+      const found = canvasElement.querySelector<HTMLElement>('.tabs-scroll-box');
+      expect(found?.querySelector('.reqore-tabs-list')).toBeTruthy();
+      return found!;
+    });
+    const list = box.querySelector<HTMLElement>('.reqore-tabs-list')!;
+    const offset = () => list.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    // below the introduction to begin with, with room to scroll it to the top of the box
+    await expect(offset()).toBeGreaterThan(40);
+    await expect(box.scrollHeight - box.clientHeight).toBeGreaterThan(offset());
+    await fireEvent.click(within(list).getAllByText('Documents')[0]);
+    await _testsWaitForText('The documents, line 1');
+    await waitFor(() => expect(Math.abs(offset())).toBeLessThanOrEqual(1));
   },
 };

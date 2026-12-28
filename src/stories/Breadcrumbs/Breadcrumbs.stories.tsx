@@ -6,6 +6,7 @@ import { ReqoreBreadcrumbs, ReqoreButton, ReqoreControlGroup } from '../../index
 import breadcrumbs, { breadcrumbsTabs, specialbreadcrumbs } from '../../mock/breadcrumbs';
 import { StoryMeta } from '../utils';
 import { SizeArg } from '../utils/args';
+import { withTheCaptureSheetLifted } from '../utils/captureSheet';
 import { PHONE_STORY, withTouchScreen } from '../utils/touchScreen';
 
 const meta = {
@@ -453,18 +454,18 @@ export const RemeasuredAfterACrumbsTransition: Story = {
   },
   render: () => <LoadingLeafTrail />,
   play: async ({ canvasElement }) => {
-    // The capture's no-transition stylesheet, left by an earlier story's capture in this file: this
-    // story is about a transition, so it runs with them (the capture puts the stylesheet back).
-    document.getElementById('__qlip-capture-style-overrides')?.remove();
-    await fitBoxToTrail(canvasElement, 2);
-    await userEvent.click(canvasElement.querySelector('.load-page') as HTMLElement);
-    await waitFor(
-      () => {
-        expect(canvasElement.querySelector('.reqore-dropdown-control')).toBeInTheDocument();
-        expectTrailFits(canvasElement);
-      },
-      { timeout: 2000 }
-    );
+    // this story is about a transition: it runs with the capture's stylesheet off the page
+    await withTheCaptureSheetLifted(async () => {
+      await fitBoxToTrail(canvasElement, 2);
+      await userEvent.click(canvasElement.querySelector('.load-page') as HTMLElement);
+      await waitFor(
+        () => {
+          expect(canvasElement.querySelector('.reqore-dropdown-control')).toBeInTheDocument();
+          expectTrailFits(canvasElement);
+        },
+        { timeout: 2000 }
+      );
+    });
   },
 };
 

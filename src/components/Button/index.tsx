@@ -20,7 +20,7 @@ import {
   TSizes,
 } from '../../constants/sizes';
 import { getControlTextSize } from '../../helpers/typeScale';
-import { IReqoreCustomTheme, IReqoreTheme, TReqoreIntent } from '../../constants/theme';
+import { IReqoreTheme, TReqoreIntent } from '../../constants/theme';
 import {
   changeLightness,
   getColorFromMaybeString,
@@ -33,7 +33,7 @@ import {
   getReadableColorFrom,
   isAchromatic,
 } from '../../helpers/colors';
-import { IReqoreSurface, ReqoreSurfaceContext } from '../../context/SurfaceContext';
+import { IReqoreSurface, ReqoreBackdropContext, ReqoreSurfaceContext } from '../../context/SurfaceContext';
 import { shortcutHasModifier, TReqoreKeyboardShortcut } from '../../helpers/shortcuts';
 import styled, {
   listReqoreStyleProps,
@@ -57,11 +57,15 @@ import {
   StyledContent,
   StyledInActiveContent,
   StyledInvisibleContent,
+  TapArea,
+  tapAreaMark,
+  TReqoreTapArea,
 } from '../../styles';
 import {
   IReqoreDisabled,
   IReqoreIntent,
   IReqoreReadOnly,
+  IWithReqoreCustomTheme,
   IWithReqoreEffect,
   IWithReqoreLoading,
   IWithReqoreSize,
@@ -69,6 +73,7 @@ import {
 } from '../../types/global';
 import { IReqoreIconName } from '../../types/icons';
 import {
+  getEffectTextDecoration,
   getPrimaryGradient,
   IReqoreEffect,
   ReqoreTextEffect,
@@ -77,6 +82,7 @@ import {
   TReqoreEffectColor,
   TReqoreHexColor,
   TReqoreMultiTypeColor,
+  StyledTextEffect,
 } from '../Effect';
 import ReqoreIcon, { IReqoreIconProps } from '../Icon';
 import { ReqoreKeyboardShortcut } from '../KeyboardShortcut';
@@ -202,7 +208,8 @@ export interface IReqoreButtonProps
     IReqoreIntent,
     IReqoreReadOnly,
     IWithReqoreLoading,
-    IWithReqoreEffect {
+    IWithReqoreEffect,
+    IWithReqoreCustomTheme {
   icon?: IReqoreIconName;
   size?: TSizes;
   minimal?: boolean;
@@ -225,7 +232,6 @@ export interface IReqoreButtonProps
   verticalPadding?: TSizes;
 
   rightIcon?: IReqoreIconName;
-  customTheme?: IReqoreCustomTheme;
   wrap?: boolean;
   badge?: TReqoreBadge | TReqoreBadge[];
 
@@ -265,6 +271,33 @@ export interface IReqoreButtonProps
    * exactly where a string was.
    */
   description?: React.ReactNode;
+  /**
+   * With `wrap`, the badge follows the label on its last line and goes on to the next line only
+   * when that line has no room left for it. Without it a wrapping label puts its badge on a line
+   * of its own under it. (A label that does not wrap has its badge beside it either way.)
+   */
+  badgeBesideLabel?: boolean;
+  /**
+   * The description starts where the label does, under the label rather than under the icon: a
+   * list of choices whose icon (a number, a mark) stands apart from their words. For a
+   * left-aligned label. On by default for a button with a `leading` node.
+   */
+  descriptionUnderLabel?: boolean;
+  /**
+   * A node drawn before the label, in front of the icon where there is one: what an icon name
+   * cannot say, such as a keyboard key (`<ReqoreKeyboardShortcut shortcut='1' />`) for a list of
+   * answers chosen by their number. It is the caller's to size, and its middle is on the middle of
+   * the label's first line, however many lines the label (`wrap`) takes. With
+   * `descriptionUnderLabel` the description starts where the label does, past this node.
+   */
+  leading?: React.ReactNode;
+  /**
+   * The area a finger can hit, centred on the button, where the primary pointer is coarse: `true`
+   * for 44px each way, or px of its own. A small button stays as small as it is drawn, and a tap
+   * just beside it still reaches it; with a mouse nothing changes. An ancestor that clips its
+   * content cuts the area at its edge.
+   */
+  tapArea?: TReqoreTapArea;
   maxWidth?: string;
   textAlign?: 'left' | 'center' | 'right';
   iconsAlign?: 'center' | 'sides';
@@ -315,8 +348,10 @@ export interface IReqoreButtonStyle extends IReqoreButtonProps {
   theme: IReqoreTheme;
   animate?: boolean;
   color?: TReqoreHexColor;
-  /** Rendered as an `<a>`: no underline from the browser's link style. */
+  /** Rendered as an `<a>`: a disabled one says so with `aria-disabled`. */
   $isLink?: boolean;
+  /** What is drawn behind it where that is not its theme's surface (ReqoreBackdropContext). */
+  $backdrop?: TReqoreHexColor;
 }
 
 const getButtonMainColor = (
@@ -336,12 +371,13 @@ const getButtonMainColor = (
   return theme.main;
 };
 
-const getButtonTextColor = ({ minimal, transparent, color, theme }) =>
+const getButtonTextColor = ({ minimal, transparent, color, theme, $backdrop }) =>
   minimal || transparent
     ? isAchromatic(color)
       ? getReadableColorFrom(theme.originalMain, true)
       : saturate(1, tint(0.8, color))
-    : getReadableColorFrom(color, true);
+    : // a translucent fill (the muted intent) is read as it is drawn, over the surface under the button
+      getReadableColorFrom(color, true, undefined, undefined, $backdrop ?? theme.originalMain);
 
 export const StyledAnimatedTextWrapper = styled.span`
   min-width: 5px;
@@ -351,6 +387,119 @@ export const StyledAnimatedTextWrapper = styled.span`
   display: flex;
   flex-flow: column;
   align-items: ${({ textAlign }) => alignToFlexAlign(textAlign)};
+
+  /* A badge beside a wrapping label (badgeBesideLabel): the label and its badge are one paragraph,
+     so the badge follows the label's last word and moves on only when that line has run out. */
+  ${({ $badgeInLine }) =>
+    $badgeInLine
+      ? css`
+          display: block;
+        `
+      : null}
+
+  /* Beside a leading node, which is on the label's first line: see StyledButtonLeading. */
+  ${({ $besideLeading }) =>
+    $besideLeading
+      ? css`
+          align-self: first baseline;
+        `
+      : null}
+`;
+
+/** The room between a wrapping label and the badge beside it. A line may end here: then the badge
+    starts the next line at the label's edge, and the room stays at the end of the line before. */
+const StyledBadgeGap = styled.span<{ $width: number }>`
+  display: inline-block;
+  width: ${({ $width }) => $width}px;
+  height: 1px;
+`;
+
+/** The badge beside a wrapping label, in the label's line, centred on it. */
+const StyledBadgeBesideLabel = styled.span`
+  display: inline-flex;
+  vertical-align: middle;
+  max-width: 100%;
+`;
+
+/** What a button draws before its label (`leading`): a node of the caller's, at its own size,
+    centred on the label's line as the icon is. Beside a label that may take more lines
+    (`$overhang`) it is centred on the first of them: its first item is one line of the label's
+    text (LabelLine), in the middle of it, and the two share a baseline. A node taller than that
+    line reaches over the button's padding, `$overhang` px at most, so it moves no words. */
+const StyledButtonLeading = styled.span<{ $overhang?: number }>`
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  ${({ $overhang }) =>
+    $overhang !== undefined
+      ? css`
+          align-self: first baseline;
+          margin-top: -${$overhang}px;
+          margin-bottom: -${$overhang}px;
+        `
+      : null}
+`;
+
+/** What a button with a leading node holds on its label's lines, in the middle of the button. */
+const StyledLedLine = styled.div`
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+`;
+
+/** One line of the label's text, by a character with no width: as tall as the label's own lines. */
+const StyledLabelLine = styled(StyledTextEffect)`
+  flex: 0 0 auto;
+
+  &::before {
+    content: '\\200b';
+  }
+`;
+
+const LabelLine = ({ labelEffect }: { labelEffect?: IReqoreEffect }) => {
+  const effect = useMemo<IReqoreEffect>(
+    () => ({ textSize: labelEffect?.textSize, lineHeight: labelEffect?.lineHeight }),
+    [labelEffect?.textSize, labelEffect?.lineHeight]
+  );
+
+  return <StyledLabelLine as='span' effect={effect} aria-hidden='true' />;
+};
+
+/* Out of reach and out of the tab order: React 18 has no `inert` prop, so it is set on the node. */
+const makeInert = (node: HTMLElement | null) => node?.setAttribute('inert', '');
+const LEADING_ROOM_STYLE: React.CSSProperties = { visibility: 'hidden', height: 0, overflow: 'hidden' };
+const LEADING_HEIGHT_STYLE: React.CSSProperties = { visibility: 'hidden', width: 0, overflow: 'hidden' };
+
+/** The leading node's room, the node drawn again, unseen and out of reach. In the description's row
+    it is no taller than nothing, so the description starts where the label does whatever the node's
+    width; beside the label's lines (`height`) it is no wider than nothing, so a label shorter than
+    the node leaves the button as tall as the node. */
+const LeadingRoom = ({ children, height }: { children: React.ReactNode; height?: boolean }) => (
+  <StyledButtonLeading
+    aria-hidden='true'
+    ref={makeInert}
+    style={height ? LEADING_HEIGHT_STYLE : LEADING_ROOM_STYLE}
+  >
+    {children}
+  </StyledButtonLeading>
+);
+
+/** A description under the label (descriptionUnderLabel): a copy of the icon's room, then the
+    words, so they start where the label does whatever the icon's size. */
+const StyledDescriptionUnderLabel = styled.div`
+  display: flex;
+  align-items: flex-start;
+  flex-shrink: 0;
+  max-width: 100%;
+
+  /* The row's rule outweighs the button's own for a description (never shrunk, as wide as the
+     button), which is written later at the same weight: under that one a description beside a
+     leading node's or an icon's room took the whole row and ran past the button's edge. */
+  && > .reqore-button-description {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
 `;
 
 /**
@@ -370,11 +519,14 @@ export const REQORE_BUTTON_STYLE_PROPS = listReqoreStyleProps<
   animate: true,
   animated: true,
   badge: true,
+  badgeBesideLabel: true,
   circle: true,
   compact: true,
   customTheme: true,
+  inheritCustomTheme: true,
   description: true,
   descriptionEffect: true,
+  descriptionUnderLabel: true,
   effect: true,
   fixed: true,
   flat: true,
@@ -387,6 +539,7 @@ export const REQORE_BUTTON_STYLE_PROPS = listReqoreStyleProps<
   intent: true,
   label: true,
   labelEffect: true,
+  leading: true,
   leftIconColor: true,
   leftIconProps: true,
   loading: true,
@@ -407,6 +560,7 @@ export const REQORE_BUTTON_STYLE_PROPS = listReqoreStyleProps<
   size: true,
   skeleton: true,
   square: true,
+  tapArea: true,
   textAlign: true,
   theme: true,
   tooltip: true,
@@ -542,10 +696,10 @@ export const StyledButton = styled(StyledEffect).withConfig({
     return color;
   }};
 
-  color: ${({ color, minimal, transparent, theme, effect }) => {
+  color: ${({ color, minimal, transparent, theme, effect, $backdrop }) => {
     const finalColor = getButtonMainColor(theme, color, effect);
 
-    return getButtonTextColor({ minimal, transparent, color: finalColor, theme });
+    return getButtonTextColor({ minimal, transparent, color: finalColor, theme, $backdrop });
   }};
 
   ${InactiveIconScale};
@@ -574,13 +728,26 @@ export const StyledButton = styled(StyledEffect).withConfig({
               transparent ? 0.2 : 0.4
             )
           : changeLightness(getButtonMainColor(theme, color), 0.05)};
-      color: ${({ theme, color, minimal, transparent, effect }: IReqoreButtonStyle) => {
+      color: ${({
+        theme,
+        color,
+        minimal,
+        transparent,
+        effect,
+        $backdrop,
+      }: IReqoreButtonStyle) => {
         const finalColor = getButtonMainColor(theme, color, effect);
         return minimal || transparent
           ? isAchromatic(finalColor)
             ? getReadableColorFrom(theme.originalMain)
             : saturate(1, tint(0.9, finalColor))
-          : getReadableColorFrom(finalColor);
+          : getReadableColorFrom(
+              finalColor,
+              undefined,
+              undefined,
+              undefined,
+              $backdrop ?? theme.originalMain
+            );
       }};
       ${animate
         ? css`
@@ -633,13 +800,17 @@ export const StyledButton = styled(StyledEffect).withConfig({
     `;
   }};
 
-  ${({ active, flat, theme, color, effect }: IReqoreButtonStyle) => {
+  ${({ active, flat, theme, color, effect, $backdrop }: IReqoreButtonStyle) => {
     if (active) {
       return css`
         cursor: pointer;
         background-color: ${changeLightness(getButtonMainColor(theme, color, effect), 0.1)};
         color: ${getReadableColor(
-          { main: changeLightness(getButtonMainColor(theme, color, effect), 0.1) },
+          {
+            main: changeLightness(getButtonMainColor(theme, color, effect), 0.1),
+            // a translucent fill (the muted intent) is read over the surface under the button
+            originalMain: $backdrop ?? theme.originalMain,
+          },
           undefined,
           undefined
         )};
@@ -671,11 +842,27 @@ export const StyledButton = styled(StyledEffect).withConfig({
     ${DisabledElement};
   }
 
+  /* Never underlined by a link style, whatever element it is drawn as: an \`href\`, or a router's
+     link given as \`as\`, drawn where the browser's own link style applies (in a popover, outside
+     the layout). A line its effect asks for (\`underline\`, \`lineThrough\`) is drawn over the
+     layout's reset of every link's (\`&&\`), which beat it there. */
+  ${({ effect }) => {
+    const decoration = getEffectTextDecoration(effect);
+
+    return decoration
+      ? css`
+          && {
+            text-decoration: ${decoration};
+          }
+        `
+      : css`
+          text-decoration: none;
+        `;
+  }}
+
   ${({ $isLink }) =>
     $isLink
       ? css`
-          text-decoration: none;
-
           /* A link has no :disabled; a disabled one says so with aria-disabled. */
           &[aria-disabled='true'] {
             ${DisabledElement};
@@ -703,8 +890,11 @@ export const StyledButton = styled(StyledEffect).withConfig({
        line with overflow: hidden in half vertically. */
     flex-shrink: 0;
     max-width: 100%;
-    color: ${({ theme, color, minimal, transparent }) =>
-      rgba(getButtonTextColor({ minimal, transparent, color, theme }), 0.7)};
+    /* a word longer than the line (an identifier, a path) breaks at the edge instead of running
+       past it; a one-line description still ellipsises */
+    overflow-wrap: break-word;
+    color: ${({ theme, color, minimal, transparent, $backdrop }) =>
+      rgba(getButtonTextColor({ minimal, transparent, color, theme, $backdrop }), 0.7)};
   }
 
   /* An intent drawn as text (\`theme.buttons.intentLook\`) on an icon-only button: the ordinary
@@ -788,6 +978,9 @@ export const StyledButton = styled(StyledEffect).withConfig({
       ${FaintIntentFill}
     }
   }
+
+  /* A finger's area past a small button (\`tapArea\`), under a coarse pointer only. */
+  ${({ tapArea }) => TapArea(tapArea)}
 `;
 
 export const StyledButtonContent = styled.div.withConfig({
@@ -957,11 +1150,15 @@ const ReqoreButton = memo(
         flat,
         rightIcon,
         customTheme,
+        inheritCustomTheme,
         wrap,
         readOnly,
         badge,
         indicator,
         description,
+        badgeBesideLabel,
+        descriptionUnderLabel,
+        leading,
         maxWidth,
         textAlign: textAlignProp,
         effect,
@@ -992,14 +1189,26 @@ const ReqoreButton = memo(
       const shortcutHintsEnabled = useReqoreProperty('shortcutHints');
       /* `theme.buttons.intentLook`: an intent the theme draws as TEXT is not a fill. The button is
          then the ordinary button (no intent below this point) and the intent is its foreground. */
-      const baseTheme = useReqoreTheme('main', customTheme);
+      const baseTheme = useReqoreTheme(
+        'main',
+        customTheme,
+        undefined,
+        undefined,
+        inheritCustomTheme
+      );
       const intentLook = intent ? baseTheme.buttons?.intentLook?.[intent] : undefined;
       const intentAsOutline = intentLook === 'outline';
       const intentAsText = intentLook === 'text' || intentAsOutline;
       const fillIntent = intentAsText ? undefined : intent;
       /* An icon-only button whose intent is an outline is its icon in the intent: no surface. */
       const intentOnIconOnly = intentAsOutline && !(label || children);
-      const theme = useReqoreTheme('main', customTheme, fillIntent);
+      const theme = useReqoreTheme(
+        'main',
+        customTheme,
+        fillIntent,
+        undefined,
+        inheritCustomTheme
+      );
       const fixedEffect = useReqoreEffect('buttons', theme, effect);
       const { targetRef, setRef } = useCombinedRefs(ref);
 
@@ -1097,6 +1306,16 @@ const ReqoreButton = memo(
       const _compact = compact ?? theme.buttons?.compact ?? !children;
       const hasLeftIcon = icon || leftIconProps?.image;
       const hasRightIcon = rightIcon || rightIconProps?.image;
+      const hasLeading = leading !== undefined && leading !== null && leading !== false;
+      /* The leading node is on the label's first line, where the label may take more than one. */
+      const leadingOnFirstLine = !!(hasLeading && wrap && _children);
+      const hasBadge = !!badge || badge === 0;
+      /* The badge flows after a wrapping label's last word (badgeBesideLabel). */
+      const badgeInLine = !!(wrap && badgeBesideLabel && hasBadge);
+      /* The description starts where the label does (descriptionUnderLabel): a left-aligned label,
+         after the icon at the left edge. */
+      const descriptionAtLabel =
+        (descriptionUnderLabel ?? hasLeading) && textAlign === 'left' && iconsAlign !== 'center';
 
       const hasRightAlignedBadge = useMemo(() => {
         if (Array.isArray(badge)) {
@@ -1127,6 +1346,7 @@ const ReqoreButton = memo(
          over the surface it sits on, when one is known, or the page's. A minimal or transparent
          button, or a gradient, is no one colour. */
       const outerSurface = useContext(ReqoreSurfaceContext);
+      const backdrop = useContext(ReqoreBackdropContext);
       const badgeSurface = useMemo<IReqoreSurface | null>(() => {
         if (minimal || transparent || intentOnIconOnly || memoEffect.gradient) {
           return null;
@@ -1140,7 +1360,7 @@ const ReqoreButton = memo(
               ? mix(
                   alpha,
                   getOpaqueColor(customColor),
-                  outerSurface?.surface ?? getMainBackgroundColor(baseTheme)
+                  outerSurface?.surface ?? backdrop ?? getMainBackgroundColor(baseTheme)
                 )
               : customColor,
           words:
@@ -1155,6 +1375,7 @@ const ReqoreButton = memo(
         memoEffect.gradient,
         customColor,
         outerSurface,
+        backdrop,
         baseTheme,
         intentTextColor,
         _children,
@@ -1178,10 +1399,215 @@ const ReqoreButton = memo(
         };
       }, [indicator, size, theme.intents]);
 
+      const descriptionText = description ? (
+        <ReqoreTextEffect
+          className='reqore-button-description'
+          effect={{
+            textSize: getOneLessSize(size),
+            weight: 'light',
+            textAlign,
+            ...descriptionEffect,
+          }}
+        >
+          {description}
+        </ReqoreTextEffect>
+      ) : null;
+
+      /* What it holds on the label's lines, the description left out. */
+      const line = (
+        <>
+          {hasLeading ? (
+            <>
+              <StyledButtonLeading
+                className='reqore-button-leading'
+                $overhang={
+                  leadingOnFirstLine
+                    ? CONTROL_VERTICAL_PADDING_FROM_SIZE[size] +
+                      CONTROL_VERTICAL_PADDING_MODIFIER_FROM_SIZE[rest.verticalPadding ?? 'normal']
+                    : undefined
+                }
+              >
+                {leadingOnFirstLine ? <LabelLine labelEffect={labelEffect} /> : null}
+                {leading}
+              </StyledButtonLeading>
+              {hasLeftIcon || _children || hasRightIcon ? (
+                <ReqoreSpacer width={PADDING_FROM_SIZE[size] / 2} />
+              ) : null}
+            </>
+          ) : null}
+          {hasLeftIcon ? (
+            <>
+              <ReqoreIcon
+                size={size}
+                color={leftIconColor || iconColor}
+                compact
+                effect={{
+                  opacity: CONTROL_ICON_OPACITY,
+                }}
+                {...leftIconProps}
+                style={
+                  textAlign !== 'left' || iconsAlign === 'center' || !_children
+                    ? {
+                        marginRight: iconsAlign !== 'center' || !_children ? 'auto' : undefined,
+                        marginLeft: iconsAlign === 'center' || !_children ? 'auto' : undefined,
+                      }
+                    : undefined
+                }
+                animation={loading ? 'spin' : leftIconProps?.animation}
+                icon={leftIcon}
+              />
+              {_children || hasRightIcon ? (
+                <ReqoreSpacer width={PADDING_FROM_SIZE[size] / 2} />
+              ) : null}
+            </>
+          ) : _children && !(hasLeading && textAlign === 'left') ? (
+            <ReqoreHorizontalSpacer
+              width={1}
+              style={textAlign !== 'left' ? { marginRight: 'auto' } : undefined}
+            />
+          ) : null}
+          {_children && (
+            <StyledAnimatedTextWrapper
+              textAlign={textAlign}
+              $badgeInLine={badgeInLine}
+              $besideLeading={leadingOnFirstLine}
+              style={
+                textAlign === 'center' && iconsAlign !== 'center' ? { margin: 'auto' } : undefined
+              }
+            >
+              {!animate && (
+                <StyledContent
+                  wrap={wrap}
+                  inline={badgeInLine}
+                  effect={labelEffect}
+                  className='reqore-button-text-content'
+                  {...REQORE_MARQUEE_TEXT}
+                >
+                  {_children}
+                </StyledContent>
+              )}
+              {animate && (
+                <StyledActiveContent
+                  wrap={wrap}
+                  effect={labelEffect}
+                  className='reqore-button-text-content reqore-animated reqore-active'
+                  {...REQORE_MARQUEE_TEXT}
+                >
+                  {_children}
+                </StyledActiveContent>
+              )}
+              {animate && (
+                <StyledInActiveContent
+                  wrap={wrap}
+                  effect={labelEffect}
+                  className='reqore-button-text-content reqore-animated reqore-inactive'
+                  {...REQORE_MARQUEE_TEXT}
+                  aria-hidden='true'
+                >
+                  {_children}
+                </StyledInActiveContent>
+              )}
+              {animate && (
+                <StyledInvisibleContent
+                  wrap={wrap}
+                  inline={badgeInLine}
+                  effect={labelEffect}
+                  className='reqore-button-text-content reqore-animated reqore-invisible'
+                  aria-hidden='true'
+                >
+                  {_children}
+                </StyledInvisibleContent>
+              )}
+              {hasBadge && wrap ? (
+                <ReqoreSurfaceContext.Provider value={badgeSurface}>
+                  {badgeInLine ? (
+                    <>
+                      <StyledBadgeGap
+                        $width={PADDING_FROM_SIZE[size] / (_compact ? 2 : 1)}
+                        aria-hidden='true'
+                      />
+                      <StyledBadgeBesideLabel className='reqore-button-badge-beside-label'>
+                        <ButtonBadge
+                          content={badge}
+                          size={size}
+                          margin='none'
+                          wrapGroup={false}
+                          active={active}
+                        />
+                      </StyledBadgeBesideLabel>
+                    </>
+                  ) : (
+                    <ButtonBadge content={badge} size={size} wrap active={active} />
+                  )}
+                </ReqoreSurfaceContext.Provider>
+              ) : null}
+            </StyledAnimatedTextWrapper>
+          )}
+          {hasBadge && !wrap ? (
+            <ReqoreSurfaceContext.Provider value={badgeSurface}>
+              <ButtonBadge
+                content={badge}
+                size={size}
+                compact={_compact}
+                wrapGroup={false}
+                wrap={false}
+                active={active}
+              />
+            </ReqoreSurfaceContext.Provider>
+          ) : null}
+          {!hasRightIcon ? (
+            _children ? (
+              <ReqoreHorizontalSpacer
+                width={1}
+                style={
+                  textAlign !== 'right' && !hasRightAlignedBadge
+                    ? { marginLeft: 'auto' }
+                    : undefined
+                }
+              />
+            ) : null
+          ) : (
+            <>
+              {_children || badge ? <ReqoreSpacer width={PADDING_FROM_SIZE[size] / 2} /> : null}
+              <ReqoreIcon
+                icon={rightIcon}
+                size={size}
+                color={rightIconColor || iconColor}
+                effect={{
+                  opacity: CONTROL_ICON_OPACITY,
+                }}
+                {...rightIconProps}
+                style={
+                  textAlign !== 'right' || iconsAlign === 'center'
+                    ? {
+                        marginLeft:
+                          !hasRightAlignedBadge && (iconsAlign !== 'center' || !_children)
+                            ? 'auto'
+                            : undefined,
+                        marginRight:
+                          iconsAlign === 'center' || (textAlign === 'center' && !_children)
+                            ? 'auto'
+                            : undefined,
+                      }
+                    : undefined
+                }
+              />
+            </>
+          )}
+          {showShortcutHint ? (
+            <>
+              <ReqoreSpacer width={PADDING_FROM_SIZE[size] / 2} />
+              <ReqoreKeyboardShortcut shortcut={shortcut} size={size} compact={_compact} />
+            </>
+          ) : null}
+        </>
+      );
+
       return (
         <ReqoreTooltipComponent
           {...{
             ...rest,
+            ...tapAreaMark(rest.tapArea),
             ...(tooltipName ? { 'aria-label': tooltipName } : {}),
             /* An intent drawn as text: a labelled button's words and icons are in it; an icon-only
                button is the ordinary button and takes it under the pointer (see StyledButton). A
@@ -1224,6 +1650,7 @@ const ReqoreButton = memo(
             size,
             intent: fillIntent,
             color: customColor,
+            $backdrop: backdrop,
             animate,
             flat: _flat,
             active,
@@ -1248,163 +1675,47 @@ const ReqoreButton = memo(
             flat={_flat}
             verticalContentAlign={verticalContentAlign}
           >
-            {hasLeftIcon ? (
+            {leadingOnFirstLine ? (
               <>
-                <ReqoreIcon
-                  size={size}
-                  color={leftIconColor || iconColor}
-                  compact
-                  effect={{
-                    opacity: CONTROL_ICON_OPACITY,
-                  }}
-                  {...leftIconProps}
-                  style={
-                    textAlign !== 'left' || iconsAlign === 'center' || !_children
-                      ? {
-                          marginRight: iconsAlign !== 'center' || !_children ? 'auto' : undefined,
-                          marginLeft: iconsAlign === 'center' || !_children ? 'auto' : undefined,
-                        }
-                      : undefined
-                  }
-                  animation={loading ? 'spin' : leftIconProps?.animation}
-                  icon={leftIcon}
-                />
-                {_children || hasRightIcon ? (
-                  <ReqoreSpacer width={PADDING_FROM_SIZE[size] / 2} />
-                ) : null}
+                <LeadingRoom height>{leading}</LeadingRoom>
+                <StyledLedLine>{line}</StyledLedLine>
               </>
-            ) : _children ? (
-              <ReqoreHorizontalSpacer
-                width={1}
-                style={textAlign !== 'left' ? { marginRight: 'auto' } : undefined}
-              />
-            ) : null}
-            {_children && (
-              <StyledAnimatedTextWrapper
-                textAlign={textAlign}
-                style={
-                  textAlign === 'center' && iconsAlign !== 'center' ? { margin: 'auto' } : undefined
-                }
-              >
-                {!animate && (
-                  <StyledContent
-                    wrap={wrap}
-                    effect={labelEffect}
-                    className='reqore-button-text-content'
-                    {...REQORE_MARQUEE_TEXT}
-                  >
-                    {_children}
-                  </StyledContent>
-                )}
-                {animate && (
-                  <StyledActiveContent
-                    wrap={wrap}
-                    effect={labelEffect}
-                    className='reqore-button-text-content reqore-animated reqore-active'
-                    {...REQORE_MARQUEE_TEXT}
-                  >
-                    {_children}
-                  </StyledActiveContent>
-                )}
-                {animate && (
-                  <StyledInActiveContent
-                    wrap={wrap}
-                    effect={labelEffect}
-                    className='reqore-button-text-content reqore-animated reqore-inactive'
-                    {...REQORE_MARQUEE_TEXT}
-                    aria-hidden='true'
-                  >
-                    {_children}
-                  </StyledInActiveContent>
-                )}
-                {animate && (
-                  <StyledInvisibleContent
-                    wrap={wrap}
-                    effect={labelEffect}
-                    className='reqore-button-text-content reqore-animated reqore-invisible'
-                    aria-hidden='true'
-                  >
-                    {_children}
-                  </StyledInvisibleContent>
-                )}
-                {(badge || badge === 0) && wrap ? (
-                  <ReqoreSurfaceContext.Provider value={badgeSurface}>
-                    <ButtonBadge content={badge} size={size} wrap active={active} />
-                  </ReqoreSurfaceContext.Provider>
-                ) : null}
-              </StyledAnimatedTextWrapper>
-            )}
-            {(badge || badge === 0) && !wrap ? (
-              <ReqoreSurfaceContext.Provider value={badgeSurface}>
-                <ButtonBadge
-                  content={badge}
-                  size={size}
-                  compact={_compact}
-                  wrapGroup={false}
-                  wrap={false}
-                  active={active}
-                />
-              </ReqoreSurfaceContext.Provider>
-            ) : null}
-            {!hasRightIcon ? (
-              _children ? (
-                <ReqoreHorizontalSpacer
-                  width={1}
-                  style={
-                    textAlign !== 'right' && !hasRightAlignedBadge
-                      ? { marginLeft: 'auto' }
-                      : undefined
-                  }
-                />
-              ) : null
             ) : (
-              <>
-                {_children || badge ? <ReqoreSpacer width={PADDING_FROM_SIZE[size] / 2} /> : null}
-                <ReqoreIcon
-                  icon={rightIcon}
-                  size={size}
-                  color={rightIconColor || iconColor}
-                  effect={{
-                    opacity: CONTROL_ICON_OPACITY,
-                  }}
-                  {...rightIconProps}
-                  style={
-                    textAlign !== 'right' || iconsAlign === 'center'
-                      ? {
-                          marginLeft:
-                            !hasRightAlignedBadge && (iconsAlign !== 'center' || !_children)
-                              ? 'auto'
-                              : undefined,
-                          marginRight:
-                            iconsAlign === 'center' || (textAlign === 'center' && !_children)
-                              ? 'auto'
-                              : undefined,
-                        }
-                      : undefined
-                  }
-                />
-              </>
+              line
             )}
-            {showShortcutHint ? (
-              <>
-                <ReqoreSpacer width={PADDING_FROM_SIZE[size] / 2} />
-                <ReqoreKeyboardShortcut shortcut={shortcut} size={size} compact={_compact} />
-              </>
-            ) : null}
           </StyledButtonContent>
 
-          {description && (
-            <ReqoreTextEffect
-              className='reqore-button-description'
-              effect={{
-                textSize: getOneLessSize(size),
-                weight: 'light',
-                textAlign,
-                ...descriptionEffect,
-              }}
-            >
-              {description}
-            </ReqoreTextEffect>
+          {description && descriptionAtLabel ? (
+            <StyledDescriptionUnderLabel className='reqore-button-description-row'>
+              {hasLeading ? (
+                <>
+                  <LeadingRoom>{leading}</LeadingRoom>
+                  {hasLeftIcon || _children || hasRightIcon ? (
+                    <ReqoreSpacer width={PADDING_FROM_SIZE[size] / 2} />
+                  ) : null}
+                </>
+              ) : null}
+              {hasLeftIcon ? (
+                <>
+                  {/* The icon's room, drawn as the icon is but unseen and no taller than nothing. */}
+                  <ReqoreIcon
+                    size={size}
+                    compact
+                    {...leftIconProps}
+                    icon={leftIcon}
+                    style={{ visibility: 'hidden', height: 0 }}
+                  />
+                  {_children || hasRightIcon ? (
+                    <ReqoreSpacer width={PADDING_FROM_SIZE[size] / 2} />
+                  ) : null}
+                </>
+              ) : hasLeading ? null : (
+                <ReqoreHorizontalSpacer width={1} />
+              )}
+              {descriptionText}
+            </StyledDescriptionUnderLabel>
+          ) : (
+            description && descriptionText
           )}
 
           {indicatorConfig && (

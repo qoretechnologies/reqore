@@ -7,6 +7,7 @@ import ReqoreTag from '../../components/Tag';
 import { TOUCH_TARGET_PX, TSizes } from '../../constants/sizes';
 import { StoryMeta } from '../utils';
 import { expectControlsInside } from '../utils/controlsInside';
+import { expectGlowsWhole, GlowingDot } from '../utils/glowingDot';
 import {
   expectRowActionsMenuClosed,
   expectRowActionsMenuItems,
@@ -1423,5 +1424,50 @@ export const ADestructiveActionKeepsItsSizeOnAPhone: Story = {
       await touch.tap(bin);
       await waitFor(() => expect(onDismissAlert).toHaveBeenCalledTimes(1));
     });
+  },
+};
+
+export const AStatusDotKeepsItsGlow: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders three findings whose status is a colored dot with a soft glow, then words: under the label, under a label whose status is too long for the row, and in the label itself. Each glow is round on every side, and the long status ends in an ellipsis.',
+      },
+    },
+  },
+  render: () => (
+    <div className='glow-list' style={{ width: 340, maxWidth: '100%', overflowX: 'auto' }}>
+      <ReqoreControlGroup vertical fluid gapSize='small'>
+        <ReqoreSeverityRow
+          fluid
+          wrap={false}
+          intent='danger'
+          label='The export did not run'
+          description={<span><GlowingDot intent='danger' />Failed</span>}
+        />
+        <ReqoreSeverityRow
+          fluid
+          wrap={false}
+          intent='warning'
+          label='The supplier is late'
+          description={
+            <span className='glow-long'>
+              <GlowingDot intent='warning' />
+              Waiting for the supplier to answer the second request
+            </span>
+          }
+        />
+        <ReqoreSeverityRow
+          fluid
+          wrap={false}
+          intent='success'
+          label={<span><GlowingDot intent='success' />The backup finished</span>}
+        />
+      </ReqoreControlGroup>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await expectGlowsWhole(canvasElement, '.reqore-severity-row');
   },
 };

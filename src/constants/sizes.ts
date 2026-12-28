@@ -71,6 +71,17 @@ export const HEADER_LEVEL_TO_PX: Record<number, number> = {
   6: 8,
 };
 
+/**
+ * A display heading (`ReqoreHeading appearance='display'`): a page's one hero headline, above the heading
+ * scale (a level 1 heading is 30px). Its px, its px in a compact window (a phone), its unitless line height
+ * and its tracking in em: large type set tight, as display type is. A theme names its own px in
+ * `typeScale.display` and `typeScale.displayCompact`; an `effect` given to the heading still wins.
+ */
+export const DISPLAY_TEXT_PX = 48;
+export const DISPLAY_COMPACT_TEXT_PX = 32;
+export const DISPLAY_LINE_HEIGHT = 1.1;
+export const DISPLAY_TRACKING_EM = -0.02;
+
 export const HEADER_SIZE_TO_NUMBER = {
   micro: 6,
   tiny: 5,

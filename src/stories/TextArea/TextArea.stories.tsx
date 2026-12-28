@@ -992,3 +992,70 @@ export const ProseInThePageFontCodeInMonospace: Story = {
     });
   },
 };
+
+
+/** Where a field's first line sits: its border and top padding, then half its line. */
+const firstLineMiddle = (field: HTMLElement) => {
+  const style = getComputedStyle(field);
+
+  return (
+    field.getBoundingClientRect().top +
+    parseFloat(style.borderTopWidth) +
+    parseFloat(style.paddingTop) +
+    parseFloat(style.lineHeight) / 2
+  );
+};
+
+export const AnIconAtTheLeadingEdge: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders 320px textareas with a search icon at their leading edge: small, normal, big and huge with their placeholder, and a normal one holding three lines. The icon sits on the middle of the first line at every size, and the text and the placeholder start past it.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical fluid={false}>
+      {(['small', 'normal', 'big', 'huge'] as const).map((size) => (
+        <ReqoreTextarea
+          key={size}
+          className='story-icon-field'
+          icon='Search2Line'
+          size={size}
+          width={320}
+          placeholder='Search templates'
+        />
+      ))}
+      <ReqoreTextarea
+        className='story-icon-field'
+        icon='Search2Line'
+        width={320}
+        scaleWithContent
+        value={'Invoices\nOrders\nPartners'}
+        onChange={() => undefined}
+      />
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    const fields = await waitFor(() => {
+      const found = Array.from(
+        canvasElement.querySelectorAll<HTMLElement>('.reqore-control-wrapper.story-icon-field')
+      );
+      expect(found).toHaveLength(5);
+      return found;
+    });
+
+    fields.forEach((wrapper) => {
+      const field = requiredElement('textarea', 'the field', wrapper);
+      const glyph = requiredElement('.reqore-textarea-icon .reqore-icon', 'its icon', wrapper);
+      const icon = glyph.getBoundingClientRect();
+
+      // on the first line, and the words start past it
+      expect(Math.abs((icon.top + icon.bottom) / 2 - firstLineMiddle(field))).toBeLessThan(1);
+      expect(
+        field.getBoundingClientRect().left + parseFloat(getComputedStyle(field).paddingLeft)
+      ).toBeGreaterThanOrEqual(icon.right);
+    });
+  },
+};

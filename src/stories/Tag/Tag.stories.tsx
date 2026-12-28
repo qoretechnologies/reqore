@@ -1,12 +1,14 @@
 import { StoryFn, StoryObj } from '@storybook/react';
 import { expect, waitFor } from 'storybook/test';
 import { noop } from 'lodash';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { IReqoreTagProps } from '../../components/Tag';
 import { IReqoreTagGroup } from '../../components/Tag/group';
 import {
   ReqoreButton,
   ReqoreControlGroup,
   ReqoreDataView,
+  ReqoreDescriptionList,
   ReqoreKeyValueTable,
   ReqoreP,
   ReqorePanel,
@@ -14,7 +16,14 @@ import {
   ReqoreTagGroup,
   ReqoreVerticalSpacer,
 } from '../../index';
-import { computedChannels, expectMinimalTagsReadOnTheirSurface } from '../utils/tagContrast';
+import {
+  computedChannels,
+  expectMinimalTagsReadOnTheirSurface,
+  expectWordsReadOnTheirFill,
+} from '../utils/tagContrast';
+import { TAG_HORIZONTAL_PADDING_FROM_SIZE } from '../../constants/sizes';
+import { expectTapAreaBeside, tapBesideReaches } from '../utils/tapArea';
+import { PHONE_STORY, withTouchScreen } from '../utils/touchScreen';
 import { withViewport } from '../utils/viewport';
 import { StoryMeta } from '../utils';
 import { ALL_SIZES, RadiusSizeArg, SizeArg, argManager } from '../utils/args';
@@ -1307,6 +1316,10 @@ const expectMinimalTagsOnEverySurface = async (canvasElement: HTMLElement) => {
     computedChannels(getComputedStyle(transparent!).backgroundColor)[3],
     'the transparent tag draws no wash'
   ).toBe(0);
+  // the muted button's own words, on its translucent grey as it is drawn over the page
+  await expectWordsReadOnTheirFill(
+    canvasElement.querySelector<HTMLElement>('[data-surface="a muted button"] .reqore-button')!
+  );
 };
 
 const BADGES = [
@@ -1398,7 +1411,8 @@ export const MinimalTagsReadOnEverySurface: Story = {
           'page, on a light panel, on a white, a light, a blue, an intent, a muted, an amber and a brown button (as ' +
           'badges), on a red title bar and a title drawn as a link (as badges), in a data view and in a key-value ' +
           'table. Each takes its words and its wash from the surface it sits on: its words reach 4.5:1 against its ' +
-          'chip, and its chip stands apart from the surface. A minimal tag coloured transparent draws no wash.',
+          'chip, and its chip stands apart from the surface. A minimal tag coloured transparent draws no wash. ' +
+          'The muted button, a translucent grey over the dark page, draws its own words light, reaching 4.5:1 too.',
       },
     },
   },
@@ -1416,10 +1430,341 @@ export const MinimalTagsReadOnEverySurfaceLight: Story = {
           'blue, an intent, a muted, an amber and a brown button (as badges), on a red title bar and a title drawn as a ' +
           'link (as badges), in a data view and in a key-value table. Each takes its words and its wash from the ' +
           'surface it sits on: dark words in a coloured tag are a dark shade of its colour, and every tag reaches ' +
-          '4.5:1 against its chip and stands apart from its surface. A minimal tag coloured transparent draws no wash.',
+          '4.5:1 against its chip and stands apart from its surface. A minimal tag coloured transparent draws no wash. ' +
+          'The muted button, a translucent grey over the white page, draws its own words dark, reaching 4.5:1 too.',
       },
     },
   },
   render: () => <MinimalTagSurfaces theme='light' />,
   play: async ({ canvasElement }) => expectMinimalTagsOnEverySurface(canvasElement),
+};
+
+/** A state drawn as a dot and a word: a small dot, the tag's own gap, then its label. */
+const FLUSH_DOT = { icon: 'CircleFill', size: '8px' } as const;
+
+const flushRows = (flush: boolean) => [
+  { key: 'name', label: 'Name', content: 'nightly-export' },
+  {
+    key: 'state',
+    label: 'State',
+    content: (
+      <ReqoreTag
+        className='state-tag'
+        appearance='text'
+        flush={flush}
+        intent='success'
+        label='Healthy'
+        leftIconProps={FLUSH_DOT}
+      />
+    ),
+  },
+  {
+    key: 'owner',
+    label: 'Owner',
+    content: <ReqoreTag className='owner-tag' appearance='text' flush={flush} label='Operations' />,
+  },
+];
+
+/** The box the words of a node draw, not the box around them. */
+const wordsBox = (element: Element, words: string) => {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    if (walker.currentNode.textContent?.includes(words)) {
+      const range = document.createRange();
+      range.selectNodeContents(walker.currentNode);
+      return range.getBoundingClientRect();
+    }
+  }
+  throw new Error(`no words "${words}" in ${element.className}`);
+};
+
+/**
+ * In a flush list, the dot and every word start on the values' edge (the name's first letter), and a
+ * tag is as tall as a line of words. The dot is 8px, the tag's own gap from its label.
+ */
+const expectFlushOnTheValuesEdge = async (list: Element) => {
+  const edge = Math.round(wordsBox(list.querySelector('[data-key="name"] dd')!, 'nightly').left);
+  const state = list.querySelector<HTMLElement>('.state-tag')!;
+  // the dot's own 8px box, which holds nothing else (the circle is drawn a little inside it)
+  const dot = state.querySelector('.reqore-tag-key-content')!.getBoundingClientRect();
+  await expect(Math.round(state.getBoundingClientRect().left)).toBe(edge);
+  await expect(Math.round(dot.left)).toBe(edge);
+  await expect(Math.round(dot.width)).toBe(8);
+  const healthy = wordsBox(state, 'Healthy');
+  await expect(Math.round(healthy.left - dot.right)).toBe(TAG_HORIZONTAL_PADDING_FROM_SIZE.normal);
+  const owner = list.querySelector<HTMLElement>('.owner-tag')!;
+  await expect(Math.round(wordsBox(owner, 'Operations').left)).toBe(edge);
+  // a line of words: no taller than the words' own line, nothing above or below them
+  for (const tag of [state, owner]) {
+    const words = tag.querySelector('.reqore-tag-content > *')!.getBoundingClientRect();
+    await expect(Math.round(tag.getBoundingClientRect().height)).toBe(Math.round(words.height));
+  }
+};
+
+export const FlushTextOnAColumnEdge: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders a state (a small dot and a word) and a word as `appearance='text'` tags in a list's value column, first with `flush`, then without. Flush, the dot and the words start on the values' edge like the plain value above them, the dot 8px and the tag's own 6px gap from its word, and each tag is as tall as its line of words. Without `flush`, each tag keeps its inset and its height.",
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical gapSize='big'>
+      <ReqoreDescriptionList
+        className='flush-list'
+        label='Flush'
+        flat
+        uppercaseLabels={false}
+        labelWidth='120px'
+        style={{ width: 420 }}
+        items={flushRows(true)}
+      />
+      <ReqoreDescriptionList
+        className='inset-list'
+        label='Without flush'
+        flat
+        uppercaseLabels={false}
+        labelWidth='120px'
+        style={{ width: 420 }}
+        items={flushRows(false)}
+      />
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    const flushList = canvasElement.querySelector('.flush-list')!;
+    await expectFlushOnTheValuesEdge(flushList);
+    // without flush, the tag's inset puts the dot past the edge, and the tag is taller than its words
+    const inset = canvasElement.querySelector('.inset-list')!;
+    const edge = Math.round(wordsBox(inset.querySelector('[data-key="name"] dd')!, 'nightly').left);
+    const insetState = inset.querySelector<HTMLElement>('.state-tag')!;
+    await expect(
+      Math.round(
+        insetState.querySelector('.reqore-tag-key-content .reqore-icon')!.getBoundingClientRect().left
+      )
+    ).toBeGreaterThan(edge);
+    await expect(insetState.getBoundingClientRect().height).toBeGreaterThan(
+      flushList.querySelector<HTMLElement>('.state-tag')!.getBoundingClientRect().height
+    );
+  },
+};
+
+export const FlushTextOnAPhone: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          "Renders the same flush state and word in a list that puts each label above its value across a phone's width (390px). The dot and the words start on the edge the labels and the plain value start on.",
+      },
+    },
+  },
+  render: () => (
+    <ReqoreDescriptionList
+      className='flush-list'
+      label='Export'
+      flat
+      uppercaseLabels={false}
+      stackBelow={480}
+      items={flushRows(true)}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const list = canvasElement.querySelector('.flush-list')!;
+    await waitFor(() =>
+      expect(list.querySelector('.reqore-description-list-body')).toHaveAttribute(
+        'data-stacked',
+        'true'
+      )
+    );
+    await expectFlushOnTheValuesEdge(list);
+    // stacked, the values' edge is the labels' edge too
+    const label = wordsBox(list.querySelector('[data-key="state"] dt')!, 'State');
+    await expect(
+      Math.round(list.querySelector('.state-tag')!.getBoundingClientRect().left)
+    ).toBe(Math.round(label.left));
+  },
+};
+
+const CUT_EXAMPLE = 'https://host/webhooks/payment-notifications';
+
+/* A host that tells a cut label from a whole one: it measures the element labelRef gives it and,
+   where the label is cut, says so beside the tag and offers the whole label in its tooltip. */
+const MeasuredTag = ({
+  label,
+  truncate,
+}: Pick<IReqoreTagProps, 'truncate'> & { label: string }) => {
+  const labelRef = useRef<HTMLSpanElement>(null);
+  const [cut, setCut] = useState<boolean>();
+
+  // measured once a label is drawn: what it decides changes no width, so nothing measures again
+  useLayoutEffect(() => {
+    const element = labelRef.current;
+
+    setCut(element ? element.scrollWidth > element.clientWidth + 1 : undefined);
+  }, [label, truncate]);
+
+  return (
+    <ReqoreControlGroup className='story-measured' verticalAlign='center'>
+      <ReqoreTag
+        label={label}
+        maxWidth='180px'
+        truncate={truncate}
+        labelRef={labelRef}
+        tooltip={cut ? label : undefined}
+      />
+      <ReqoreP size='small' className='story-verdict'>
+        {cut === undefined ? '' : cut ? 'Cut: the whole label is in its tooltip' : 'Whole'}
+      </ReqoreP>
+    </ReqoreControlGroup>
+  );
+};
+
+export const AHostKnowsWhenALabelIsCut: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders three tags capped at 180px: a short label, a long one cut at its end and the same cut in its middle. The page measures each through `labelRef` and writes beside it whether the label is whole or cut; a cut label offers the whole one in its tooltip.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical>
+      <MeasuredTag label='Orders' />
+      <MeasuredTag label={CUT_EXAMPLE} />
+      <MeasuredTag label={CUT_EXAMPLE} truncate='middle' />
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    const verdicts = () =>
+      Array.from(canvasElement.querySelectorAll('.story-verdict')).map((p) => p.textContent);
+
+    await waitFor(() =>
+      expect(verdicts()).toEqual([
+        'Whole',
+        'Cut: the whole label is in its tooltip',
+        'Cut: the whole label is in its tooltip',
+      ])
+    );
+  },
+};
+
+const TAP_AREA_TAG_LABELS = ['orders-db', 'billing-api'];
+
+/**
+ * A compact list's tags, each with Edit and Remove, and a filter's tag with its remove cross, with a
+ * finger's area (`tapArea`, `removeTapArea`) or without one.
+ */
+const TagsWithActions = ({ withArea }: { withArea: boolean }) => (
+  <ReqoreControlGroup
+    vertical
+    gapSize='big'
+    className={withArea ? 'tags-with-area' : 'tags-without-area'}
+  >
+    {TAP_AREA_TAG_LABELS.map((label, index) => (
+      <ReqoreTag
+        key={label}
+        label={label}
+        labelKey={index === 0 ? 'db' : undefined}
+        actions={[
+          { icon: 'EditLine', tooltip: 'Edit', onClick: noop, tapArea: withArea || undefined },
+          {
+            icon: 'DeleteBinLine',
+            tooltip: 'Remove',
+            intent: 'danger',
+            onClick: noop,
+            tapArea: withArea || undefined,
+          },
+        ]}
+      />
+    ))}
+    <ReqoreTag
+      label='failed'
+      labelKey='status'
+      onRemoveClick={noop}
+      removeTapArea={withArea || undefined}
+    />
+  </ReqoreControlGroup>
+);
+
+export const ActionsTakeAFingersTapOnAPhone: Story = {
+  tags: ['touch'],
+  globals: PHONE_STORY.globals,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          "Renders, on a phone (390px), two tags, the first a key/value tag, each with an Edit and a Remove action that has a finger's area (`tapArea`, 44px each way), and a filter's key/value tag whose remove cross has one (`removeTapArea`); then the same list without them. The actions and the cross are drawn at their own size and the key keeps the tag's corners; a finger that lands just above, below or past the end of one still reaches it, past the area it does not.",
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical gapSize='huge' style={{ padding: 24 }}>
+      <TagsWithActions withArea />
+      <TagsWithActions withArea={false} />
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    await withTouchScreen(async (touch) => {
+      const withArea = await waitFor(() => {
+        const found = canvasElement.querySelectorAll<HTMLElement>('.tags-with-area .reqore-tag-action');
+        expect(found).toHaveLength(TAP_AREA_TAG_LABELS.length * 2);
+        return found;
+      });
+      const without = canvasElement.querySelectorAll<HTMLElement>(
+        '.tags-without-area .reqore-tag-action'
+      );
+      await expect(without).toHaveLength(withArea.length);
+      const cross = canvasElement.querySelector<HTMLElement>('.tags-with-area .reqore-tag-remove')!;
+      const crossWithout = canvasElement.querySelector<HTMLElement>(
+        '.tags-without-area .reqore-tag-remove'
+      )!;
+
+      for (const [control, twinControl] of [
+        ...Array.from(withArea).map((action, index) => [action, without[index]]),
+        [cross, crossWithout],
+      ]) {
+        // drawn as its twin without the area: the area is not drawn, nor does it take room
+        const box = control.getBoundingClientRect();
+        const twin = twinControl.getBoundingClientRect();
+        await expect(Math.abs(box.width - twin.width)).toBeLessThan(0.5);
+        await expect(Math.abs(box.height - twin.height)).toBeLessThan(0.5);
+      }
+
+      // under a coarse pointer the tag no longer clips, and its key's surface keeps the tag's round corners
+      if (window.matchMedia('(pointer: coarse)').matches) {
+        for (const keyed of [
+          canvasElement.querySelector<HTMLElement>('.tags-with-area .reqore-tag')!,
+          cross.closest<HTMLElement>('.reqore-tag')!,
+        ]) {
+          const key = keyed.querySelector<HTMLElement>('.reqore-tag-key-content')!;
+          await expect(getComputedStyle(keyed).overflow).toBe('visible');
+          await expect(getComputedStyle(key).borderTopLeftRadius).toBe(
+            getComputedStyle(keyed).borderTopLeftRadius
+          );
+        }
+      }
+
+      // the area is a touch screen's: where the browser is not one, there is nothing to reach
+      if (!touch.real) {
+        return;
+      }
+
+      for (const [index, action] of Array.from(withArea).entries()) {
+        await expectTapAreaBeside(action, 'top');
+        await expectTapAreaBeside(action, 'bottom');
+        await expect(tapBesideReaches(without[index], 'top', 4)).toBe(false);
+      }
+      await expectTapAreaBeside(withArea[1], 'right');
+      await expectTapAreaBeside(cross, 'top');
+      await expectTapAreaBeside(cross, 'bottom');
+      await expectTapAreaBeside(cross, 'right');
+      await expect(tapBesideReaches(crossWithout, 'top', 4)).toBe(false);
+    });
+  },
 };

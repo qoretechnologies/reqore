@@ -1,5 +1,6 @@
 import { isArray, isObject } from 'lodash';
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCombinedRefs } from '../../hooks/useCombinedRefs';
 import { useMeasuredSize } from '../../hooks/useMeasuredSize';
 import { css } from 'styled-components';
 import { IReqoreTabsListItem, IReqoreTabsProps } from '.';
@@ -44,12 +45,25 @@ export interface IReqoreTabsListProps
 
 export interface IReqoreTabsListStyle extends Omit<IReqoreTabsListProps, 'tabs'> {
   theme: IReqoreTheme;
+  /** Tabs that do not fit wrap onto more lines (`overflow='wrap'`). */
+  $wraps?: boolean;
 }
 
 export const StyledReqoreTabsList = styled.div.withConfig({
   shouldForwardProp: omitStyleProps('fill', 'width'),
 })<IReqoreTabsListStyle>`
-  ${({ theme, fill, vertical, size, padded, flat, activeTabMarker, currentTabColor, width }) => css`
+  ${({
+    theme,
+    fill,
+    vertical,
+    size,
+    padded,
+    flat,
+    activeTabMarker,
+    currentTabColor,
+    width,
+    $wraps,
+  }) => css`
     height: ${vertical ? '100%' : undefined};
     width: ${vertical ? width || '200px' : '100%'};
     flex-flow: ${vertical ? 'column' : 'row'};
@@ -83,6 +97,25 @@ export const StyledReqoreTabsList = styled.div.withConfig({
     ${fill &&
     css`
       justify-content: space-around;
+    `}
+
+    ${/* Wrapped (overflow='wrap'): every tab stays in the row, on as many lines as they take, and
+        a tab wider than the row shrinks to it, its label cut by its ellipsis. */
+    $wraps &&
+    css`
+      flex-wrap: wrap;
+      align-content: flex-start;
+
+      > ${StyledTabListItem} {
+        flex-shrink: 1;
+        min-width: 0;
+        max-width: 100%;
+
+        > * {
+          min-width: 0;
+          max-width: 100%;
+        }
+      }
     `}
 
     ${StyledPopover} {
@@ -139,6 +172,20 @@ const getMoreLabel = (
     return short ? shortFoldLabel(items) : overflowLabel(items);
   }
   return overflowLabel;
+};
+
+/** A fold's name when it shows its label in its short form ("+4"): the label in full, what it holds. */
+const getFoldName = (
+  items: IReqoreTabsListItem[],
+  activeTab: string | number | undefined,
+  overflowLabel: TReqoreTabsOverflowLabel | undefined,
+  short: boolean
+) => {
+  const full = getMoreLabel(items, activeTab, overflowLabel);
+
+  return short && full !== getMoreLabel(items, activeTab, overflowLabel, true)
+    ? full?.toString()
+    : undefined;
 };
 
 /** A badge's width as a tab (or a segment) draws it: its text one size down, and its padding. */
@@ -396,22 +443,29 @@ const ReqoreTabsList = ({
   overflowMenuProps,
   overflowPopoverProps,
   overflowLabel,
+  overflow,
+  listRef: hostListRef,
   ...rest
 }: IReqoreTabsListProps) => {
   const [measureRef, { width }] = useMeasuredSize<HTMLDivElement>();
   const listRef = useRef<HTMLDivElement | null>(null);
+  // the list, handed to the host's `listRef` in the commit that draws it
+  const { setRef: handToHost } = useCombinedRefs<HTMLDivElement>(hostListRef);
   const setListRef = useCallback(
     (node: HTMLDivElement | null) => {
       listRef.current = node;
       measureRef(node);
+      handToHost(node);
     },
-    [measureRef]
+    [measureRef, handToHost]
   );
+  // a row that wraps folds nothing: every tab is drawn, on as many lines as it takes
+  const wraps = overflow === 'wrap' && !vertical;
   /* Each tab's width as drawn: the strip folds on these rather than on an estimate of the
      label, which can be a few pixels short (a count badge, a font) and let the last tab
      run past the strip. Tabs that stretch (`fill`) or wrap their names are not drawn at
      their own width, so they keep the estimate. */
-  const foldsOnDrawnWidths = !vertical && !fill && !wrapTabNames && !_testWidth;
+  const foldsOnDrawnWidths = !vertical && !wraps && !fill && !wrapTabNames && !_testWidth;
   const measuredWidths = useRef<TReqoreTabsMeasuredWidths>({});
   const [measuredVersion, setMeasuredVersion] = useState(0);
   const theme = useReqoreTheme('main', customTheme, intent);
@@ -425,7 +479,7 @@ const ReqoreTabsList = ({
   const filteredItems = tabs.filter((item) => item.show !== false);
   const { arranged: transformedItems, short: shortOverflow } = useMemo(
     () =>
-      vertical
+      vertical || wraps
         ? { arranged: filteredItems, short: false }
         : getTransformedItems(
             filteredItems,
@@ -443,6 +497,7 @@ const ReqoreTabsList = ({
       _testWidth,
       width,
       vertical,
+      wraps,
       activeTab,
       size,
       theme,
@@ -501,6 +556,7 @@ const ReqoreTabsList = ({
         activeTabMarker={activeTabMarker}
         theme={theme}
         currentTabColor={currentTabColor}
+        $wraps={wraps}
       >
         {transformedItems.map((item: IReqoreTabsListItem | IReqoreTabsListItem[], index: number) =>
           isArray(item) ? (
@@ -513,6 +569,8 @@ const ReqoreTabsList = ({
                     icon: 'ArrowDownSLine',
                     id: 'showMore',
                     label: getMoreLabel(item, activeTab, overflowLabel, shortOverflow),
+                    // in its short form ("+4") the fold keeps its label in full as its name
+                    'aria-label': getFoldName(item, activeTab, overflowLabel, shortOverflow),
                     active: !!isTabHidden(item, activeTab),
                     activeIntent: activeTabIntent,
                     intent: !!isTabHidden(item, activeTab) ? activeTabData?.intent : undefined,

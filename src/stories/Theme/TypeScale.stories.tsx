@@ -1,5 +1,6 @@
 import { StoryObj } from '@storybook/react';
-import { ReactNode } from 'react';
+import { ReactNode, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { expect, waitFor } from 'storybook/test';
 import {
   CONTROL_TEXT_FROM_SIZE,
@@ -20,10 +21,12 @@ import {
   ReqoreLayoutContent,
   ReqoreP,
   ReqorePanel,
+  ReqoreSelect,
   ReqoreSpan,
   ReqoreTable,
   ReqoreTabs,
   ReqoreTag,
+  ReqoreTypeScaleScope,
 } from '../../index';
 import { StoryMeta } from '../utils';
 
@@ -345,6 +348,221 @@ export const HeadingsOnTheScale: Story = {
       await expect(style('story-default', selector).fontWeight, selector).toBe('700');
       await expect(style('story-scaled', selector).fontSize, selector).toBe('16px');
       await expect(style('story-scaled', selector).fontWeight, selector).toBe('600');
+    }
+  },
+};
+
+/** A form's text sizes, for one part of a page: 14px words on small (32px) controls, and on the
+ *  small tags a select draws its value in. */
+const FORM_TYPE_SCALE: IReqoreTypeScale = {
+  control: { small: 14 },
+  text: { small: 14 },
+  tag: { small: 14 },
+};
+
+const SHIP_FROM = [
+  { value: 'Warehouse A' },
+  { value: 'Warehouse B' },
+  { value: 'Drop-ship partner' },
+];
+
+/** The same small form: its inputs, a select, and a group of buttons inside a group. */
+const SmallForm = ({
+  label,
+  className,
+  typeScale,
+}: {
+  label: string;
+  className: string;
+  typeScale?: IReqoreTypeScale;
+}) => (
+  <ReqorePanel
+    label={label}
+    className={className}
+    flat={false}
+    customTheme={typeScale ? { typeScale } : undefined}
+    style={{ flex: '1 1 320px', minWidth: 0 }}
+  >
+    <ReqoreControlGroup vertical fluid>
+      <ReqoreInput
+        size='small'
+        className='form-input'
+        value='Order 48213'
+        onChange={() => {}}
+        fluid
+      />
+      <ReqoreSelect
+        size='small'
+        className='form-select'
+        items={SHIP_FROM}
+        value='Warehouse B'
+        selectedItemSize='small'
+        onValueChange={() => {}}
+      />
+      <ReqoreControlGroup className='form-actions'>
+        <ReqoreButton size='small' className='form-save' intent='success'>
+          Save order
+        </ReqoreButton>
+        <ReqoreButton size='small' className='form-cancel'>
+          Cancel
+        </ReqoreButton>
+      </ReqoreControlGroup>
+      <ReqoreSpan size='small' className='form-words'>
+        Saved a minute ago
+      </ReqoreSpan>
+    </ReqoreControlGroup>
+  </ReqorePanel>
+);
+
+/** The innermost element whose own words are `text`. */
+const wordsOf = (root: HTMLElement, text: string) => {
+  const element = Array.from(root.querySelectorAll<HTMLElement>('*'))
+    .filter((candidate) => candidate.textContent?.trim() === text)
+    .pop();
+
+  if (!element) {
+    throw new Error(`"${text}" is not rendered`);
+  }
+
+  return element;
+};
+
+export const AFormGivenItsTextSizes: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders the same small form twice under one provider: an input, a select, a group of buttons inside a group and a line of words, at size `small` (32px controls). The right-hand panel's `customTheme` carries a `typeScale` of 14px for small controls, text and tags, and everything inside it, however deep, draws its words at 14px, the select's value included, while the controls stay 32px tall; the left-hand panel has none and keeps the theme's 12px controls and 13px tags.",
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup
+      gapSize='big'
+      fluid
+      wrap
+      verticalAlign='flex-start'
+      style={{ maxWidth: 960 }}
+    >
+      <SmallForm label="The theme's sizes" className='form-plain' />
+      <SmallForm label='Its own type scale' className='form-scaled' typeScale={FORM_TYPE_SCALE} />
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    const [plain, scaled] = await waitFor(() => [
+      find(canvasElement, '.form-plain'),
+      find(canvasElement, '.form-scaled'),
+    ]);
+
+    // `px`: whether the form has its own type scale
+    for (const [form, px] of [
+      [plain, false],
+      [scaled, true],
+    ] as const) {
+      const control = px ? 14 : CONTROL_TEXT_FROM_SIZE.small;
+      const sizes = {
+        input: getComputedStyle(find(form, 'input')).fontSize,
+        select: getComputedStyle(wordsOf(form, 'Warehouse B')).fontSize,
+        save: getComputedStyle(wordsOf(form, 'Save order')).fontSize,
+        cancel: getComputedStyle(wordsOf(form, 'Cancel')).fontSize,
+        words: getComputedStyle(find(form, '.form-words')).fontSize,
+      };
+      await expect(sizes).toEqual({
+        input: `${control}px`,
+        select: `${px ? 14 : TAG_TEXT_FROM_SIZE.small}px`,
+        save: `${control}px`,
+        cancel: `${control}px`,
+        words: `${px ? 14 : TEXT_FROM_SIZE.small}px`,
+      });
+
+      // the controls keep their height: only their words are bigger
+      await expect(Math.round(find(form, 'input').getBoundingClientRect().height)).toBe(
+        SIZE_TO_PX.small
+      );
+      await expect(Math.round(find(form, '.form-save').getBoundingClientRect().height)).toBe(
+        SIZE_TO_PX.small
+      );
+    }
+  },
+};
+
+/** The rows a form draws in a tree of its own and puts in a slot of the panel with a portal. */
+const RowsFromElsewhere = ({ slot, scoped }: { slot: HTMLElement | null; scoped: boolean }) => {
+  if (!slot) {
+    return null;
+  }
+
+  const rows = (
+    <ReqoreControlGroup vertical fluid>
+      <ReqoreInput size='small' value='Order 48213' onChange={() => {}} fluid />
+      <ReqoreSpan size='small' className='form-words'>
+        Saved a minute ago
+      </ReqoreSpan>
+    </ReqoreControlGroup>
+  );
+
+  return createPortal(
+    scoped ? <ReqoreTypeScaleScope typeScale={FORM_TYPE_SCALE}>{rows}</ReqoreTypeScaleScope> : rows,
+    slot
+  );
+};
+
+/** A panel with a type scale and an empty slot, and beside it in the tree the rows put into it. */
+const PanelFilledFromElsewhere = ({
+  label,
+  className,
+  scoped,
+}: {
+  label: string;
+  className: string;
+  scoped: boolean;
+}) => {
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+
+  return (
+    <div style={{ flex: '1 1 320px', minWidth: 0 }}>
+      <ReqorePanel
+        label={label}
+        className={className}
+        flat={false}
+        customTheme={{ typeScale: FORM_TYPE_SCALE }}
+      >
+        <div ref={setSlot} />
+      </ReqorePanel>
+      <RowsFromElsewhere slot={slot} scoped={scoped} />
+    </div>
+  );
+};
+
+export const RowsPutInPlaceTakeTheirScopesSizes: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders two panels whose `customTheme` carries a 14px type scale for small controls and text. The rows inside each (an input and a line of words, at size `small`) are drawn in a tree of their own and put into the panel with a portal, so they take nothing from it: the left rows keep the theme's 12px. The right rows are wrapped in `ReqoreTypeScaleScope` with the panel's type scale and draw their words at 14px.",
+      },
+    },
+  },
+  render: () => (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, maxWidth: 960 }}>
+      <PanelFilledFromElsewhere label='Rows put in place' className='rows-plain' scoped={false} />
+      <PanelFilledFromElsewhere label='Rows in a scope' className='rows-scoped' scoped />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const [name, px] of [
+      ['.rows-plain', false],
+      ['.rows-scoped', true],
+    ] as const) {
+      const panel = await waitFor(() => find(canvasElement, name));
+      // drawn inside the panel on the page
+      const input = await waitFor(() => find(panel, 'input'));
+      await expect(getComputedStyle(input).fontSize).toBe(
+        `${px ? 14 : CONTROL_TEXT_FROM_SIZE.small}px`
+      );
+      await expect(getComputedStyle(find(panel, '.form-words')).fontSize).toBe(
+        `${px ? 14 : TEXT_FROM_SIZE.small}px`
+      );
     }
   },
 };

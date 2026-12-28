@@ -19,3 +19,11 @@ export interface IReqoreSurface {
  * A host that paints its own surface behind minimal tags provides it, as `ReqoreButton` and `ReqorePanel` do.
  */
 export const ReqoreSurfaceContext = createContext<IReqoreSurface | null>(null);
+
+/**
+ * The colour really drawn behind what a panel holds, where that is not its theme's: the mix of its content's
+ * gradient. A translucent fill (the muted intent) shows it, so the words on that fill are read over it: read over
+ * the theme's dark surface they were white on a light gradient. `undefined` where the theme's own surface is what is
+ * there. A panel that paints its surface sets it for what it holds, and a see-through one passes on what it sits on.
+ */
+export const ReqoreBackdropContext = createContext<string | undefined>(undefined);
