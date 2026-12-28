@@ -169,6 +169,10 @@ export interface IReqoreTableColumn extends IReqoreIntent {
      * REPLACING a stateful `content` with a different one on a live cell: the
      * hooks it calls change identity under the same component, which is the
      * usual hook-order rule. Swap the row's data, not the function.
+     *
+     * A function that returns `null` or `false` leaves the cell empty. One that
+     * returns `undefined` leaves the row's own value, as a column with no
+     * `content` draws it.
      */
     content?: TReqoreTableColumnContent;
     /**

@@ -408,7 +408,7 @@ const ReqoreTableRow = memo(
         folded?: boolean,
         /** The row's actions, where the caller has already asked the cell for them. */
         actions?: TReqoreTableCellAction[]
-      ): ReactElement<any, any> => {
+      ): ReactElement<any, any> | null => {
         if (cell?.actions) {
           return (
             <ReqoreControlGroup
@@ -483,6 +483,11 @@ const ReqoreTableRow = memo(
 
           if (React.isValidElement(rendered)) {
             return <ReqoreTableCellContent render={content} {...contentProps} />;
+          }
+
+          // nothing to show, said as React says it: the cell is empty, not the row's own value
+          if (rendered === null || rendered === false) {
+            return null;
           }
 
           content = rendered as any;
