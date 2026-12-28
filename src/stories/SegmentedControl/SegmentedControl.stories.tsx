@@ -1073,6 +1073,153 @@ export const FoldSettlesAtEveryWidth: Story = {
   },
 };
 
+const FLEET_FILTERS = (
+  [
+    ['all', 'All', 12],
+    ['failing', 'Failing', 3, 'danger'],
+    ['attention', 'Needs a look', 3, 'warning'],
+    ['healthy', 'Healthy', 3],
+    ['quiet', 'No orders', 1],
+    ['disabled', 'Disabled', 1],
+    ['drafts', 'Drafts', 1],
+  ] as const
+).map(([value, label, count, intent]) => ({
+  value,
+  label,
+  badge: { label: count, appearance: 'text' as const, ...(intent ? { intent } : {}) },
+}));
+// Before its data is in: one choice, or every choice with nothing counted yet.
+const LOADING_FILTERS = {
+  one: FLEET_FILTERS.slice(0, 2),
+  uncounted: FLEET_FILTERS.map(({ value, label }) => ({ value, label })),
+};
+const ROOMS = Array.from({ length: 34 }, (_, index) => 170 + index * 20);
+
+type TArrival = { extra?: number; items?: IReqoreSegmentedControlItem[]; run: number };
+const ArrivingFilters: StoryFn<IReqoreSegmentedControlProps> = (args) => {
+  const [arrival, setArrival] = useState<TArrival>({ run: 0 });
+  return (
+    <ReqoreControlGroup vertical fluid>
+      {(
+        [
+          ['Fresh', [{}]],
+          ['From a narrower row', [{ extra: -80 }, {}]],
+          ['From a wider row', [{ extra: 160 }, {}]],
+          ['From one choice', [{ items: LOADING_FILTERS.one }, {}]],
+          ['From no counts', [{ items: LOADING_FILTERS.uncounted }, {}]],
+        ] as [string, Partial<TArrival>[]][]
+      ).map(([label, steps]) => (
+        <ReqoreButton
+          key={label}
+          onClick={() => {
+            const run = arrival.run + 1;
+            steps.forEach((step, index) =>
+              setTimeout(() => setArrival({ ...step, run }), index * 300)
+            );
+          }}
+        >
+          {label}
+        </ReqoreButton>
+      ))}
+      <div data-run={arrival.run} data-arrived={!arrival.extra && !arrival.items}>
+        {ROOMS.map((room) => (
+          <div
+            key={`${room}-${arrival.run}`}
+            data-room={room}
+            style={{ width: room + (arrival.extra ?? 0) }}
+          >
+            <ReqoreSegmentedControl
+              {...args}
+              items={arrival.items ?? FLEET_FILTERS}
+              defaultValue='all'
+              foldToFit
+              overflowLabel={countTheFolded}
+            />
+          </div>
+        ))}
+      </div>
+    </ReqoreControlGroup>
+  );
+};
+
+export const FoldsNoFurtherThanItNeeds: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story: `Renders the same seven-segment filter in rooms from 170px to 830px wide. Each button brings the
+          filters to those widths another way: fresh, from a narrower or a wider row, from one choice, or before the
+          counts are in. Whichever way it came, a row folds as a fresh one does, except that one that got wider waits
+          for 16px to spare before it unfolds, and it always has a button that opens what is folded.`,
+      },
+    },
+    // Interaction-only: the play is the guard; `FoldToFit` pictures a folded row.
+    qlip: { skip: true },
+  },
+  render: ArrivingFilters,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const arrive = async (arrival: string) => {
+      const run = Number(canvasElement.querySelector<HTMLElement>('[data-run]')!.dataset.run);
+      fireEvent.click(canvas.getByRole('button', { name: arrival }));
+      await waitFor(
+        () =>
+          expect(
+            canvasElement.querySelector(`[data-run="${run + 1}"][data-arrived="true"]`)
+          ).toBeTruthy(),
+        { timeout: 5000 }
+      );
+    };
+    const drawnRows = () =>
+      Array.from(canvasElement.querySelectorAll<HTMLElement>('[data-room]'), (host) => {
+        const texts = (selector: string) =>
+          Array.from(host.querySelectorAll<HTMLElement>(selector), (item) => item.textContent);
+        return {
+          room: Number(host.dataset.room),
+          shown: texts('.reqore-segmented-control-item:not(.reqore-segmented-control-more)').length,
+          more: texts('.reqore-segmented-control-more'),
+          drawn: texts('.reqore-segmented-control-item').join(' | '),
+          width: host.querySelector('.reqore-segmented-control')!.getBoundingClientRect().width,
+        };
+      });
+    // past the time a row waits for its width to settle
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 400));
+
+    await arrive('Fresh');
+    await settle();
+    const fresh = drawnRows();
+    for (const arrival of [
+      'From a narrower row',
+      'From a wider row',
+      'From one choice',
+      'From no counts',
+    ]) {
+      await arrive(arrival);
+      await settle();
+      // a busy machine measures later than that: what counts is the row it comes to
+      await waitFor(
+        () => {
+          const wrong: string[] = [];
+          drawnRows().forEach((row, index) => {
+            const expected = fresh[index];
+            const at = `${arrival}, ${row.room}px: "${row.drawn}", fresh "${expected.drawn}"`;
+            if (row.width > row.room + 0.5) wrong.push(`${at}: wider than its room`);
+            if (row.shown < FLEET_FILTERS.length && row.more.length !== 1) {
+              wrong.push(`${at}: nothing opens the rest`);
+            }
+            // a row that got wider waits for spare room; one whose choices came in does not
+            const spare = arrival === 'From a narrower row' ? 16 : 0;
+            if (row.drawn !== expected.drawn && expected.width + spare <= row.room) {
+              wrong.push(`${at}: ${Math.round(row.room - expected.width)}px to spare`);
+            }
+          });
+          expect(wrong).toEqual([]);
+        },
+        { timeout: 5000 }
+      );
+    }
+  },
+};
+
 export const FoldNamesWhatItHolds: Story = {
   tags: ['touch'],
   parameters: {

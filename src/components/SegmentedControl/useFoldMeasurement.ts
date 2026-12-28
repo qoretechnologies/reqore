@@ -4,6 +4,8 @@ import { RefObject, useCallback, useLayoutEffect, useRef, useState } from 'react
 
 // A toolbar can resize across several frames while fonts load and its siblings acquire data.
 const SETTLE_MS = 80;
+// Labels and counts change for as long as the page is open: start over past this many.
+const MAX_KEPT = 200;
 
 export const useFoldMeasurement = (slotRef: RefObject<HTMLElement>, enabled: boolean) => {
   const segments = useRef(new Map<HTMLElement, string>());
@@ -15,9 +17,11 @@ export const useFoldMeasurement = (slotRef: RefObject<HTMLElement>, enabled: boo
     widths: {},
   });
 
+  // Every width is kept by what was drawn (a segment with its label and count), so one that changed
+  // while it was folded counts as not measured. A box drawn without a layout is kept as 0.
   // One snapshot of both sides of the fit. Use layout pixels even when an ancestor is scaled,
   // and keep fractional segment widths: rounding each separately costs pixels on a long row.
-  const measure = useCallback((onlyIfNarrower = false) => {
+  const measure = useCallback((onlyIfNarrower = false, resized = false) => {
     const slot = slotRef.current;
     if (!slot) return false;
     const rectWidth = slot.getBoundingClientRect().width;
@@ -31,7 +35,7 @@ export const useFoldMeasurement = (slotRef: RefObject<HTMLElement>, enabled: boo
     const widths: Record<string, number> = {};
     segments.current.forEach((key, box) => {
       const width = box.getBoundingClientRect().width / scale;
-      if (width) widths[key] = width;
+      widths[key] = width || 0;
     });
     setMeasurement((last) => {
       if (
@@ -40,7 +44,17 @@ export const useFoldMeasurement = (slotRef: RefObject<HTMLElement>, enabled: boo
       ) {
         return last;
       }
-      return { slot: slotWidth, widths: { ...last.widths, ...widths } };
+      // A box drawn at another width with the same content (a font that loaded, another size): the
+      // widths of what is folded are out of date with it, and are measured again. So are the
+      // zeros once the slot has a layout.
+      const outOfDate =
+        (!last.slot && !!slotWidth) ||
+        (resized &&
+          (Object.keys(last.widths).length > MAX_KEPT ||
+            Object.keys(widths).some(
+              (key) => last.widths[key] && Math.abs(last.widths[key] - widths[key]) >= 1
+            )));
+      return { slot: slotWidth, widths: outOfDate ? widths : { ...last.widths, ...widths } };
     });
     return true;
   }, [slotRef]);
@@ -50,6 +64,7 @@ export const useFoldMeasurement = (slotRef: RefObject<HTMLElement>, enabled: boo
     let timer: ReturnType<typeof setTimeout>;
     let frame: number | undefined;
     let overflowResized = false;
+    const settle = () => measure(false, true);
     if (typeof ResizeObserver !== 'undefined') {
       observer.current = new ResizeObserver((entries) => {
         clearTimeout(timer);
@@ -65,11 +80,11 @@ export const useFoldMeasurement = (slotRef: RefObject<HTMLElement>, enabled: boo
           frame = requestAnimationFrame(() => {
             frame = undefined;
             // The slot can widen again between observation and this frame.
-            if (!measure(!overflowResized)) timer = setTimeout(measure, SETTLE_MS);
+            if (!measure(!overflowResized, true)) timer = setTimeout(settle, SETTLE_MS);
             overflowResized = false;
           });
         } else {
-          timer = setTimeout(measure, SETTLE_MS);
+          timer = setTimeout(settle, SETTLE_MS);
         }
       });
       observer.current.observe(slotRef.current);
