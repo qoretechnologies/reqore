@@ -116,6 +116,7 @@ import ReqoreIcon, { IReqoreIconProps } from '../Icon';
 import { ReqoreSkeleton } from '../Skeleton';
 import { ReqoreSpan } from '../Span';
 import { ReqoreTooltipComponent } from '../TooltipComponent';
+import { arrangeBarWords, getWordsFoldOrder, mayDropWords } from './barWords';
 import { LabelEditor } from './LabelEditor';
 import { ReqorePanelNonResponsiveActions } from './NonResponsiveActions';
 import { ReqoreTitleAndBadges, TITLE_AND_BADGES_CLASS } from './TitleAndBadges';
@@ -966,6 +967,24 @@ const getContentWidth = (bar: HTMLElement): number => {
 
   return bar.clientWidth - (parseFloat(paddingLeft) || 0) - (parseFloat(paddingRight) || 0);
 };
+
+/** The width a bottom bar needs for its actions as they are drawn, its padding included. */
+const getBottomBarNeeds = (bar: HTMLElement): number =>
+  readWithoutTapAreas(
+    bar,
+    () => getBottomActionsLeastWidth(bar) + bar.clientWidth - getContentWidth(bar)
+  );
+
+/** How far a narrow bottom bar has given up its words (`getWordsFoldOrder`). */
+interface IBottomFold {
+  /** The actions whose words are given up (`getWordsFoldOrder`). */
+  count: number;
+  /** The bar's width at which its words fit again. */
+  needs: number;
+  /** The actions it was folded for. */
+  signature?: string;
+}
+const NO_BOTTOM_FOLD: IBottomFold = { count: 0, needs: 0 };
 
 /**
  * Whether the actions in a bottom bar do not fit on its one line at their words' width: a box among them cut
@@ -2783,14 +2802,55 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
       [panelOnClick]
     );
 
-    const leftBottomActions: IReqorePanelBottomAction[] = useMemo(
-      () => bottomActions.filter(({ position }) => position === 'left' || !position),
+    /**
+     * A bottom bar of a few actions that do not fit on its line stacks them, each as wide as the bar, the
+     * primary on top, as a phone's sheet does: on a phone a long "Say what went wrong to send it" beside a
+     * Cancel cut the Cancel to "Can…". The page's last action is drawn first.
+     */
+    const stackedBottomActions = useMemo(
+      () =>
+        [
+          ...bottomActions.filter(({ position }) => position === 'left' || !position),
+          ...bottomActions.filter(({ position }) => position === 'right'),
+        ]
+          .filter(isActionShown)
+          .reverse(),
       [bottomActions]
+    );
+    const canStackBottomActions =
+      stackedBottomActions.length > 0 &&
+      stackedBottomActions.length <= STACKED_BOTTOM_ACTIONS_MAX &&
+      !_isCollapsed;
+    /**
+     * A narrow bar decides which of its actions keep their words, by measuring them. A bar with no action that
+     * may drop its words does not, and is not measured for it.
+     */
+    const decidesBottomWords = useMemo(
+      () => isNarrow && responsiveActions && !_isCollapsed && bottomActions.some(mayDropWords),
+      [isNarrow, responsiveActions, _isCollapsed, bottomActions]
+    );
+    const bottomFoldOrder = useMemo(
+      () => (decidesBottomWords ? getWordsFoldOrder(bottomActions, canStackBottomActions) : []),
+      [decidesBottomWords, bottomActions, canStackBottomActions]
+    );
+    /** How many actions have given up their words, and the width the bar needs before it tries them again. */
+    const [bottomFold, setBottomFold] = useState<IBottomFold>(NO_BOTTOM_FOLD);
+    const drawnBottomActions = useMemo(
+      () =>
+        decidesBottomWords
+          ? arrangeBarWords(bottomActions, bottomFoldOrder.slice(0, bottomFold.count), panelSize)
+          : bottomActions,
+      [decidesBottomWords, bottomActions, bottomFoldOrder, bottomFold.count, panelSize]
+    );
+
+    const leftBottomActions: IReqorePanelBottomAction[] = useMemo(
+      () => drawnBottomActions.filter(({ position }) => position === 'left' || !position),
+      [drawnBottomActions]
     );
 
     const rightBottomActions: IReqorePanelBottomAction[] = useMemo(
-      () => bottomActions.filter(({ position }) => position === 'right'),
-      [bottomActions]
+      () => drawnBottomActions.filter(({ position }) => position === 'right'),
+      [drawnBottomActions]
     );
 
     /**
@@ -2865,23 +2925,11 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
       [leftBottomActions, rightBottomActions]
     );
 
-    /**
-     * A bottom bar of a few actions that do not fit on its line stacks them, each as wide as the bar, the
-     * primary on top, as a phone's sheet does: on a phone a long "Say what went wrong to send it" beside a
-     * Cancel cut the Cancel to "Can…". The page's last action is drawn first.
-     */
-    const stackedBottomActions = useMemo(
-      () => [...leftBottomActions, ...rightBottomActions].filter(isActionShown).reverse(),
-      [leftBottomActions, rightBottomActions]
-    );
-    const canStackBottomActions =
-      stackedBottomActions.length > 0 &&
-      stackedBottomActions.length <= STACKED_BOTTOM_ACTIONS_MAX &&
-      !_isCollapsed;
     /** What the bar holds, as one comparable value: a host hands a new array at every render. */
     const bottomActionsSignature = stackedBottomActions
       .map(({ label, icon }) => `${String(label ?? '')}:${String(icon ?? '')}`)
       .join('|');
+    const bottomFoldMax = bottomFoldOrder.length;
     const bottomBarRef = useRef<HTMLDivElement>(null);
     /** The bar's width when its actions were stacked; undefined while they are on one line. */
     const [stackedBottomAt, setStackedBottomAt] = useState<number | undefined>(undefined);
@@ -2893,15 +2941,30 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
      * At one width the bar is a line or a stack, and goes from one to the other at most once.
      */
     useLayoutEffect(() => {
-      if (!canStackBottomActions) {
-        if (stackedBottomAt !== undefined) {
-          setStackedBottomAt(undefined);
+      if (!canStackBottomActions && stackedBottomAt !== undefined) {
+        setStackedBottomAt(undefined);
+        return undefined;
+      }
+
+      if (!canStackBottomActions && !bottomFoldMax) {
+        if (bottomFold.count) {
+          setBottomFold(NO_BOTTOM_FOLD);
         }
         return undefined;
       }
 
+      // other actions: from their words again
       if (stackedBottomAt !== undefined && stackedBottomSignature.current !== bottomActionsSignature) {
         setStackedBottomAt(undefined);
+        setBottomFold(NO_BOTTOM_FOLD);
+        return undefined;
+      }
+
+      if (
+        bottomFold.count &&
+        (!bottomFoldMax || bottomFold.signature !== bottomActionsSignature)
+      ) {
+        setBottomFold(NO_BOTTOM_FOLD);
         return undefined;
       }
 
@@ -2924,7 +2987,14 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
         if (stackedBottomAt !== undefined) {
           if (width > stackedBottomAt) {
             setStackedBottomAt(undefined);
+            setBottomFold(NO_BOTTOM_FOLD);
           }
+          return;
+        }
+
+        // folded, the bar is asked again only once it is as wide as its words need
+        if (bottomFold.count && width >= bottomFold.needs) {
+          setBottomFold(NO_BOTTOM_FOLD);
           return;
         }
 
@@ -2948,8 +3018,19 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
         }
 
         if (bottomActionsDoNotFit(bar)) {
-          stackedBottomSignature.current = bottomActionsSignature;
-          setStackedBottomAt(width);
+          if (bottomFold.count < bottomFoldMax) {
+            setBottomFold({
+              count: bottomFold.count + 1,
+              // what the words need is read while they are all drawn, before the first gives way
+              needs: bottomFold.count
+                ? bottomFold.needs
+                : Math.max(width + 1, Math.ceil(getBottomBarNeeds(bar))),
+              signature: bottomActionsSignature,
+            });
+          } else if (canStackBottomActions) {
+            stackedBottomSignature.current = bottomActionsSignature;
+            setStackedBottomAt(width);
+          }
         }
       };
 
@@ -2970,7 +3051,13 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
         observer?.disconnect();
         if (frame) cancelAnimationFrame(frame);
       };
-    }, [canStackBottomActions, bottomActionsSignature, stackedBottomAt]);
+    }, [
+      canStackBottomActions,
+      bottomActionsSignature,
+      stackedBottomAt,
+      bottomFoldMax,
+      bottomFold,
+    ]);
     const stackBottomActions = canStackBottomActions && stackedBottomAt !== undefined;
 
     const renderResponsiveActions = useCallback(

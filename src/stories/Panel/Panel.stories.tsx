@@ -4608,6 +4608,124 @@ export const AnActionsClickIsNotTheCards: Story = {
   },
 };
 
+/** An editor's bar on a phone: what throws the changes away, and what saves them. */
+const EDITOR_BOTTOM_ACTIONS: IReqorePanelProps['bottomActions'] = [
+  { label: 'Discard', icon: 'DeleteBinLine', intent: 'danger', position: 'left' },
+  { label: 'Save', icon: 'SaveLine', intent: 'info', position: 'right' },
+];
+/** More words than a phone's line has room for: the main action keeps its own. */
+const LONG_BOTTOM_ACTIONS: IReqorePanelProps['bottomActions'] = [
+  { label: 'Discard the changes', icon: 'DeleteBinLine', intent: 'danger', position: 'left' },
+  { label: 'Check the schedule', icon: 'CalendarLine', position: 'right' },
+  { label: 'Save and turn on', icon: 'SaveLine', intent: 'info', position: 'right' },
+];
+
+/** The buttons of the bottom bar in the box `name`, and the bar. */
+const bottomBarOf = (name: string) => {
+  const bar = document.querySelector<HTMLElement>(`.bar-words-${name} .reqore-panel-bottom-actions`)!;
+
+  return { bar, buttons: [...bar.querySelectorAll<HTMLElement>('.reqore-button')] };
+};
+
+const renderWordsBar = (name: string, bottomActions: IReqorePanelProps['bottomActions']) => (
+  <div className={`bar-words-${name}`} style={{ width: '100%' }}>
+    <ReqorePanel label='Edit the step' bottomActions={bottomActions}>
+      <ReqoreP>The step runs every weekday at six.</ReqoreP>
+    </ReqorePanel>
+  </div>
+);
+
+/** The bar has had its frames to decide. */
+const barHasSettled = () =>
+  new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+export const BottomActionsKeepTheirWordsWhereTheyFitOnAPhone: Story = {
+  ...PHONE_STORY,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          'Renders a panel on a phone whose bottom bar holds Discard and Save. Both fit on the line, so both keep their words beside their icons.',
+      },
+    },
+  },
+  render: () => renderWordsBar('fit', EDITOR_BOTTOM_ACTIONS),
+  play: async () => {
+    await waitFor(() => expect(bottomBarOf('fit').buttons).toHaveLength(2));
+    await barHasSettled();
+    const { bar, buttons } = bottomBarOf('fit');
+    await expect(buttons.map((button) => button.textContent)).toEqual(['Discard', 'Save']);
+    await expect(bar.dataset.stacked).toBeUndefined();
+    await expect(
+      Math.abs(buttons[0].getBoundingClientRect().top - buttons[1].getBoundingClientRect().top)
+    ).toBeLessThanOrEqual(1);
+  },
+};
+
+export const MainBottomActionKeepsItsWordsLongestOnAPhone: Story = {
+  ...PHONE_STORY,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          'Renders a panel on a phone whose three bottom actions do not fit with their words. Save and turn on keeps its words, Check the schedule is its icon, and Discard the changes is in the "⋯", whose open menu names it in words.',
+      },
+    },
+  },
+  render: () => renderWordsBar('long', LONG_BOTTOM_ACTIONS),
+  play: async () => {
+    await waitFor(() =>
+      expect(document.querySelector('.bar-words-long .reqore-row-actions-menu-button')).not.toBeNull()
+    );
+    await barHasSettled();
+    const { bar, buttons } = bottomBarOf('long');
+    const [menu, check, save] = buttons;
+    await expect(save.textContent).toBe('Save and turn on');
+    await expect(check.textContent).toBe('');
+    await expect(check.getAttribute('aria-label')).toBe('Check the schedule');
+    await expect(bar.scrollWidth).toBeLessThanOrEqual(bar.clientWidth + 1);
+    await userEvent.click(menu);
+    await waitFor(() =>
+      expect(document.querySelector('[role="menuitem"]')?.textContent).toContain('Discard the changes')
+    );
+  },
+};
+
+/** A main action too long to share the line even with icons. */
+const TOO_LONG_BOTTOM_ACTIONS: IReqorePanelProps['bottomActions'] = [
+  { label: 'Discard the changes', icon: 'DeleteBinLine', intent: 'danger', position: 'left' },
+  {
+    label: 'Save the schedule and run the step right away',
+    icon: 'SaveLine',
+    intent: 'info',
+    position: 'right',
+  },
+];
+
+export const BottomActionsStackWithTheirWordsOnAPhone: Story = {
+  ...PHONE_STORY,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          'Renders a panel on a phone whose main bottom action is too long to share the line with anything. The two actions stack, each as wide as the bar and with its words, the main one on top.',
+      },
+    },
+  },
+  render: () => renderWordsBar('stack', TOO_LONG_BOTTOM_ACTIONS),
+  play: async () => {
+    await waitFor(() => expect(bottomBarOf('stack').bar.dataset.stacked).toBe('true'));
+    await barHasSettled();
+    await expect(bottomBarOf('stack').buttons.map((button) => button.textContent)).toEqual([
+      'Save the schedule and run the step right away',
+      'Discard the changes',
+    ]);
+  },
+};
+
 /** A dialog's actions that keep their words: none of them folds into a menu. */
 const KEPT_BOTTOM_ACTIONS: IReqorePanelProps['bottomActions'] = [
   { label: 'Cancel', icon: 'CloseLine', responsive: false, position: 'left' },

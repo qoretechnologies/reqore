@@ -1036,7 +1036,7 @@ export const SplitButtonKeepsItsWordsOnAPhone: Story = {
     docs: {
       description: {
         story:
-          'Renders a review drawer on a phone (390 px) whose bottom bar holds a split button: "Reject" with its icon (`responsive: false`, so its words stay at any width) and a caret opening "Reject and comment", beside "Approve". Both halves of the split button are drawn, and "Reject" says its word; "Approve", which does not ask to keep its words, folds to its icon on the phone.',
+          'Renders a review drawer on a phone (390 px) whose bottom bar holds a split button: "Reject" with its icon (`responsive: false`, so its words stay at any width) and a caret opening "Reject and comment", beside "Approve". Both halves of the split button are drawn, "Reject" says its word, and so does "Approve": the bar has room for both.',
       },
     },
   },
@@ -1069,7 +1069,7 @@ export const SplitButtonKeepsItsWordsOnAPhone: Story = {
     </ReqoreDrawer>
   ),
   play: async () => {
-    await withViewport(PHONE_SCREEN.width, PHONE_SCREEN.height, async (narrowed) => {
+    await withViewport(PHONE_SCREEN.width, PHONE_SCREEN.height, async () => {
       const reject = await waitFor(() => {
         const element = document.querySelector<HTMLElement>('.story-reject');
         expect(element).toBeTruthy();
@@ -1079,14 +1079,8 @@ export const SplitButtonKeepsItsWordsOnAPhone: Story = {
       // Both halves of the split button, and the words of the half that asks to keep them.
       await expect(document.querySelector('.story-reject-more')).toBeTruthy();
       await expect(reject.textContent).toContain('Reject');
-      if (narrowed) {
-        // A label that does not ask to stay folds to its icon on the phone, as before.
-        await waitFor(() =>
-          expect(document.querySelector('.story-approve')?.textContent ?? '').not.toContain(
-            'Approve'
-          )
-        );
-      }
+      // The bar has room for it, so the main action keeps its words though it did not ask to.
+      await expect(document.querySelector('.story-approve')?.textContent).toContain('Approve');
     });
   },
 };
