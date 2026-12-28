@@ -3394,6 +3394,43 @@ export const LongContentClampedToMaxCellHeight: Story = {
   },
 };
 
+/** One row of a clamped table says 0, no limit: it shows all it has, laid out as the others are. */
+export const ARowWithNoHeightLimitShowsAllOfIt: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a table of long descriptions clamped at 60px, whose first row has `_maxHeight: 0`, no limit. That row shows its whole description with no "Show more", and its words keep the same room from the lines around them as in the other rows.',
+      },
+    },
+  },
+  args: {
+    columns: customContentColumns,
+    data: methodRows(4).map((row, index) => (index === 0 ? { ...row, _maxHeight: 0 } : row)),
+    wrap: true,
+    maxCellHeight: 60,
+    width: 780,
+    height: 500,
+    label: 'The first row is open',
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => {
+      // the second row has little to say; the third is cut at the limit
+      const rows = Array.from(canvasElement.querySelectorAll('.reqore-table-row'));
+      expect(rows).toHaveLength(4);
+      const [open, , clamped] = rows;
+      expect(open.querySelector('.reqore-table-cell-expand')).toBeNull();
+      expect(clamped.querySelector('.reqore-table-cell-expand')).not.toBeNull();
+
+      const [openPadding, clampedPadding] = [open, clamped].map((row) =>
+        Array.from(row.querySelectorAll('.reqore-table-cell')).map((cell) => getComputedStyle(cell).padding)
+      );
+      expect(openPadding).toEqual(clampedPadding);
+    });
+    await expectTableContentWithinItsRows(canvasElement);
+  },
+};
+
 /**
  * The virtualised path at the scale it exists for.
  *

@@ -158,7 +158,8 @@ export const StyledTableCell = styled.div.withConfig({
       align-self: stretch;
       border-bottom: ${!flat && !last ? '1px solid ' : undefined};
 
-      ${maxHeight &&
+      /* \`!!\`: a height of 0, no limit, was printed as it is, and the browser dropped the rule after it */
+      ${!!maxHeight &&
       css`
         position: relative;
         max-height: ${maxHeight}px;

@@ -261,6 +261,7 @@ export interface IReqoreTableRowData {
   /**
    * Per-row override for the cell max-height. Takes precedence over the table-level
    * `maxCellHeight` but is still overridden by a column's `cell.maxHeight`.
+   * 0 is no limit: an open row in a table whose others are clamped.
    */
   _maxHeight?: number;
 }
@@ -618,8 +619,8 @@ export interface IReqoreTableProps extends IReqorePanelProps {
    * Default max-height in pixels for every body cell. When content exceeds this height the cell
    * clips and an overlay with a "Show more" button appears; clicking it expands that cell (and
    * the row) to fit the full content. Expansion is one-way — once expanded the cell stays open.
-   * Override per-row with `_maxHeight` on the row data or per-column with `cell.maxHeight`. No
-   * limit by default.
+   * Override per-row with `_maxHeight` on the row data or per-column with `cell.maxHeight`; 0 there
+   * is no limit. No limit by default.
    */
   maxCellHeight?: number;
 
