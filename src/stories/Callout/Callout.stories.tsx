@@ -1076,3 +1076,50 @@ export const CardsInARowEndLevel: Story = {
     await expect(box(footer).top - box(description).bottom).toBeGreaterThan(20);
   },
 };
+
+const CLOSE_SIZES = ['small', 'normal', 'big'] as const;
+
+export const TheCloseIconEndsAsFarInAsTheWordsStart: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Renders a small, a normal and a big callout with a close button. Its X ends as far from the callout's right edge as the callout's icon starts from the accent on the left, and the button's unseen box stays inside the callout.",
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical gapSize='big'>
+      {CLOSE_SIZES.map((size) => (
+        <div key={size} style={{ width: 420 }}>
+          <ReqoreCallout
+            size={size}
+            icon='InformationLine'
+            label='The export has finished'
+            description='The file is ready to download.'
+            onClose={() => undefined}
+          />
+        </div>
+      ))}
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => {
+      const callouts = Array.from(canvasElement.querySelectorAll<HTMLElement>('.reqore-callout'));
+      expect(callouts).toHaveLength(CLOSE_SIZES.length);
+
+      for (const callout of callouts) {
+        const button = callout.querySelector<HTMLElement>('.reqore-callout-close')!;
+        const shapes = Array.from(button.querySelectorAll('svg path'));
+        expect(shapes.length).toBeGreaterThan(0);
+        const drawn = Math.max(...shapes.map((shape) => shape.getBoundingClientRect().right));
+        const box = callout.getBoundingClientRect();
+        const { paddingRight, borderRightWidth } = getComputedStyle(callout);
+        const contentEnd = box.right - parseFloat(paddingRight) - parseFloat(borderRightWidth);
+
+        expect(Math.abs(drawn - contentEnd)).toBeLessThanOrEqual(1);
+        expect(button.getBoundingClientRect().right).toBeLessThan(box.right);
+      }
+    });
+  },
+};

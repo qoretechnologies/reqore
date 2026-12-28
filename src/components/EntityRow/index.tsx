@@ -4,9 +4,6 @@ import { css } from 'styled-components';
 import { reqoreMedia } from '../../constants/breakpoints';
 import styled, { omitStyleProps, REQORE_CONTROL_GROUP_CHILD_PROPS } from '../../helpers/styled';
 import {
-  CONTROL_HORIZONTAL_PADDING_FROM_SIZE,
-  CONTROL_VERTICAL_PADDING_FROM_SIZE,
-  ICON_FROM_SIZE,
   PADDING_FROM_SIZE,
   RADIUS_FROM_SIZE,
   SIZE_TO_PX,
@@ -29,16 +26,17 @@ import {
   TReqorePadded,
   withStoppedPropagation,
 } from '../../helpers/utils';
+import {
+  endOnContentEdge,
+  getLineEndGlyph,
+  ILineEndGlyph,
+  isEdgeless,
+  isIconOnly,
+} from '../../helpers/lineEndGlyph';
 import { useGlyphEnd } from '../../hooks/useGlyphEnd';
 import { useNarrowContainer } from '../../hooks/useNarrowContainer';
 import { useReqoreTheme } from '../../hooks/useTheme';
-import {
-  DisabledElement,
-  getTapAreaSize,
-  INACTIVE_ICON_SCALE,
-  RaisedElement,
-  TAP_AREA_ATTRIBUTE,
-} from '../../styles';
+import { DisabledElement, RaisedElement } from '../../styles';
 import {
   IReqoreDisabled,
   IReqoreIntent,
@@ -123,60 +121,6 @@ const isSubActionShown = ({ show }: IReqorePanelSubAction) => show !== false;
  */
 const isIconOnlyMenu = (action: IReqoreEntityRowAction): boolean =>
   !!action.actions?.length && !hasRowActionLabel(action.label);
-
-/**
- * Whether an action is drawn with no edge and no fill at rest: `flat`, and `minimal` or `transparent`. A minimal
- * one is washed in its intent or its own colour, and that is a fill - except where the theme draws the intent as
- * words or as an outline, which an icon alone gets no box from (`theme.buttons.intentLook`). A group has the one
- * outline of its buttons.
- */
-const isEdgeless = (
-  action: IReqoreEntityRowAction,
-  theme: IReqoreTheme,
-  rowIntent?: TReqoreIntent
-): boolean => {
-  if (action.group?.length) {
-    return action.group.every((child) => isEdgeless(child, theme, rowIntent));
-  }
-  if (!action.flat || action.active || !(action.minimal || action.transparent)) {
-    return false;
-  }
-
-  const intent = action.intent ?? rowIntent;
-  const intentLook = intent ? theme.buttons?.intentLook?.[intent] : undefined;
-  if (intentLook === 'outline' && hasRowActionLabel(action.label) && !action.transparent) {
-    return false;
-  }
-
-  return (
-    !!action.transparent ||
-    ((!intent || !!intentLook) && !action.effect?.gradient && !action.customTheme?.main)
-  );
-};
-
-/** Whether all an action draws is its icon. */
-const isIconOnly = (action: IReqoreEntityRowAction): boolean =>
-  !!action.icon &&
-  !hasRowActionLabel(action.label) &&
-  !action.group?.length &&
-  !action.rightIcon &&
-  !action.description &&
-  !action.leading &&
-  !(action.shortcut && action.shortcutHint !== false) &&
-  !action.leftIconProps &&
-  !(action.badge || action.badge === 0);
-
-/** The last action of a row, drawn with no edge: how its icon alone ends on the edge of the row's content. */
-interface ILineEndGlyph {
-  /** The width of the button, px. */
-  width: number;
-  /** From the button's middle to the end of what its icon draws, px. */
-  reach: number;
-  /** The button's own padding at its sides, px. */
-  padding: number;
-  /** The px a finger's area is asked to be, where the button has one. */
-  tapArea?: number;
-}
 
 export interface IReqoreEntityRowProps
   extends
@@ -443,46 +387,6 @@ const alignTopEdges = ({ actions, mark, markPx }: ITopEdge, leastPx = 0) => {
         `;
       })}
     }
-  `;
-};
-
-/**
- * A last action drawn as its icon alone, with no edge: what one sees of it, the icon, ends on the edge of the
- * row's content, as the words start on the other. Its unseen box, and a finger's area around it, reach into the
- * row's padding and never past the row's edge: where the padding is less than the box needs, the icon goes the
- * rest of the way inside its box. A row with no padding at its side has nowhere to reach, and is left as it is.
- */
-const endOnContentEdge = ({ width, reach, padding, tapArea }: ILineEndGlyph, room: number) => {
-  if (!room) {
-    return undefined;
-  }
-
-  const past = Math.max(0, width / 2 - reach);
-  const over = Math.min(past, room);
-  const inside = past - over;
-  const areaPast = tapArea ? Math.max(0, (tapArea - width) / 2) : 0;
-  const areaEnd = Math.min(areaPast, room - over);
-
-  return css`
-    margin-right: -${over}px;
-
-    ${inside > 0 &&
-    css`
-      > .reqore-button:last-child {
-        padding-left: ${padding + inside * 2}px;
-      }
-    `}
-
-    /* a finger's area as wide as asked, moved back into the row */
-    ${areaEnd < areaPast &&
-    css`
-      @media ${reqoreMedia.coarsePointer} {
-        > .reqore-button[${TAP_AREA_ATTRIBUTE}]:last-child::after {
-          left: -${areaPast * 2 - areaEnd}px;
-          right: -${areaEnd}px;
-        }
-      }
-    `}
   `;
 };
 
@@ -973,20 +877,7 @@ const ReqoreEntityRow = memo(
         if (!lineEndIcon) {
           return undefined;
         }
-        const buttonSize = lastAction!.size ?? size;
-        const compact = lastAction!.compact ?? theme.buttons?.compact ?? true;
-        const padding = lastAction!.square
-          ? 0
-          : (compact ? CONTROL_VERTICAL_PADDING_FROM_SIZE : CONTROL_HORIZONTAL_PADDING_FROM_SIZE)[
-              buttonSize
-            ];
-
-        return {
-          width: Math.max(SIZE_TO_PX[buttonSize], ICON_FROM_SIZE[buttonSize] + padding * 2),
-          reach: ICON_FROM_SIZE[buttonSize] * INACTIVE_ICON_SCALE * (glyphEnd - 0.5),
-          padding,
-          tapArea: getTapAreaSize(lastAction!.tapArea ?? lineEndMenus.length > 0),
-        };
+        return getLineEndGlyph(lastAction!, size, theme, glyphEnd, lineEndMenus.length > 0);
       }, [lineEndIcon, lastAction, size, theme, glyphEnd, lineEndMenus]);
       const labelTextSize = labelEffect?.textSize ?? size;
       const labelFontSize = isStringSize(labelTextSize)
