@@ -38,7 +38,7 @@ import {
   getSecondaryTextColor,
   getThemePanelSurface,
 } from '../../helpers/colors';
-import { badgeNeedsAttention, foldToFitWithLabel, shortFoldLabel } from '../../helpers/fold';
+import { badgeNeedsAttention, badgeWidthKey, foldToFitWithLabel, shortFoldLabel } from '../../helpers/fold';
 import { getControlTextSize } from '../../helpers/typeScale';
 import { calculateStringSizeInPixels } from '../../helpers/utils';
 import { useReqoreProperty } from '../../hooks/useReqoreContext';
@@ -468,17 +468,10 @@ export const getOverflowLabel = (
 
 type TSegmentBadge = IReqoreSegmentedControlItem['badge'];
 
-/** What a badge draws, as far as its width goes. A count in a folding row has the same
- *  room whatever its digits, so a live count does not ask for a new measurement at every step. */
+/** A count in a folding row has the same room whatever its digits, so a live count does not ask
+ *  for a new measurement at every step. */
 const badgeKey = (badge: TSegmentBadge): string =>
-  (Array.isArray(badge) ? badge : [badge])
-    .map((entry) => {
-      if (typeof entry !== 'object' || entry === null) return String(entry ?? '');
-      return entry.className?.includes('reqore-segment-count')
-        ? '000'
-        : [entry.label ?? '', entry.icon ?? '', entry.rightIcon ?? ''].join('/');
-    })
-    .join(',');
+  badgeWidthKey(badge, ({ className }) => !!className?.includes('reqore-segment-count'));
 
 /** A segment by all that decides its width: one drawn with another label or count is not measured. */
 const segmentKey = (item: IReqoreSegmentedControlItem, badge: TSegmentBadge): string =>

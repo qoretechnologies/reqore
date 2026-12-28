@@ -1,4 +1,4 @@
-import { isArray, isObject } from 'lodash';
+import { isArray, isObject, pickBy } from 'lodash';
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useCombinedRefs } from '../../hooks/useCombinedRefs';
 import { useMeasuredSize } from '../../hooks/useMeasuredSize';
@@ -20,7 +20,13 @@ import {
   getNthGradientColor,
 } from '../../helpers/colors';
 import styled, { omitStyleProps } from '../../helpers/styled';
-import { badgeNeedsAttention, foldToFitWithLabel, shortFoldLabel } from '../../helpers/fold';
+import {
+  badgeNeedsAttention,
+  badgeWidthKey,
+  foldToFitWithLabel,
+  shortFoldLabel,
+} from '../../helpers/fold';
+import { getLayoutScale } from '../../helpers/layout';
 import { getControlTextSize } from '../../helpers/typeScale';
 import { calculateStringSizeInPixels, getOneLessSize } from '../../helpers/utils';
 import { useReqoreTheme } from '../../hooks/useTheme';
@@ -286,7 +292,13 @@ export const getLabelLength = (
 /** A tab's width as it was last drawn, by `measuredTabKey`. */
 export type TReqoreTabsMeasuredWidths = Record<string, number>;
 
-/** The key a drawn width is kept under: a tab by its id, the fold by the label it shows. */
+/** The most widths kept: a strip's counts can change for as long as its page is open. */
+const MAX_KEPT_WIDTHS = 200;
+
+/**
+ * The key a drawn width is kept under: the fold by the label it shows, a tab by all it draws that
+ * decides its width. A tab whose name or count changed while it was folded is so not measured.
+ */
 export const measuredTabKey = (
   item: IReqoreTabsListItem | IReqoreTabsListItem[],
   activeTab?: string | number,
@@ -295,7 +307,19 @@ export const measuredTabKey = (
 ): string =>
   isArray(item)
     ? `__more__:${getMoreLabel(item, activeTab, overflowLabel, shortOverflow)}`
-    : `tab:${String(item.id)}`;
+    : [
+        'tab',
+        item.id,
+        item.label ?? '',
+        item.description ?? '',
+        item.icon ?? '',
+        item.rightIcon ?? '',
+        item.onCloseClick && !item.disabled ? 'close' : '',
+        badgeWidthKey(item.badge),
+      ].join('|');
+
+/** The key of a tab's last drawn width, whatever it held then. */
+const lastWidthKey = ({ id }: IReqoreTabsListItem) => `last:${id}`;
 
 export const getTabsLength = (
   items: (IReqoreTabsListItem | IReqoreTabsListItem[])[],
@@ -306,7 +330,9 @@ export const getTabsLength = (
   overflowLabel?: TReqoreTabsOverflowLabel,
   /** Each tab's width as it was last drawn (`measuredTabKey`), used in place of the estimate. */
   measured?: TReqoreTabsMeasuredWidths,
-  shortOverflow = false
+  shortOverflow = false,
+  /** The fold's menu is open: the row stays as it is, on the last width of each tab. */
+  foldOpen = false
 ): number =>
   items.reduce((len, item, index) => {
     if (type === 'height') {
@@ -317,7 +343,13 @@ export const getTabsLength = (
     }
 
     // A drawn tab is its own width and the gap before it: the strip's gap sits only between tabs.
-    const drawn = measured?.[measuredTabKey(item, activeTab, overflowLabel, shortOverflow)];
+    const known = measured?.[measuredTabKey(item, activeTab, overflowLabel, shortOverflow)];
+    if (measured && known === undefined && isArray(item) && !foldOpen) {
+      // A fold label never drawn costs nothing, so the row that wants it is drawn with it and
+      // measured before the paint: an estimate too wide would refuse it for good.
+      return len;
+    }
+    const drawn = known || (foldOpen && !isArray(item) && measured?.[lastWidthKey(item)]);
     if (drawn) {
       return len + drawn + (index ? GAP_FROM_SIZE[tabsSize] : 0);
     }
@@ -338,7 +370,8 @@ const getTransformedItems = (
   tabsSize?: TSizes,
   theme?: IReqoreTheme,
   overflowLabel?: TReqoreTabsOverflowLabel,
-  measured?: TReqoreTabsMeasuredWidths
+  measured?: TReqoreTabsMeasuredWidths,
+  foldOpen = false
 ): { arranged: (IReqoreTabsListItem | IReqoreTabsListItem[])[]; short: boolean } => {
   if (!size) {
     return { arranged: items, short: false };
@@ -348,8 +381,9 @@ const getTransformedItems = (
   return foldToFitWithLabel(
     items as IReqoreTabsListItem[],
     (arranged, short) =>
-      getTabsLength(arranged, type, activeTab, tabsSize, theme, overflowLabel, measured, short) >
-      size,
+      getTabsLength(
+        arranged, type, activeTab, tabsSize, theme, overflowLabel, measured, short, foldOpen
+      ) > size,
     (tab) => tab.id === activeTab || badgeNeedsAttention(tab.badge),
     typeof overflowLabel === 'function'
   );
@@ -463,11 +497,12 @@ const ReqoreTabsList = ({
   const wraps = overflow === 'wrap' && !vertical;
   /* Each tab's width as drawn: the strip folds on these rather than on an estimate of the
      label, which can be a few pixels short (a count badge, a font) and let the last tab
-     run past the strip. Tabs that stretch (`fill`) or wrap their names are not drawn at
-     their own width, so they keep the estimate. */
+     run past the strip, or too wide and keep it folded for good. Tabs that stretch (`fill`) or
+     wrap their names are not drawn at their own width, so they keep the estimate. */
   const foldsOnDrawnWidths = !vertical && !wraps && !fill && !wrapTabNames && !_testWidth;
   const measuredWidths = useRef<TReqoreTabsMeasuredWidths>({});
   const [measuredVersion, setMeasuredVersion] = useState(0);
+  const [foldOpen, setFoldOpen] = useState(false);
   const theme = useReqoreTheme('main', customTheme, intent);
   const activeTabData = tabs.find((tab) => tab.id === activeTab);
   const currentTabColor: TReqoreHexColor =
@@ -489,7 +524,8 @@ const ReqoreTabsList = ({
             size,
             theme,
             overflowLabel,
-            foldsOnDrawnWidths ? measuredWidths.current : undefined
+            foldsOnDrawnWidths ? measuredWidths.current : undefined,
+            foldOpen
           ),
     // `measuredVersion` stands for `measuredWidths`, a ref: a tab drawn at a new width.
     [
@@ -504,26 +540,51 @@ const ReqoreTabsList = ({
       overflowLabel,
       foldsOnDrawnWidths,
       measuredVersion,
+      foldOpen,
     ]
   );
+
+  // A tab folded on an estimate is drawn after the others, before the fold, for the one pass that
+  // measures it, before the paint. An open menu keeps the row it was opened from.
+  const folded = transformedItems.find((item): item is IReqoreTabsListItem[] => isArray(item));
+  const unmeasured =
+    folded && foldsOnDrawnWidths && !foldOpen
+      ? folded.filter((item) => measuredWidths.current[measuredTabKey(item)] === undefined)
+      : [];
+  const drawnItems = unmeasured.length
+    ? [...transformedItems.slice(0, -1), ...unmeasured, folded]
+    : transformedItems;
 
   // Remember each drawn tab's width (and the fold's), and fold again when one changed.
   useLayoutEffect(() => {
     const list = listRef.current;
-    if (!foldsOnDrawnWidths || !list) return;
+    // a hidden strip has no widths, and folds nothing
+    if (!foldsOnDrawnWidths || !list?.clientWidth) return;
     const drawn = Array.from(list.children) as HTMLElement[];
     // one drawn element per item, in order; anything else and the widths can't be matched
-    if (drawn.length !== transformedItems.length) return;
-    let changed = false;
-    transformedItems.forEach((item, index) => {
-      const drawnWidth = drawn[index].getBoundingClientRect().width;
-      const key = measuredTabKey(item, activeTab, overflowLabel, shortOverflow);
-      if (drawnWidth && Math.abs((measuredWidths.current[key] ?? 0) - drawnWidth) > 0.5) {
-        measuredWidths.current[key] = drawnWidth;
-        changed = true;
-      }
+    if (drawn.length !== drawnItems.length) return;
+    // the strip's own px: a modal scaling in draws it smaller than it is
+    const scale = getLayoutScale(list);
+    const last = measuredWidths.current;
+    const widths: TReqoreTabsMeasuredWidths = {};
+    const lastWidths: TReqoreTabsMeasuredWidths = {};
+    drawnItems.forEach((item, index) => {
+      const drawnWidth = drawn[index].getBoundingClientRect().width / scale || 0;
+      widths[measuredTabKey(item, activeTab, overflowLabel, shortOverflow)] = drawnWidth;
+      if (!isArray(item)) lastWidths[lastWidthKey(item)] = drawnWidth;
     });
-    if (changed) setMeasuredVersion((version) => version + 1);
+    const keys = Object.keys(widths);
+    if (!keys.some((key) => !(Math.abs(last[key] - widths[key]) <= 0.5))) return;
+    // Drawn at another width with the same content (another size, a font that loaded, a strip that
+    // was scaled to nothing): the widths of what is folded are out of date too, and measured again.
+    const outOfDate = keys.some((key) => Math.abs(last[key] - widths[key]) >= 1);
+    let kept = outOfDate ? {} : last;
+    if (Object.keys(kept).length > MAX_KEPT_WIDTHS) {
+      const current = new Set(filteredItems.flatMap((tab) => [measuredTabKey(tab), lastWidthKey(tab)]));
+      kept = pickBy(kept, (_width, key) => current.has(key) || key.startsWith('__more__'));
+    }
+    measuredWidths.current = { ...kept, ...lastWidths, ...widths };
+    setMeasuredVersion((version) => version + 1);
   });
 
   // Size the two flex items from their unfolded tabs. A folded strip must still
@@ -558,11 +619,11 @@ const ReqoreTabsList = ({
         currentTabColor={currentTabColor}
         $wraps={wraps}
       >
-        {transformedItems.map((item: IReqoreTabsListItem | IReqoreTabsListItem[], index: number) =>
+        {drawnItems.map((item: IReqoreTabsListItem | IReqoreTabsListItem[], index: number) =>
           isArray(item) ? (
-            <React.Fragment key={index}>
+            // one key wherever it stands: its menu stays open when a tab beside it folds
+            <React.Fragment key='showMore'>
               <ReqorePopover
-                key={index}
                 component={ReqoreTabsListItem}
                 componentProps={
                   {
@@ -597,6 +658,10 @@ const ReqoreTabsList = ({
                 // the hidden tabs' only way in: a tap opens it too
                 opensOnTap
                 {...overflowPopoverProps}
+                onToggleChange={(isOpen, popoverData) => {
+                  setFoldOpen(isOpen);
+                  overflowPopoverProps?.onToggleChange?.(isOpen, popoverData);
+                }}
                 content={
                   <ReqoreMenu
                     customTheme={theme}

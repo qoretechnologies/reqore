@@ -1,5 +1,6 @@
 import { isArray, isObject } from 'lodash';
 import { TReqoreBadge } from '../components/Button';
+import { IReqoreTagProps } from '../components/Tag';
 
 /**
  * A badge that needs a person: one drawn with a `danger` or `warning` intent ("Failing 16" in
@@ -70,3 +71,22 @@ export const foldToFitWithLabel = <T>(
 
 /** A fold's label in its short form: how many it holds ("+3"). */
 export const shortFoldLabel = (folded: unknown[]): string => `+${folded.length}`;
+
+/**
+ * What a badge draws, as far as its width goes: a folding row keeps a drawn width under what was
+ * drawn, so an item whose count changed while it was folded counts as not measured.
+ * `sameRoom` says so of a badge given the same room whatever its digits.
+ */
+export const badgeWidthKey = (
+  badge?: TReqoreBadge | TReqoreBadge[],
+  sameRoom: (badge: IReqoreTagProps) => boolean = () => false
+): string =>
+  (isArray(badge) ? badge : [badge])
+    .map((entry) => {
+      if (!isObject(entry)) return String(entry ?? '');
+      const tag = entry as IReqoreTagProps;
+      return sameRoom(tag)
+        ? '000'
+        : [tag.label ?? '', tag.icon ?? '', tag.rightIcon ?? ''].join('/');
+    })
+    .join(',');

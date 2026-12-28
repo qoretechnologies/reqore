@@ -1,9 +1,16 @@
 import { expect, fireEvent, waitFor, within } from 'storybook/test';
 import { StoryFn, StoryObj } from '@storybook/react';
-import { Suspense, useCallback, useRef } from 'react';
+import { Suspense, useCallback, useRef, useState } from 'react';
 import { _testsWaitForText } from '../../../__tests__/utils';
 import { IReqoreTabsProps } from '../../components/Tabs';
-import { ReqoreH3, ReqoreP, ReqoreTabs, ReqoreTabsContent } from '../../index';
+import {
+  ReqoreButton,
+  ReqoreControlGroup,
+  ReqoreH3,
+  ReqoreP,
+  ReqoreTabs,
+  ReqoreTabsContent,
+} from '../../index';
 import { StoryMeta } from '../utils';
 import { IntentArg, SizeArg, argManager } from '../utils/args';
 
@@ -859,6 +866,64 @@ export const PhoneStripFoldsOnDrawnWidths: Story = {
       expect(more).toBeTruthy();
       const used = drawn.reduce((sum, tab) => sum + tab.getBoundingClientRect().width, 0);
       expect(list.getBoundingClientRect().width - used).toBeLessThan(160);
+    });
+  },
+};
+
+/** A strip as wide as `room`, and beside it a new one that never held anything else. */
+const TabsThatLoad = () => {
+  const [loaded, setLoaded] = useState(false);
+  const counted = [
+    ['all', 'All', 12],
+    ['failing', 'Failing', 3],
+    ['attention', 'Needs a look', 3],
+    ['healthy', 'Healthy', 3],
+    ['quiet', 'No orders', 1],
+    ['disabled', 'Disabled', 1],
+    ['drafts', 'Drafts', 1],
+  ].map(([id, label, count]) => ({ id: `${id}`, label: `${label}`, badge: Number(count) }));
+  const loading = counted.map((tab) => ({ ...tab, label: `${tab.label} loading`, badge: 1234567 }));
+
+  return (
+    <ReqoreControlGroup vertical gapSize='big' fluid>
+      <ReqoreButton onClick={() => setLoaded(true)}>Load the counts</ReqoreButton>
+      {[290, 470, 560, 695].map((room) => (
+        <div key={room} className='story-tabs-pair' style={{ width: room, maxWidth: '100%' }}>
+          <ReqoreTabs tabs={loaded ? counted : loading} activeTab='all' />
+          {loaded ? <ReqoreTabs tabs={counted} activeTab='all' /> : null}
+        </div>
+      ))}
+    </ReqoreControlGroup>
+  );
+};
+
+export const AStripFoldsAgainWhenItsNamesGetShorter: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders strips of tabs in four widths, first with long names and counts, most of them in "More". When the real, shorter ones load, each strip shows as many tabs as the new strip drawn under it.',
+      },
+    },
+  },
+  render: () => <TabsThatLoad />,
+  play: async ({ canvasElement }) => {
+    const pairs = () => Array.from(canvasElement.querySelectorAll<HTMLElement>('.story-tabs-pair'));
+    const names = (list: Element) => Array.from(list.children).map((tab) => tab.textContent);
+
+    await waitFor(() => {
+      for (const pair of pairs()) {
+        expect(pair.querySelector('.reqore-tabs-list-item-menu')).not.toBeNull();
+      }
+    });
+    await fireEvent.click(within(canvasElement).getAllByText('Load the counts')[0]);
+    await waitFor(() => {
+      expect(pairs()).toHaveLength(4);
+      for (const pair of pairs()) {
+        const [loadedLate, fresh] = Array.from(pair.querySelectorAll('.reqore-tabs-list'));
+        expect(names(fresh).length).toBeGreaterThan(1);
+        expect(names(loadedLate)).toEqual(names(fresh));
+      }
     });
   },
 };
