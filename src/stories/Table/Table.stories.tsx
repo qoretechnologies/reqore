@@ -4831,3 +4831,44 @@ export const AStatusDotKeepsItsGlow: Story = {
     }
   },
 };
+
+const FAILED_COLUMNS: IReqoreTableColumn[] = [
+  { dataId: 'job', header: { label: 'Job' }, width: 200 },
+  { dataId: 'runs', header: { label: 'Runs' }, width: 100, align: 'right', cell: { content: 'number' } },
+  {
+    dataId: 'failed',
+    header: { label: 'Failed' },
+    width: 140,
+    cell: {
+      content: ({ failed }) => (failed ? <ReqoreTag size='small' intent='danger' label={`${failed} failed`} /> : null),
+    },
+  },
+];
+const FAILED_DATA = [
+  { job: 'Nightly import', runs: 24, failed: 3 },
+  { job: 'Send invoices', runs: 12, failed: 0 },
+  { job: 'Clean up', runs: 0, failed: 0 },
+];
+
+export const ACellWithNothingToShowIsEmpty: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders a table of three jobs whose Failed column shows a tag only where a run failed. The other two cells are empty, not a bare 0, while the Runs column still shows its 0.',
+      },
+    },
+    setWidths: { columns: FAILED_COLUMNS },
+  },
+  render: () => (
+    <div style={{ width: 460 }}>
+      <ReqoreTable label='Jobs' columns={FAILED_COLUMNS} data={FAILED_DATA} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => {
+      const says = Array.from(canvasElement.querySelectorAll('.reqore-table-cell')).map((cell) => cell.textContent);
+      expect(says).toEqual(['Nightly import', '24', '3 failed', 'Send invoices', '12', '', 'Clean up', '0', '']);
+    });
+  },
+};
