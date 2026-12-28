@@ -619,6 +619,151 @@ test('foldToFit folds on the widths segments are drawn at, and a picked folded s
   }
 });
 
+describe('foldToFit folds on what is drawn, never for good on an estimate', () => {
+  // jsdom has no layout: a segment is drawn 60px wide with or without its count, "+3 more" 70px and
+  // "+3" 40px. The estimates of these labels are well above that.
+  const drawnWidth = (box: Element) => {
+    if (!box.parentElement?.classList.contains('reqore-segmented-control')) return 0;
+    const more = box.querySelector('.reqore-segmented-control-more');
+    if (more) return more.textContent?.includes('more') ? 70 : 40;
+    return box.querySelector('.reqore-segmented-control-item') ? 60 : 0;
+  };
+  const items = [
+    { value: 'all', label: 'All', badge: { label: 12 } },
+    { value: 'failing', label: 'Failing', badge: { label: 3, intent: 'danger' as const } },
+    { value: 'attention', label: 'Needs attention', badge: { label: 3, intent: 'warning' as const } },
+    { value: 'healthy', label: 'Healthy and running', badge: { label: 3 } },
+    { value: 'drafts', label: 'Drafts not released', badge: { label: 1 } },
+  ];
+  const control = (props = {}) => (
+    <ReqoreUIProvider>
+      <ReqoreLayoutContent>
+        <ReqoreContent>
+          <ReqoreSegmentedControl
+            foldToFit
+            items={items}
+            value='all'
+            overflowLabel={(folded) => `+${folded.length} more`}
+            {...props}
+          />
+        </ReqoreContent>
+      </ReqoreLayoutContent>
+    </ReqoreUIProvider>
+  );
+  const shown = () => document.querySelectorAll('[role="radio"]').length;
+  const more = () => document.querySelector('.reqore-segmented-control-more')?.textContent;
+
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element
+    ) {
+      return { width: drawnWidth(this) } as DOMRect;
+    });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test('a segment that got its label or count while it was folded is measured again', () => {
+    // 260px: three segments and "+2 more" (250)
+    const { rerender } = render(control({ _testWidth: 260, items: items.slice(0, 1) }));
+    rerender(control({ _testWidth: 260 }));
+    expect(shown()).toBe(3);
+    expect(more()).toContain('2 more');
+  });
+
+  test('a row that was narrower draws what a new row of its width draws', () => {
+    const { unmount } = render(control({ _testWidth: 270 }));
+    const fresh = [shown(), more()];
+    expect(fresh[0]).toBe(3);
+    unmount();
+
+    const again = render(control({ _testWidth: 110, items: items.slice(0, 2) }));
+    again.rerender(control({ _testWidth: 110 }));
+    // room for the chosen segment and the short label only
+    expect([shown(), more()?.includes('4')]).toEqual([1, true]);
+    again.rerender(control({ _testWidth: 270 }));
+    expect([shown(), more()]).toEqual(fresh);
+  });
+
+  test('a row folded before its data came in is fitted as a new row, without spare room', async () => {
+    // 250px is exactly three segments and "+2 more": nothing to spare
+    const loading = items.map(({ value, label }) => ({ value, label: `${label}, loading` }));
+    const { rerender } = render(control({ _testWidth: 200, items: loading }));
+    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    expect(shown()).toBe(2);
+    // more room alone waits for spare room
+    rerender(control({ _testWidth: 250, items: loading }));
+    expect(shown()).toBe(2);
+    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    rerender(control({ _testWidth: 250 }));
+    expect(shown()).toBe(3);
+  });
+
+  test('a row whose counts turn red after it was folded is fitted as a new row', async () => {
+    // A count that needs attention keeps its segment on screen, with the short "+2": 220px of 225px.
+    const quiet = items.map((item) => ({ ...item, badge: { label: item.badge.label } }));
+    const fresh = render(control({ _testWidth: 225 }));
+    const wanted = [shown(), more()];
+    expect(wanted[0]).toBe(3);
+    fresh.unmount();
+
+    const { rerender } = render(control({ _testWidth: 225, items: quiet }));
+    expect(shown()).toBe(2);
+    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    rerender(control({ _testWidth: 225 }));
+    expect([shown(), more()]).toEqual(wanted);
+  });
+
+  test('measures nothing when the same counts, or other digits, arrive again', () => {
+    // Every measurement reads the slot once.
+    let measurements = 0;
+    vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(function (this: Element) {
+      if (this.classList.contains('reqore-segmented-control-slot')) measurements++;
+      return { width: drawnWidth(this) } as DOMRect;
+    });
+    const arriving = (count: number, folded = 'Drafts not released') =>
+      items.map((item) => ({
+        ...item,
+        label: item.value === 'drafts' ? folded : item.label,
+        badge: { ...item.badge, label: item.value === 'drafts' ? count : item.badge.label },
+      }));
+    const { rerender } = render(control({ _testWidth: 260, items: arriving(1) }));
+    expect(measurements).toBeGreaterThan(0);
+
+    measurements = 0;
+    rerender(control({ _testWidth: 260, items: arriving(1) }));
+    // a count keeps its room whatever its digits
+    rerender(control({ _testWidth: 260, items: arriving(27) }));
+    expect(measurements).toBe(0);
+
+    // a folded segment with another label is measured, once: drawn for it, then folded again
+    rerender(control({ _testWidth: 260, items: arriving(27, 'Drafts') }));
+    expect(measurements).toBe(1);
+    rerender(control({ _testWidth: 260, items: arriving(27, 'Drafts') }));
+    expect(measurements).toBe(1);
+  });
+
+  test('without a layout the fold still uses the estimates', () => {
+    vi.restoreAllMocks();
+    render(control({ _testWidth: 260 }));
+    expect(shown()).toBeLessThan(items.length);
+    expect(more()).toBeTruthy();
+  });
+
+  test('the slot keeps one floor before and after the folded row is drawn', () => {
+    const floor = () =>
+      document.querySelector<HTMLElement>('.reqore-segmented-control-slot')!.style.minWidth;
+    const { rerender } = render(control());
+    const before = floor();
+    rerender(control({ _testWidth: 50 }));
+    // everything folded into one button that carries the chosen segment's label
+    expect(shown()).toBe(0);
+    expect(more()).toContain('All');
+    expect(floor()).toBe(before);
+  });
+});
+
 test.each(['overflow button grows', 'host narrows'])('foldToFit refits when the %s', (change) => {
   // jsdom has no layout. Deliver a resize only to the observer watching the changed box.
   vi.useFakeTimers();
