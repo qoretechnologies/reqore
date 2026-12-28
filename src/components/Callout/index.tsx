@@ -1,8 +1,17 @@
 import { rgba } from 'polished';
-import { forwardRef, isValidElement, memo, useMemo } from 'react';
+import { forwardRef, isValidElement, memo, useMemo, useRef } from 'react';
 import { css } from 'styled-components';
 import { reqoreMedia } from '../../constants/breakpoints';
 import styled, { omitStyleProps, REQORE_CONTROL_GROUP_CHILD_PROPS } from '../../helpers/styled';
+import {
+  endOnContentEdge,
+  getLineEndGlyph,
+  ILineEndGlyph,
+  isEdgeless,
+  isIconOnly,
+  lineEndGlyphFits,
+} from '../../helpers/lineEndGlyph';
+import { useGlyphEnd } from '../../hooks/useGlyphEnd';
 import { clearCorner, PADDING_FROM_SIZE, resolvePanelRadius, TSizes } from '../../constants/sizes';
 import { getTextSize } from '../../helpers/typeScale';
 import { IReqoreTheme } from '../../constants/theme';
@@ -193,6 +202,8 @@ interface IStyledCalloutProps
   $cornerInset?: number;
   /** It fills its host's height (`fill`). */
   $fillHost?: boolean;
+  /** The close button is an icon with no edge: it ends where the callout's content does. */
+  $lineEndGlyph?: ILineEndGlyph;
 }
 
 // Its styling flags, and the layout flags a containing `ReqoreControlGroup` hands it, are not
@@ -209,6 +220,12 @@ const StyledCallout = styled(StyledEffect).withConfig({
   ),
 })<IStyledCalloutProps>`
   position: relative;
+
+  > .reqore-callout-actions {
+    ${({ $lineEndGlyph, $paddingSize }) =>
+      $lineEndGlyph && endOnContentEdge($lineEndGlyph, PADDING_FROM_SIZE[$paddingSize] * 3)}
+  }
+
   display: flex;
   /* Where the icon sits against the text.
 
@@ -491,6 +508,34 @@ export const ReqoreCallout = memo(
           ? Math.max(0, resolvePanelRadius(theme, rest.radiusSize, size) - (flat ? 0 : 1))
           : 0;
 
+      /* The close button as it is drawn. An icon with no edge ends as far in from the callout's edge as the icon or
+         the words start on the other side: the sides are wide enough for its box to reach into them. */
+      const closeButton: IReqoreButtonProps = {
+        ...closeButtonProps,
+        icon: closeButtonProps?.icon ?? 'CloseLine',
+        minimal: closeButtonProps?.minimal ?? true,
+        flat: closeButtonProps?.flat ?? true,
+        size: closeButtonProps?.size ?? size,
+      };
+      const closeRef = useRef<HTMLButtonElement>(null);
+      const closeEndsTheLine =
+        !!onClose &&
+        (padded === true || padded === 'horizontal') &&
+        isIconOnly(closeButton) &&
+        isEdgeless(closeButton, theme);
+      const glyphEnd = useGlyphEnd(closeEndsTheLine ? closeButton.icon : undefined, () =>
+        // a loading button draws another icon meanwhile
+        closeButton.loading ? undefined : closeRef.current?.querySelector('svg')
+      );
+      const closeGlyph = closeEndsTheLine
+        ? getLineEndGlyph(closeButton, size, theme, glyphEnd)
+        : undefined;
+      // in padding too tight for that the button's box stays the line, its icon in the middle of it
+      const lineEndGlyph =
+        closeGlyph && lineEndGlyphFits(closeGlyph, PADDING_FROM_SIZE[paddingSize ?? size] * 3)
+          ? closeGlyph
+          : undefined;
+
       const actionRow = useMemo(
         () =>
           hasActions ? (
@@ -559,6 +604,7 @@ export const ReqoreCallout = memo(
           $loneText={loneText}
           $cornerInset={cornerInset}
           $fillHost={fill}
+          $lineEndGlyph={lineEndGlyph}
           className={`${className || ''} reqore-callout`}
         >
           {hasIcon && (
@@ -657,12 +703,9 @@ export const ReqoreCallout = memo(
           {onClose && (
             <ReqoreControlGroup className='reqore-callout-actions' gapSize='small'>
               <ReqoreButton
-                {...closeButtonProps}
-                icon={closeButtonProps?.icon ?? 'CloseLine'}
+                {...closeButton}
+                ref={closeRef}
                 tooltip={closeButtonProps?.tooltip ?? closeTooltip}
-                minimal={closeButtonProps?.minimal ?? true}
-                flat={closeButtonProps?.flat ?? true}
-                size={closeButtonProps?.size ?? size}
                 onClick={(event) => {
                   event.stopPropagation();
                   closeButtonProps?.onClick?.(event);
