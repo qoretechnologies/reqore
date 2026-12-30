@@ -32,6 +32,7 @@ import {
 } from '../utils/args';
 import { expectDrawnRed, expectNotDrawnRed, openMenuItems } from '../utils/drawnRed';
 import { withTheCaptureSheetLifted } from '../utils/captureSheet';
+import { expectNoActionCut } from '../utils/controlsInside';
 import { requiredElement } from '../utils/required';
 import { PHONE_STORY, PHONE_VIEWPORT, withTouchScreen } from '../utils/touchScreen';
 import { expectTapAreaBeside } from '../utils/tapArea';
@@ -1233,7 +1234,7 @@ export const Fluid: Story = {
     docs: {
       description: {
         story:
-          'Renders a fluid panel that fills the width, above panels that are not fluid: at 400px the responsive actions ("Hidden when small") go under the title and drop their labels to icons before the last of them folds into the ≡ menu, and a long unbroken string wraps instead of scrolling. A panel whose actions are not responsive keeps every label and wraps them onto another line.',
+          'Renders a fluid panel that fills the width, above panels that are not fluid: at 400px the responsive actions ("Hidden when small") go under the title and drop their labels to icons before the last of them folds into the ≡ menu, and a long unbroken string wraps instead of scrolling. A panel whose actions do not fold (`responsiveActions={false}`) has no ≡ menu: its actions drop their labels to icons, the last first, where they do not fit on one line.',
       },
     },
   },
@@ -2308,7 +2309,7 @@ export const FitLabelComparison: Story = {
     docs: {
       description: {
         story:
-          "The whole title cascade, engaged, at four widths, each bar kept on one line (`wrapActionsBelowTitle={false}`; by default the actions would go under the title). Left sets nothing else: the action group takes a content-width basis but stays shrinkable, so it never claims the row's remainder and still folds into the `…` menu once the row is contended — and the title wraps to two lines before it shrinks, shrinks before it truncates, with the description clamped to two lines so it cannot run away underneath. Right adds the one thing still opt-in, `descriptionPosition='below'`, which gives the description a row of its own under the bar. A clamped description opens on click, without collapsing the panel.",
+          "The whole title cascade, engaged, at four widths, each bar kept on one line (`wrapActionsBelowTitle={false}`; by default the actions would go under the title). Left sets nothing else: the action group takes a content-width basis but stays shrinkable, so it never claims the row's remainder; its one action is drawn as an icon, whole, at every width — and the title wraps to two lines before it shrinks, shrinks before it truncates, with the description clamped to two lines so it cannot run away underneath. Right adds the one thing still opt-in, `descriptionPosition='below'`, which gives the description a row of its own under the bar. A clamped description opens on click, without collapsing the panel.",
       },
     },
   },
@@ -2340,6 +2341,17 @@ export const FitLabelComparison: Story = {
       ))}
     </ReqoreControlGroup>
   ),
+  play: async ({ canvasElement }) => {
+    const bars = Array.from(canvasElement.querySelectorAll<HTMLElement>('.reqore-panel-title'));
+
+    expect(bars).toHaveLength(8);
+
+    for (const bar of bars) {
+      await expectNoActionCut(bar);
+      // its one action is drawn, not put in a menu of its own
+      await waitFor(() => expect(bar.querySelector('[aria-label="Preview"]')).toBeTruthy());
+    }
+  },
 };
 
 export const DescriptionExpandsOnClick: Story = {
@@ -5817,5 +5829,415 @@ export const SmallActionsWithATapAreaKeepTheirLineOnAPhone: Story = {
         await expectTapAreaBeside(link, 'bottom');
       }
     });
+  },
+};
+
+/* ------------------------------------------------------------------------------------------------
+ * an action loses its words only when they do not fit
+ * ---------------------------------------------------------------------------------------------- */
+
+const FOOT_SAVE: IReqorePanelBottomAction = {
+  label: 'Save',
+  icon: 'CheckLine',
+  intent: 'info',
+  position: 'right',
+};
+const FOOT_DELETE: IReqorePanelBottomAction = {
+  label: 'Delete',
+  icon: 'DeleteBinLine',
+  intent: 'danger',
+  position: 'right',
+};
+const FOOT_REPLACE: IReqorePanelBottomAction = { label: 'Replace', icon: 'RepeatLine' };
+
+/** A step editor's foot with one, three, four and six actions, and one in German. */
+const FEET: Record<string, IReqorePanelBottomAction[]> = {
+  one: [FOOT_REPLACE],
+  three: [
+    { label: 'Discard changes', icon: 'CloseLine' },
+    { ...FOOT_SAVE, label: 'Save as a draft' },
+    FOOT_DELETE,
+  ],
+  four: [FOOT_REPLACE, { label: 'Duplicate', icon: 'FileCopyLine' }, FOOT_SAVE, FOOT_DELETE],
+  six: [
+    FOOT_REPLACE,
+    { label: 'Duplicate', icon: 'FileCopyLine' },
+    { label: 'Export', icon: 'DownloadLine' },
+    { label: 'Test', icon: 'PlayLine', position: 'right' },
+    FOOT_SAVE,
+    FOOT_DELETE,
+  ],
+  german: [
+    { label: 'Änderungen verwerfen', icon: 'CloseLine' },
+    { ...FOOT_SAVE, label: 'Einstellungen speichern' },
+  ],
+};
+
+const FeetOfAStep = () => (
+  <ReqoreControlGroup vertical fluid gapSize='small'>
+    {Object.entries(FEET).map(([name, bottomActions]) => (
+      <div key={name} data-foot={name}>
+        <ReqorePanel flat={false} size='small' label={`Foot: ${name}`} bottomActions={bottomActions} />
+      </div>
+    ))}
+  </ReqoreControlGroup>
+);
+
+/** What a bar's buttons say, a button without words by its accessible name in brackets, the menu as "⋯". */
+const saidBy = (bar: HTMLElement): string[] =>
+  Array.from(bar.querySelectorAll<HTMLElement>('.reqore-button')).map((button) =>
+    button.classList.contains('reqore-control-group-overflow')
+      ? '⋯'
+      : button.textContent?.trim() || `[${button.getAttribute('aria-label') ?? ''}]`
+  );
+
+/** Nothing in the bar is cut or past its edges. */
+const expectBarWhole = (bar: HTMLElement) => {
+  const edge = bar.getBoundingClientRect();
+
+  bar.querySelectorAll<HTMLElement>('.reqore-button').forEach((button) => {
+    const box = button.getBoundingClientRect();
+    const words = button.querySelector<HTMLElement>('.reqore-button-text-content');
+
+    expect(box.right, button.textContent ?? '').toBeLessThanOrEqual(edge.right + 0.5);
+    expect(box.left, button.textContent ?? '').toBeGreaterThanOrEqual(edge.left - 0.5);
+    expect(words?.scrollWidth ?? 0).toBeLessThanOrEqual((words?.clientWidth ?? 0) + 1);
+  });
+};
+
+const expectFeet = async () => {
+  const footOf = (name: string) =>
+    requiredElement<HTMLElement>(`[data-foot='${name}'] .reqore-panel-bottom-actions`, name);
+
+  await waitFor(() => {
+    expect(saidBy(footOf('one'))).toEqual(['Replace']);
+    // stacked, the main action on top and Delete last
+    expect(saidBy(footOf('three'))).toEqual(['Save as a draft', 'Discard changes', 'Delete']);
+    expect(saidBy(footOf('four'))).toEqual(['⋯', 'Save', 'Delete']);
+    expect(saidBy(footOf('six'))).toEqual(['⋯', 'Save', 'Delete']);
+    expect(saidBy(footOf('german'))).toEqual(['Einstellungen speichern', 'Änderungen verwerfen']);
+  });
+  Object.keys(FEET).forEach((name) => expectBarWhole(footOf(name)));
+};
+
+export const AFootKeepsItsWordsOnAPhone: Story = {
+  ...PHONE_STORY,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          'Renders five panels on a phone (390px), their feet holding one, three, four and six actions and two long German ones. One keeps its word. Three that do not fit on the line are stacked with their words, the main one on top and Delete last, as are the German two. With four and six the plain ones go into one "⋯", and Save and Delete keep their words.',
+      },
+    },
+  },
+  render: FeetOfAStep,
+  play: expectFeet,
+};
+
+export const AFootKeepsItsWordsOnASmallPhone: Story = {
+  ...PHONE_STORY,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    qlip: { viewport: { width: 360, height: 844 } },
+    docs: {
+      description: {
+        story:
+          'Renders the same five feet 360px wide: the same answer as at 390px, with nothing cut and nothing past the edge.',
+      },
+    },
+  },
+  render: () => (
+    <div style={{ width: 360, maxWidth: '100%' }}>
+      <FeetOfAStep />
+    </div>
+  ),
+  play: expectFeet,
+};
+
+export const AFootsMenuKeepsTheWordsOfWhatItHolds: Story = {
+  ...PHONE_STORY,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          'Renders a panel on a phone (390px) with six actions at its foot. When the "⋯" is pressed, it shows the four plain ones, from both sides of the foot, each with its icon and its word.',
+      },
+    },
+  },
+  render: () => <ReqorePanel label='Order export' bottomActions={FEET.six} />,
+  play: async ({ canvasElement }) => {
+    const menu = await waitFor(() => {
+      const found = canvasElement.querySelector<HTMLElement>('.reqore-control-group-overflow');
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    await userEvent.click(menu);
+    await waitFor(() => {
+      const popover = requiredElement<HTMLElement>('.reqore-popover-content', 'the open menu');
+      expect(saidBy(popover)).toEqual(['Replace', 'Duplicate', 'Export', 'Test']);
+      expectBarWhole(popover);
+    });
+  },
+};
+
+export const AFootWithNoRoomKeepsItsMainAction: Story = {
+  ...PHONE_STORY,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          'Renders a 180px panel with six actions at its foot: only the main one, Save, and the "⋯" have room. When the "⋯" is pressed, it lists the plain ones and, under a line, Delete, each with its word.',
+      },
+    },
+  },
+  render: () => (
+    <div style={{ width: 180 }}>
+      <ReqorePanel label='Order export' bottomActions={FEET.six} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const foot = await waitFor(() => {
+      const bar = requiredElement<HTMLElement>('.reqore-panel-bottom-actions', 'the foot', canvasElement);
+      expect(saidBy(bar)).toEqual(['⋯', 'Save']);
+      return bar;
+    });
+
+    await expectNoActionCut(foot);
+    await userEvent.click(requiredElement('.reqore-control-group-overflow', 'the menu button', foot));
+    await waitFor(() => {
+      const popover = requiredElement<HTMLElement>('.reqore-popover-content', 'the open menu');
+      expect(saidBy(popover)).toEqual(['Replace', 'Duplicate', 'Export', 'Test', 'Delete']);
+      // A button holds spacers of its own: the line is the one outside every entry.
+      expect(
+        Array.from(popover.querySelectorAll('.reqore-spacer')).filter(
+          (spacer) => !spacer.closest('.reqore-button')
+        )
+      ).toHaveLength(1);
+      expectBarWhole(popover);
+    });
+  },
+};
+
+const LONG_TITLE = 'Test the export of the orders';
+const TITLE_RUN: IReqorePanelAction = { label: 'Run', icon: 'PlayLine', intent: 'info' };
+
+/** Title bars by what they hold. */
+const TITLE_BARS: Record<string, IReqorePanelProps> = {
+  short: { label: 'Test action', actions: [{ label: 'Run', icon: 'PlayLine' }] },
+  'long-one': { label: LONG_TITLE, actions: [{ label: 'Run now', icon: 'PlayLine' }] },
+  'long-three': {
+    label: LONG_TITLE,
+    actions: [
+      { label: 'History', icon: 'HistoryLine' },
+      { label: 'Settings', icon: 'Settings3Line' },
+      TITLE_RUN,
+    ],
+  },
+  destructive: {
+    label: 'Nightly export',
+    actions: [
+      { label: 'Settings', icon: 'Settings3Line' },
+      { label: 'Delete', icon: 'DeleteBinLine', intent: 'danger' },
+    ],
+  },
+  german: {
+    label: 'Bestellungen',
+    actions: [
+      { label: 'Einstellungen', icon: 'Settings3Line' },
+      { label: 'Ausführen', icon: 'PlayLine', intent: 'info' },
+    ],
+  },
+  editable: {
+    label: 'Retry the export',
+    icon: 'BracesLine',
+    onLabelEdit: noop,
+    onClose: noop,
+    actions: [{ label: 'Ask for help', icon: 'QuestionLine' }],
+  },
+  'editable-kept': {
+    label: 'Retry the export',
+    icon: 'BracesLine',
+    onLabelEdit: noop,
+    onClose: noop,
+    actions: [{ label: 'Ask for help', icon: 'QuestionLine', responsive: false }],
+  },
+};
+
+/** The pencil of an editable title is on the line of its last word, right behind it. */
+const expectPencilBehindLastWord = (bar: HTMLElement) => {
+  const words = bar.querySelector<HTMLElement>('.reqore-label-editor > .reqore-span')!;
+  const pencil = bar
+    .querySelector<HTMLElement>('.reqore-label-editor > .reqore-icon')!
+    .getBoundingClientRect();
+  const range = document.createRange();
+  range.selectNodeContents(words);
+  const lines = Array.from(range.getClientRects()).filter((box) => box.width > 0);
+  const last = lines[lines.length - 1];
+
+  expect(pencil.top).toBeLessThan(last.bottom);
+  expect(pencil.bottom).toBeGreaterThan(last.top);
+  expect(pencil.left - last.right).toBeGreaterThanOrEqual(0);
+  expect(pencil.left - last.right).toBeLessThanOrEqual(12);
+};
+
+export const ATitleBarKeepsItsWordsOnAPhone: Story = {
+  ...PHONE_STORY,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          'Renders seven title bars on a phone (390px). A short title keeps its action in words beside it. Beside a title that has no room for them the plain actions become icons, and a main or a destructive action keeps its word. Actions that go to the line under the title have their words there. The pencil of a title that can be renamed stays right behind its last word.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical fluid gapSize='small'>
+      {Object.entries(TITLE_BARS).map(([name, props]) => (
+        <div key={name} data-title-bar={name}>
+          <ReqorePanel flat={false} {...props}>
+            <ReqoreP size='small'>{name}</ReqoreP>
+          </ReqorePanel>
+        </div>
+      ))}
+    </ReqoreControlGroup>
+  ),
+  play: async () => {
+    const barOf = (name: string) =>
+      requiredElement<HTMLElement>(`[data-title-bar='${name}'] .reqore-panel-title`, name);
+
+    await waitFor(() => {
+      expect(saidBy(barOf('short'))).toEqual(['Run']);
+      expect(saidBy(barOf('long-one'))).toEqual(['[Run now]']);
+      expect(saidBy(barOf('long-three'))).toEqual(['History', 'Settings', 'Run']);
+      expect(saidBy(barOf('destructive'))).toEqual(['[Settings]', 'Delete']);
+      expect(saidBy(barOf('german'))).toEqual(['[Einstellungen]', 'Ausführen']);
+      expect(saidBy(barOf('editable'))[0]).toBe('[Ask for help]');
+      expect(saidBy(barOf('editable-kept'))[0]).toBe('Ask for help');
+    });
+    Object.keys(TITLE_BARS).forEach((name) => expectBarWhole(barOf(name)));
+    expectPencilBehindLastWord(barOf('editable'));
+    expectPencilBehindLastWord(barOf('editable-kept'));
+  },
+};
+
+/**
+ * The most commits a bar may take for all the widths its story walks it through: under 10 for each. One that takes
+ * turns between two answers commits in every frame, and passes this at its first width.
+ */
+const RESIZING_COMMIT_BOUND = 100;
+/** A bar has settled once it has not committed for this long: past the group's debounced resize (200ms). */
+const RESIZING_QUIET_MS = 300;
+let resizedCommits = 0;
+
+export const ABarThatIsResizedSettlesOnTheSameAnswer: Story = {
+  parameters: {
+    // Interaction-only: the play is the guard; `A Title Bar Keeps Its Words On A Phone` pictures the look.
+    qlip: { skip: true },
+    docs: {
+      description: {
+        story:
+          'Renders a panel with actions in its title bar and at its foot. When it is made narrower and wider again, each width gives the same answer on the way back as on the way there, in a bounded number of renders.',
+      },
+    },
+  },
+  render: () => (
+    <div data-resized style={{ width: 700 }}>
+      <Profiler id='resized' onRender={() => (resizedCommits += 1)}>
+        <ReqorePanel
+          label={LONG_TITLE}
+          actions={TITLE_BARS['long-three'].actions}
+          bottomActions={FEET.four}
+        />
+      </Profiler>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const box = canvasElement.querySelector<HTMLElement>('[data-resized]')!;
+    const said = async (width: number) => {
+      box.style.width = `${width}px`;
+      for (
+        let seen = -1;
+        seen !== resizedCommits && resizedCommits <= RESIZING_COMMIT_BOUND;
+        await new Promise((resolve) => setTimeout(resolve, RESIZING_QUIET_MS))
+      ) {
+        seen = resizedCommits;
+      }
+
+      return [
+        saidBy(box.querySelector<HTMLElement>('.reqore-panel-title')!),
+        saidBy(box.querySelector<HTMLElement>('.reqore-panel-bottom-actions')!),
+      ];
+    };
+    const widths = [700, 520, 440, 380, 330];
+    const there: string[][][] = [];
+
+    resizedCommits = 0;
+    for (const width of widths) {
+      there.push(await said(width));
+    }
+    const back: string[][][] = [];
+    for (const width of [...widths].reverse()) {
+      back.unshift(await said(width));
+    }
+
+    await expect(JSON.stringify(back)).toBe(JSON.stringify(there));
+    await expect(there[0][0]).toEqual(['History', 'Settings', 'Run']);
+    await expect(there[0][1]).toEqual(['Replace', 'Duplicate', 'Save', 'Delete']);
+    await expect(there[4][1]).toEqual(['⋯', 'Save', 'Delete']);
+    await expect(resizedCommits).toBeLessThanOrEqual(RESIZING_COMMIT_BOUND);
+  },
+};
+
+const SavingFoot = () => {
+  const [saving, setSaving] = useState(false);
+
+  return (
+    <div data-saving style={{ width: 250 }}>
+      <ReqorePanel
+        label='Order'
+        bottomActions={[
+          { label: 'Cancel', icon: 'CloseLine' },
+          {
+            ...FOOT_SAVE,
+            label: saving ? 'Saving the order…' : 'Save',
+            onClick: () => setSaving((current) => !current),
+          },
+        ]}
+      />
+    </div>
+  );
+};
+
+export const AnActionWhoseWordsChangeIsMeasuredAgain: Story = {
+  parameters: {
+    // Interaction-only: the play is the guard; `A Foot Keeps Its Words On A Phone` pictures the stack.
+    qlip: { skip: true },
+    docs: {
+      description: {
+        story:
+          'Renders a 250px panel with Cancel and Save at its foot, on one line. When Save is pressed it says "Saving the order…", which does not fit beside Cancel, so the two are stacked; pressed again, it says Save and they share the line again.',
+      },
+    },
+  },
+  render: () => <SavingFoot />,
+  play: async ({ canvasElement }) => {
+    const bar = () =>
+      canvasElement.querySelector<HTMLElement>('[data-saving] .reqore-panel-bottom-actions')!;
+    const press = (words: string) =>
+      userEvent.click(
+        Array.from(bar().querySelectorAll<HTMLElement>('.reqore-button')).find((button) =>
+          button.textContent?.includes(words)
+        )!
+      );
+
+    await waitFor(() => expect(saidBy(bar())).toEqual(['Cancel', 'Save']));
+    await press('Save');
+    await waitFor(() => expect(saidBy(bar())).toEqual(['Saving the order…', 'Cancel']));
+    await press('Saving');
+    await waitFor(() => expect(saidBy(bar())).toEqual(['Cancel', 'Save']));
   },
 };

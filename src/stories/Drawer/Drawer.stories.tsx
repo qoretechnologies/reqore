@@ -28,6 +28,8 @@ import {
   expectIconBesideTitle,
   expectTitleWhole,
 } from '../utils/titleBadges';
+import { expectNoActionCut } from '../utils/controlsInside';
+import { requiredElement } from '../utils/required';
 import { PHONE_STORY, PHONE_VIEWPORT as PHONE_SCREEN } from '../utils/touchScreen';
 import { withViewport } from '../utils/viewport';
 
@@ -388,12 +390,30 @@ export const FrostedByAppDefaults: Story = {
   },
 };
 
+/** The drawer's own title bar and foot draw every action whole. */
+const expectDrawerActionsWhole = async () => {
+  await _testsWaitForText('This is a test');
+
+  for (const bar of ['title', 'bottom-actions']) {
+    await expectNoActionCut(
+      requiredElement(`.reqore-drawer.reqore-panel > .reqore-panel-${bar}`, `the drawer's ${bar}`)
+    );
+  }
+  // the group with `responsive: false` keeps its words, as an action does
+  const title = requiredElement('.reqore-drawer.reqore-panel > .reqore-panel-title', "the drawer's title bar");
+  await waitFor(() =>
+    expect(
+      within(title).queryAllByText('Non responsive', { ignore: '[aria-hidden]' })
+    ).not.toHaveLength(0)
+  );
+};
+
 export const WithSize: Story = {
   parameters: {
     docs: {
       description: {
         story:
-          'Renders Drawer with a specific size applied.',
+          'Renders a 500px drawer. Its title bar holds more actions than its line does: what does not fit is in the menu, and none is cut at the edge.',
       },
     },
   },
@@ -402,6 +422,7 @@ export const WithSize: Story = {
   args: {
     size: '500px',
   },
+  play: expectDrawerActionsWhole,
 };
 
 export const WithBackgroundBlur: Story = {
@@ -425,6 +446,7 @@ export const WithBackgroundBlur: Story = {
       backgroundBlur: 5,
     },
   },
+  play: expectDrawerActionsWhole,
 };
 
 /* `responsiveLayout` is a host app's bottom-sheet behaviour moved into the
@@ -503,6 +525,7 @@ const expectSheet = async ({
       expect(bar.querySelector('.reqore-control-group-overflow')).toBeTruthy();
     }
   });
+  await expectDrawerActionsWhole();
 };
 
 /** The other branch: the caller's 720px right-hand panel, untouched. */
@@ -516,6 +539,7 @@ const expectSidePanel = async () => {
     expect(box.style.width).toBe('720px');
     expect(document.querySelector('.reqore-drawer-hide-button')).toBeTruthy();
   });
+  await expectDrawerActionsWhole();
 };
 
 export const ResponsiveSheetMobile: Story = {
@@ -545,7 +569,18 @@ export const ResponsiveSheetBelowBreakpoint: Story = {
     },
   },
   render: Template,
-  play: () => expectSheet({ heightRatio: 0.9, edge: 'bottom' }),
+  play: async () => {
+    await expectSheet({ heightRatio: 0.9, edge: 'bottom' });
+    // on the line under the title every action has its words: the search narrows for them
+    const bar = requiredElement('.reqore-drawer > .reqore-panel-title', "the drawer's title bar");
+    await waitFor(() =>
+      expect(
+        ['Non responsive', 'Stacked Action 1', 'More actions'].filter(
+          (words) => !within(bar).queryAllByText(words, { ignore: '[aria-hidden]' }).length
+        )
+      ).toEqual([])
+    );
+  },
 };
 
 export const ResponsiveSheetProviderBreakpoint: Story = {
@@ -1036,7 +1071,7 @@ export const SplitButtonKeepsItsWordsOnAPhone: Story = {
     docs: {
       description: {
         story:
-          'Renders a review drawer on a phone (390 px) whose bottom bar holds a split button: "Reject" with its icon (`responsive: false`, so its words stay at any width) and a caret opening "Reject and comment", beside "Approve". Both halves of the split button are drawn, and "Reject" says its word; "Approve", which does not ask to keep its words, folds to its icon on the phone.',
+          'Renders a review drawer on a phone (390 px) whose bottom bar holds a split button: "Reject" with its icon (`responsive: false`, so its words stay at any width) and a caret opening "Reject and comment", beside "Approve". Both halves of the split button are drawn, and every action says its word, as they all fit on the line.',
       },
     },
   },
@@ -1080,12 +1115,7 @@ export const SplitButtonKeepsItsWordsOnAPhone: Story = {
       await expect(document.querySelector('.story-reject-more')).toBeTruthy();
       await expect(reject.textContent).toContain('Reject');
       if (narrowed) {
-        // A label that does not ask to stay folds to its icon on the phone, as before.
-        await waitFor(() =>
-          expect(document.querySelector('.story-approve')?.textContent ?? '').not.toContain(
-            'Approve'
-          )
-        );
+        await expect(document.querySelector('.story-approve')?.textContent).toContain('Approve');
       }
     });
   },

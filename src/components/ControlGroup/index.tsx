@@ -48,6 +48,7 @@ import {
 import { IReqoreButtonProps } from '../Button';
 import { StyledEffect } from '../Effect';
 import { StyledHeader } from '../Header';
+import ReqoreMenuDivider from '../Menu/divider';
 import { StyledParagraph } from '../Paragraph';
 
 export interface IReqoreControlGroupComponentProps
@@ -92,6 +93,15 @@ export interface IReqoreControlGroupComponentProps
   isLastGroup?: boolean;
   fill?: boolean;
   overflowButtonProps?: IReqoreButtonProps;
+  /**
+   * The children of a `responsive` group that are in its "⋯", by their place among the children it draws (holes left
+   * out), in the order the menu lists them. Given, even empty, the group folds these and nothing else, and does not
+   * measure itself: for a host that decides from more than the group's own row (a panel keeps its main action out of
+   * the menu for as long as it can).
+   */
+  folded?: readonly number[];
+  /** Those of `folded` the menu sets apart: under a line of their own, after everything else (a Delete). */
+  foldedApart?: readonly number[];
   /**
    * Label for the drawer that lists the group's hidden overflow items.
    * Defaults to `'Hidden items'`. Override to translate the drawer heading
@@ -349,6 +359,8 @@ const ReqoreControlGroup = memo(
     responsive,
     overflowButtonProps,
     hiddenItemsLabel = 'Hidden items',
+    folded,
+    foldedApart,
     sticky,
     onFitChange,
     ...rest
@@ -387,6 +399,15 @@ const ReqoreControlGroup = memo(
      * (`children.slice` is not a function), and nothing said when there was nothing left to fold.
      */
     const foldable = useMemo(() => React.Children.toArray(children), [children]);
+
+    /** The host says what is in the menu (`folded`): the group's own fold rests, and starts afresh if the host stops. */
+    const hostFolds = folded !== undefined;
+
+    useEffect(() => {
+      if (hostFolds) {
+        setOverflowingChildren(0);
+      }
+    }, [hostFolds]);
 
     const realChildCount = useMemo((): number => {
       let count = 0;
@@ -507,10 +528,11 @@ const ReqoreControlGroup = memo(
         element.clientWidth >= 40 &&
         !vertical &&
         responsive &&
+        !hostFolds &&
         // a finger's area past a control's edge is no overflow
         readWithoutTapAreas(element, () => element.scrollWidth > element.clientWidth)
       );
-    }, [vertical, responsive, children]);
+    }, [vertical, responsive, children, hostFolds]);
 
     /**
      * The two sizes a fold depends on, as one comparable value: how much room
@@ -898,22 +920,47 @@ const ReqoreControlGroup = memo(
       ]
     );
 
+    const foldedKey = folded?.join(',');
+    const isFolded = useCallback(
+      (index: number) =>
+        hostFolds ? !!folded?.includes(index) : index < (overflowingChildren ?? 0),
+      // `foldedKey` is what `folded` says: a host may hand over a new array at every render
+      [hostFolds, foldedKey, overflowingChildren]
+    );
+    const hasFolded = !!responsive && foldable.some((_child, index) => isFolded(index));
+
     // Everything that can fold has: only the "⋯" is left in the row.
     const foldedAway =
-      !!responsive && !vertical && !!overflowingChildren && overflowingChildren >= foldable.length;
+      !!responsive &&
+      !vertical &&
+      foldable.length > 0 &&
+      foldable.every((_child, index) => isFolded(index));
 
     // Get the overflown children
+    const apartKey = foldedApart?.join(',');
     const overflownChildren = useMemo(
-      () => (overflowingChildren ? foldable.slice(0, overflowingChildren) : []),
-      [foldable, overflowingChildren]
+      () =>
+        folded
+          ? folded
+              .filter((index) => !foldedApart?.includes(index))
+              .flatMap((index) => foldable[index] ?? [])
+          : foldable.filter((_child, index) => isFolded(index)),
+      // `foldedKey` and `apartKey` are what the two lists say
+      [foldable, isFolded, foldedKey, apartKey]
+    );
+    const childrenApart = useMemo(
+      () => (foldedApart ?? []).flatMap((index) => foldable[index] ?? []),
+      [foldable, apartKey]
     );
 
-    // Remove the overflowing children count from the start of the children array
+    /* The row: what is not in the menu, and the menu. A group that can fold draws its children from the one flat list
+       whether or not any is in the menu, so each keeps its key as the menu comes and goes: in a list of their own beside
+       it, every one of them was a new element then, and the one with the focus lost it. */
     const _children = useMemo(
       () =>
-        overflowingChildren && responsive
+        hasFolded
           ? [
-              foldable.slice(overflowingChildren),
+              ...foldable.filter((_child, index) => !isFolded(index)),
               <ReqoreButton
                 key='control-group-menu'
                 className='reqore-control-group-overflow'
@@ -921,7 +968,19 @@ const ReqoreControlGroup = memo(
                 customTheme={customTheme}
                 tooltip={{
                   handler: 'click',
-                  content: (
+                  content: childrenApart.length ? (
+                    <ReqoreControlGroup vertical fluid>
+                      {overflownChildren.length ? (
+                        <ReqoreControlGroup fluid wrap>
+                          {overflownChildren}
+                        </ReqoreControlGroup>
+                      ) : null}
+                      {overflownChildren.length ? <ReqoreMenuDivider line size='small' /> : null}
+                      <ReqoreControlGroup fluid wrap>
+                        {childrenApart}
+                      </ReqoreControlGroup>
+                    </ReqoreControlGroup>
+                  ) : (
                     <ReqoreControlGroup fluid wrap>
                       {overflownChildren}
                     </ReqoreControlGroup>
@@ -933,13 +992,17 @@ const ReqoreControlGroup = memo(
                 {...overflowButtonProps}
               />,
             ]
+          : responsive
+          ? foldable
           : children,
       [
         children,
-        foldable,
-        overflowingChildren,
         responsive,
+        foldable,
+        hasFolded,
+        isFolded,
         overflownChildren,
+        childrenApart,
         customTheme,
         overflowButtonProps,
         isOverflownDialogOpen,

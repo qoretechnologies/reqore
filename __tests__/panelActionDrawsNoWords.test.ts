@@ -12,7 +12,7 @@ describe('a panel action draws no words', () => {
     );
   });
 
-  test('when a narrow bar drops its label, unless it keeps its words', () => {
+  test('when the bar has no room for its label, unless it keeps its words', () => {
     expect(actionDrawsNoWords({ icon: 'TableLine', label: 'Browse' }, true)).toBe(true);
     expect(actionDrawsNoWords({ icon: 'TableLine', label: 'Browse' }, false)).toBe(false);
     expect(
@@ -34,6 +34,13 @@ describe('a panel action draws no words', () => {
     expect(actionDrawsNoWords({ group: [{ icon: 'AddLine' }, { icon: 'MoreLine' }] }, false)).toBe(
       true
     );
+  });
+
+  test('never for a group that keeps its words, whatever its children say', () => {
+    const group = [{ icon: 'TableLine', label: 'Browse' }, { icon: 'AddLine' }] as const;
+
+    expect(actionDrawsNoWords({ group: [...group] }, true)).toBe(true);
+    expect(actionDrawsNoWords({ group: [...group], responsive: false }, true)).toBe(false);
   });
 
   test('a title may be drawn a tenth smaller for them', () => {

@@ -1,5 +1,6 @@
 import { memo, useEffect, useState } from 'react';
 import { useUpdateEffect } from 'react-use';
+import { ICON_FROM_SIZE, PADDING_FROM_SIZE, TSizes } from '../../constants/sizes';
 import { IReqoreHeadingProps, ReqoreHeading } from '../Header';
 import ReqoreIcon, { IReqoreIconProps } from '../Icon';
 import ReqoreInput, { IReqoreInputProps } from '../Input';
@@ -11,6 +12,13 @@ export interface IReqoreLabelEditorProps extends Omit<IReqoreHeadingProps, 'onSu
   iconProps?: IReqoreIconProps;
   inputProps?: IReqoreInputProps;
 }
+
+/** The class of a title the reader may rename: its pencil follows its last word. */
+export const EDITABLE_LABEL_CLASS = 'reqore-label-editor-editable';
+const PENCIL_SIZE: TSizes = 'small';
+/** The px of the pencil itself, and with the room before it: what a title is wider for being editable. */
+export const LABEL_PENCIL_ICON_PX = ICON_FROM_SIZE[PENCIL_SIZE];
+export const LABEL_PENCIL_PX = LABEL_PENCIL_ICON_PX + PADDING_FROM_SIZE[PENCIL_SIZE];
 
 /**
  * A panel's title, which its owner may let the reader rename (`onSubmit`).
@@ -61,7 +69,9 @@ export const LabelEditor = memo(
     return (
       <ReqoreHeading
         {...rest}
-        className={`${rest.className || ''} reqore-label-editor`}
+        className={`${rest.className || ''} reqore-label-editor${
+          onSubmit ? ` ${EDITABLE_LABEL_CLASS}` : ''
+        }`}
         onClick={
           onSubmit
             ? (e) => {
@@ -73,7 +83,7 @@ export const LabelEditor = memo(
         }
       >
         <ReqoreSpan effect={effect}>{label}</ReqoreSpan>
-        {onSubmit ? <ReqoreIcon icon='EditLine' size='small' margin='left' {...iconProps} /> : null}
+        {onSubmit ? <ReqoreIcon icon='EditLine' size={PENCIL_SIZE} margin='left' {...iconProps} /> : null}
       </ReqoreHeading>
     );
   }

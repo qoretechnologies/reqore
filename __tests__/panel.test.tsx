@@ -837,7 +837,8 @@ describe('compactTitle', () => {
 });
 
 describe('narrow action labels', () => {
-  test('Drops an action label for its icon when the bar is narrow', () => {
+  test('Keeps an action label in a narrow bar that has room for it', () => {
+    // Being narrow takes no words: only a row they do not fit does (`panelActionsKeepTheirWords.test.tsx`).
     mockedPanelWidth = 380;
     render(
       <ReqoreUIProvider>
@@ -854,8 +855,7 @@ describe('narrow action labels', () => {
     );
 
     const bar = document.querySelector('.reqore-panel-title')!;
-    // The action keeps its icon and loses its words — the label moves to the tooltip.
-    expect(bar.textContent).not.toContain('Preview');
+    expect(bar.textContent).toContain('Preview');
     mockedPanelWidth = 0;
   });
 
@@ -893,7 +893,7 @@ describe('narrow action labels', () => {
     mockedPanelWidth = 0;
   });
 
-  test("Folds a group child's words in a narrow bar when it does not ask to keep them", () => {
+  test("Keeps a group child's words in a narrow bar that has room for them", () => {
     mockedPanelWidth = 360;
     render(
       <ReqoreUIProvider>
@@ -914,7 +914,7 @@ describe('narrow action labels', () => {
     );
 
     expect(document.querySelector('.reject')).not.toBeNull();
-    expect(document.querySelector('.reject')?.textContent).not.toContain('Reject');
+    expect(document.querySelector('.reject')?.textContent).toContain('Reject');
     mockedPanelWidth = 0;
   });
 });

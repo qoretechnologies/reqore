@@ -35,6 +35,30 @@ export const expectControlsInside = async (container: HTMLElement, scope: HTMLEl
 };
 
 /**
+ * No action of a panel's bar is cut: each is whole inside the row it is drawn in, though that row could be scrolled
+ * sideways (`expectControlsInside` lets a scrolling box off, and a button half out of such a row passed it).
+ */
+export const expectNoActionCut = async (bar: HTMLElement) => {
+  await waitFor(() => {
+    const cut = Array.from(bar.querySelectorAll('[data-reqore-panel-actions]')).flatMap((row) => {
+      const inside = row.getBoundingClientRect();
+
+      return Array.from(row.querySelectorAll('.reqore-button, .reqore-control-wrapper')).flatMap(
+        (control) => {
+          const box = control.getBoundingClientRect();
+
+          return box.width && (box.left < inside.left - 1 || box.right > inside.right + 1)
+            ? [describe(control, box, inside)]
+            : [];
+        }
+      );
+    });
+
+    expect(cut, `actions cut by their row:\n${cut.join('\n')}`).toEqual([]);
+  });
+};
+
+/**
  * The words of the text under `element` that are broken across lines: each word is laid out on the lines of
  * its characters' boxes, and a word on two lines was broken inside itself.
  */

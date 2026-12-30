@@ -40,7 +40,6 @@ import {
   getLayoutScale,
   getScrollableAncestor,
   getScrollportInset,
-  readWithoutTapAreas,
 } from '../../helpers/layout';
 import { pressOnEnterOrSpace } from '../../helpers/press';
 import { ReqoreTypeScaleScope } from '../../containers/ThemeProvider';
@@ -113,10 +112,20 @@ import {
 import { reqoreCollapseTransition } from '../Collapse';
 import { ReqoreErrorBoundary } from '../ErrorBoundary';
 import ReqoreIcon, { IReqoreIconProps } from '../Icon';
+import type { IPopover } from '../Popover';
 import { ReqoreSkeleton } from '../Skeleton';
 import { ReqoreSpan } from '../Span';
 import { ReqoreTooltipComponent } from '../TooltipComponent';
-import { LabelEditor } from './LabelEditor';
+import {
+  fitFootActions,
+  fitTitleActions,
+  fitWrappingTitleActions,
+  getPanelActionRoles,
+  getStackOrder,
+  STACKED_ACTIONS_MAX,
+} from './actionWords';
+import { EDITABLE_LABEL_CLASS, LABEL_PENCIL_ICON_PX, LABEL_PENCIL_PX, LabelEditor } from './LabelEditor';
+import { mayLoseWords, useActionWords } from './useActionWords';
 import { ReqorePanelNonResponsiveActions } from './NonResponsiveActions';
 import { ReqoreTitleAndBadges, TITLE_AND_BADGES_CLASS } from './TitleAndBadges';
 
@@ -139,7 +148,7 @@ export interface IReqorePanelAction
   props?: { [key: string | number]: any } | undefined;
   // Hide the action if the condition is false
   show?: boolean | 'hover';
-  // Hide the action if the group is too small
+  /** `false`: the action, or every one of its `group`, keeps its words at any width and stays out of the "⋯". */
   responsive?: boolean;
   /**
    * The icon says what the action does (refresh, close, download, copy, settings…), so it is drawn as its icon
@@ -646,6 +655,17 @@ const StyledPanelTitleLabelBox = styled.div<{
         .reqore-span {
           display: inline;
         }
+
+        /* A title that can be renamed keeps its pencil behind its last word. A line may break before an icon
+           whatever is in front of it, and the pencil went to a line of its own. Its room is the words' own
+           padding, which never leaves the last one, and the pencil is drawn in it, taking none itself. */
+        &.${EDITABLE_LABEL_CLASS} > .reqore-span {
+          padding-right: ${LABEL_PENCIL_PX}px;
+        }
+
+        &.${EDITABLE_LABEL_CLASS} > .reqore-icon {
+          margin-left: -${LABEL_PENCIL_ICON_PX}px;
+        }
       }
     `}
 `;
@@ -669,10 +689,11 @@ const TITLE_KEPT_ON_ONE_LINE_SLACK = -1;
 
 /**
  * Whether a bar action is drawn as its icon alone, with no words: `iconOnly`, an icon with no label, or a
- * label a narrow bar drops (as `renderActions` does). A control the caller draws (`as`) or a menu that keeps
- * its label has words; a group, only if one of its own has.
+ * label the bar has no room for (`asIcon`: what `useActionWords` measured, as `renderActions` draws it). A control the
+ * caller draws (`as`) or a menu that keeps its label has words; a group, only if one of its own has (with
+ * `responsive: false`, each of its own that has a label).
  */
-export const actionDrawsNoWords = (action: IReqorePanelAction, narrow: boolean): boolean => {
+export const actionDrawsNoWords = (action: IReqorePanelAction, asIcon: boolean): boolean => {
   if (action.show === false) {
     return true;
   }
@@ -682,7 +703,9 @@ export const actionDrawsNoWords = (action: IReqorePanelAction, narrow: boolean):
   }
 
   if (size(action.group)) {
-    return action.group!.every((child) => actionDrawsNoWords(child, narrow));
+    return action.group!.every((child) =>
+      actionDrawsNoWords(child, asIcon && action.responsive !== false)
+    );
   }
 
   const hasLabel = action.label !== undefined && action.label !== null && action.label !== '';
@@ -691,7 +714,7 @@ export const actionDrawsNoWords = (action: IReqorePanelAction, narrow: boolean):
     return !!action.icon;
   }
 
-  return !!action.icon && !size(action.actions) && narrow && action.responsive !== false;
+  return asIcon && mayLoseWords(action);
 };
 
 /**
@@ -770,6 +793,24 @@ const WRAPPED_TITLE_ACTIONS_STYLE: React.CSSProperties = {
   minWidth: 0,
   maxWidth: '100%',
   gap: GAP_FROM_SIZE.normal,
+};
+
+/**
+ * The tooltip of an action drawn with its words: none, but handed over as one. Its words are its tooltip when the bar
+ * has no room for them, and a button with a tooltip is another element to React than one without: the bar growing or
+ * shrinking under an action with the focus took the focus away.
+ */
+const NO_TOOLTIP: IPopover = { content: undefined };
+
+/**
+ * A folding group whose actions are measured (`useActionWords`): an equal share of the bar for the group on each side,
+ * so what stands between them stays in the middle, and never less than what it draws. As wide as the bar (`fluid`), each
+ * gave way to the other down to half the bar, and the words on the fuller side did not fit though both did.
+ */
+const MEASURED_GROUP_STYLE: React.CSSProperties = {
+  flex: '1 1 0',
+  width: 'auto',
+  minWidth: 'min-content',
 };
 
 /** The bottom bar's right-hand folding group, at the bar's trailing edge. */
@@ -901,7 +942,7 @@ const PanelTitleActions = ({
   );
 
 /** The most actions a bottom bar stacks, full-width, where they do not fit: a dialog's Cancel, its other way, its primary. */
-export const STACKED_BOTTOM_ACTIONS_MAX = 3;
+export const STACKED_BOTTOM_ACTIONS_MAX = STACKED_ACTIONS_MAX;
 
 /**
  * The least width text in a bottom bar keeps on its line (or the whole of it, when shorter): text that can wrap
@@ -909,10 +950,6 @@ export const STACKED_BOTTOM_ACTIONS_MAX = 3;
  * stacks.
  */
 export const BOTTOM_ACTIONS_TEXT_LEAST_WIDTH = 200;
-
-/** The px of a box's flex gap between `count` children. */
-const gapsOf = (box: HTMLElement, count: number): number =>
-  count > 1 ? (parseFloat(getComputedStyle(box).columnGap) || 0) * (count - 1) : 0;
 
 /**
  * The width of `element` at its whole content (its max-content, within its own max-width), read with its flex
@@ -930,102 +967,153 @@ const getWholeWidth = (element: HTMLElement): number => {
   return whole;
 };
 
-/** Whether a child of a bar's group is a control (a button, a group of them) rather than text. */
-const isBottomActionControl = (element: HTMLElement): boolean =>
-  element.matches('.reqore-control, .reqore-control-group, .reqore-button');
-
 /**
- * The least width a bottom bar's groups take on its one line: each control at its own width, and text that can
- * wrap at `BOTTOM_ACTIONS_TEXT_LEAST_WIDTH` (or its whole width, when shorter), with the gaps between them.
+ * The width of a control the caller draws in a bar's row, in the bar's own px: its own, a set width as it is set, a
+ * search at the least it is drawn at, and at the foot text that can wrap at `BOTTOM_ACTIONS_TEXT_LEAST_WIDTH` (or its
+ * whole width, when shorter).
  */
-export const getBottomActionsLeastWidth = (bar: HTMLElement): number => {
-  const groups = Array.from(bar.children) as HTMLElement[];
-  /* In the bar's own px, as its width, its gaps and the text's least width are: a dialog scales in, and its
-     buttons read while it did were half their width, so actions that did not fit were kept on one line
-     (`getLayoutScale`). */
-  const scale = getLayoutScale(bar);
+export const getOwnActionWidth = (
+  element: HTMLElement,
+  scale: number,
+  place: 'title' | 'foot'
+): number => {
+  if (/px$/.test(element.style.width)) {
+    return element.getBoundingClientRect().width / scale;
+  }
 
-  return groups.reduce((total, group) => {
-    const children = Array.from(group.children) as HTMLElement[];
-    const least = children.reduce(
-      (sum, child) =>
-        sum +
-        (isBottomActionControl(child)
-          ? child.getBoundingClientRect().width / scale
-          : Math.min(getWholeWidth(child) / scale, BOTTOM_ACTIONS_TEXT_LEAST_WIDTH)),
-      0
-    );
+  if (element.matches('input') || element.querySelector('input')) {
+    return SEARCH_BESIDE_TITLE_MIN_PX;
+  }
 
-    return total + least + gapsOf(group, children.length);
-  }, gapsOf(bar, groups.length));
+  const whole = getWholeWidth(element) / scale;
+
+  return place === 'foot' &&
+    !element.matches('.reqore-control, .reqore-control-group, .reqore-button')
+    ? Math.min(whole, BOTTOM_ACTIONS_TEXT_LEAST_WIDTH)
+    : whole;
 };
 
-/** The px inside a bar's padding. */
-const getContentWidth = (bar: HTMLElement): number => {
-  const { paddingLeft, paddingRight } = getComputedStyle(bar);
+/** The room an element takes on its line, in the bar's own px: a text badge is pulled back by its padding. */
+const roomTakenBy = (element: Element, scale: number, width = element.getBoundingClientRect().width): number => {
+  const { marginLeft, marginRight } = getComputedStyle(element);
 
-  return bar.clientWidth - (parseFloat(paddingLeft) || 0) - (parseFloat(paddingRight) || 0);
+  return width / scale + (parseFloat(marginLeft) || 0) + (parseFloat(marginRight) || 0);
 };
 
-/**
- * Whether the actions in a bottom bar do not fit on its one line at their words' width: a box among them cut
- * (scrolled, or with words cut short), a group that folded something into its "⋯", the bar's content past its
- * edge, its controls and a readable width of its text wider than the bar, or its items on more than one line.
- * Text that can wrap is counted at `BOTTOM_ACTIONS_TEXT_LEAST_WIDTH`, never at its whole sentence. A finger's
- * area past a control's edge (`tapArea`) is not counted: it takes no room.
- */
-export const bottomActionsDoNotFit = (bar: HTMLElement): boolean =>
-  readWithoutTapAreas(bar, () => barDoesNotFit(bar));
+/** What a title's badges take beside it at their whole width, with the gap before each: the same on either line. */
+const getBadgesWidth = (title: HTMLElement, scale: number): number => {
+  const line = title.closest<HTMLElement>(`.${TITLE_AND_BADGES_CLASS}`);
 
-const barDoesNotFit = (bar: HTMLElement): boolean => {
-  if (bar.querySelector('.reqore-control-group-overflow')) {
-    return true;
+  if (!line) {
+    return 0;
   }
 
-  if (bar.scrollWidth > bar.clientWidth + 1) {
-    return true;
-  }
+  const gap = parseFloat(getComputedStyle(line).columnGap) || 0;
 
-  if (getBottomActionsLeastWidth(bar) > getContentWidth(bar) + 1) {
-    return true;
-  }
+  return (Array.from(line.children) as HTMLElement[])
+    .filter((child) => !child.contains(title))
+    .reduce((total, child) => total + gap + roomTakenBy(child, scale, getWholeWidth(child)), 0);
+};
 
-  const boxes = bar.querySelectorAll<HTMLElement>(
-    '.reqore-control-group, .reqore-button, .reqore-button-text-content'
+/** What a bar's folding group has in its "⋯" (`folded`), a destructive action set apart at its end (`foldedApart`). */
+const menuOf = <T extends IReqorePanelAction>(list: T[], inMenu: T[], measured: boolean) => {
+  const roles = getPanelActionRoles(inMenu, 'title');
+
+  return {
+    folded: measured ? inMenu.map((action) => list.indexOf(action)) : undefined,
+    foldedApart: inMenu
+      .filter((_action, index) => roles[index] === 'destructive')
+      .map((action) => list.indexOf(action)),
+  };
+};
+
+/** The elements a bar draws in its groups of actions, in order. */
+const getActionElements = (bar: HTMLElement): HTMLElement[] =>
+  (
+    Array.from(
+      bar.querySelectorAll<HTMLElement>(
+        `:scope > [${PANEL_ACTIONS_ATTRIBUTE}], :scope > .${TITLE_ACTIONS_CLASS} > [${PANEL_ACTIONS_ATTRIBUTE}]`
+      )
+    )
+  ).flatMap((group) => Array.from(group.children) as HTMLElement[]);
+
+/** The px inside a bar's border and padding, in its own px and to the layout's own precision (`clientWidth` rounds). */
+const getContentWidth = (bar: HTMLElement, scale: number): number => {
+  const style = getComputedStyle(bar);
+
+  return (
+    bar.getBoundingClientRect().width / scale -
+    (parseFloat(style.borderLeftWidth) || 0) -
+    (parseFloat(style.borderRightWidth) || 0) -
+    (parseFloat(style.paddingLeft) || 0) -
+    (parseFloat(style.paddingRight) || 0)
   );
-
-  if (Array.from(boxes).some((box) => box.scrollWidth > box.clientWidth + 1)) {
-    return true;
-  }
-
-  return countBottomActionLines(bar) > 1;
 };
 
 /**
- * The lines a bottom bar's items take, each item a child of one of its groups: a group of controls inside it is one
- * item, whatever its own buttons do. An item starts a new line only where it begins below every item of the line
- * before, so items that share the line at different heights (a Submit under its own line of text, beside a Cancel in
- * the middle of the line) are one line.
+ * What a title takes of its bar's line at its natural size, measured by canvas: never from where its actions are.
+ * Every box is in the bar's own px, as its padding, gaps and the canvas's widths are: a dialog scales in, and measured
+ * while it did, the title took three lines of a bar half its width, and the close button went under it for good
+ * (`getLayoutScale`). Undefined where there is no canvas to measure on.
  */
-const countBottomActionLines = (bar: HTMLElement): number => {
-  const boxes = (Array.from(bar.children) as HTMLElement[])
-    .flatMap((group) => Array.from(group.children) as HTMLElement[])
-    .map((item) => item.getBoundingClientRect())
-    .filter((box) => box.height > 0)
-    .sort((a, b) => a.top - b.top);
-  let lines = 0;
-  let lineBottom = -Infinity;
+const measureTitleOnBar = ({
+  node,
+  header,
+  bar,
+  label,
+  px,
+  clampLines,
+  trailing,
+}: {
+  node: HTMLElement;
+  header: HTMLElement;
+  bar: HTMLElement;
+  label: string;
+  px: number;
+  clampLines: number;
+  /** The px behind its last word that never leave it (its pencil). */
+  trailing: number;
+}) => {
+  const measure = textWidthMeasurer(node, px);
 
-  for (const box of boxes) {
-    if (box.top >= lineBottom - 1) {
-      lines += 1;
-      lineBottom = box.bottom;
-    } else {
-      lineBottom = Math.max(lineBottom, box.bottom);
-    }
+  if (!measure) {
+    return undefined;
   }
 
-  return lines;
+  const scale = getLayoutScale(header);
+  const text = measure(label);
+  const before = (node.getBoundingClientRect().left - header.getBoundingClientRect().left) / scale;
+  /* The title's own actions after its name (`labelActions`), on its line however it is drawn: counted with the name,
+     or the panel's actions stayed beside a title and its action that did not fit, and both were cut. */
+  const after = labelActionsWidth(header, scale);
+  const barInner = getContentWidth(bar, scale);
+  const barGap = parseFloat(getComputedStyle(bar).columnGap) || 0;
+  const words = label.trim().split(/\s+/).map(measure);
+  const space = measure(' ');
+
+  words[words.length - 1] += trailing;
+
+  const linesIn = (room: number) => {
+    for (let lines = 1; lines <= clampLines; lines += 1) {
+      if (wordsFitLines(words, space, room, lines)) {
+        return lines;
+      }
+    }
+
+    return clampLines + 1;
+  };
+
+  return {
+    scale,
+    barInner,
+    barGap,
+    /** Its claim on one line, its name drawn at `ratio` of its natural size. */
+    claim: (ratio = 1) => Math.ceil(before + text * ratio + trailing + after) + 1,
+    /** The lines it takes with the whole line to itself. */
+    linesAlone: linesIn(barInner - before - after),
+    /** The lines it takes beside actions `width` px wide. */
+    linesBeside: (width: number) => linesIn(barInner - width - barGap - before - after),
+  };
 };
 
 /**
@@ -1066,6 +1154,50 @@ const firstLineBoxOf = (element: Element): DOMRect | undefined => {
   range.selectNodeContents(text);
 
   return Array.from(range.getClientRects()).find((box) => box.height > 0);
+};
+
+/** The size a title may be drawn at to keep icons beside it, or NaN where that is below the least it may take. */
+const shrunkTitlePx = (naturalPx: number, least?: number): number => {
+  const px = Math.floor(naturalPx * ICON_ACTIONS_TITLE_SHRINK);
+
+  return px >= (least ?? 0) ? px : NaN;
+};
+
+/**
+ * Whether actions `width` px wide stay beside a title that does not fit beside them whole, and how: `'lines'`, or
+ * `'shrunk'`, the title a little smaller. Undefined: they go under it.
+ *
+ * The actions go under only where that saves the title something: a line, or a shrink or a cut. A title that needs two
+ * lines with the whole line to itself needs two beside the actions too (when they leave it room for that), and under
+ * it they only cost the panel a line (an experiment drawer and a funnel widget on a phone, 43px and 37px). So the
+ * lines its words take at their natural size are counted both ways, as the fit packs them, and where beside costs no
+ * more the title claims only the room the actions leave, and the bar keeps one line.
+ *
+ * Actions drawn as icons alone also stay beside a title that takes one line on its own and fits beside them on one line
+ * a little smaller (`ICON_ACTIONS_TITLE_SHRINK`, `shrinksTo`): missed by a few px, they took a row of their own (an
+ * issue drawer at 599px). Actions with words go under first, and a title that cannot shrink (one the caller sizes,
+ * breadcrumbs) lets them.
+ */
+const titleKeepsActionsBeside = ({
+  title: { linesAlone, linesBeside, claim, barGap, barInner },
+  width,
+  boxWidth = width,
+  clampLines,
+  shrinksTo,
+}: {
+  title: NonNullable<ReturnType<typeof measureTitleOnBar>>;
+  width: number;
+  /** What the line breaks on, where the box around the actions is wider than they are. */
+  boxWidth?: number;
+  clampLines: number;
+  /** The share of its natural size the title may shrink to for them. */
+  shrinksTo?: number;
+}): 'lines' | 'shrunk' | undefined => {
+  if (linesAlone >= 2) {
+    return linesAlone <= clampLines && linesBeside(width) <= linesAlone ? 'lines' : undefined;
+  }
+
+  return shrinksTo && claim(shrinksTo) + barGap + boxWidth <= barInner ? 'shrunk' : undefined;
 };
 
 /**
@@ -2849,12 +2981,6 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
       );
     }, [wrapActionsBelowTitle, hasTitleHeader, nonFloatingActions, onClose, collapsible]);
 
-    /** Every action on the title's line is drawn as its icon (the close and collapse controls are). */
-    const titleActionsDrawNoWords = useMemo(
-      () => nonFloatingActions.every((action) => actionDrawsNoWords(action, isNarrow)),
-      [nonFloatingActions, isNarrow]
-    );
-
     // Calculates whether or not the bottom actions should be displayed.
     const hasBottomActions: boolean = useMemo(
       () =>
@@ -2865,126 +2991,32 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
       [leftBottomActions, rightBottomActions]
     );
 
-    /**
-     * A bottom bar of a few actions that do not fit on its line stacks them, each as wide as the bar, the
-     * primary on top, as a phone's sheet does: on a phone a long "Say what went wrong to send it" beside a
-     * Cancel cut the Cancel to "Can…". The page's last action is drawn first.
-     */
-    const stackedBottomActions = useMemo(
-      () => [...leftBottomActions, ...rightBottomActions].filter(isActionShown).reverse(),
+    /** The foot's shown actions, in the page's order. */
+    const shownBottomActions = useMemo(
+      () => [...leftBottomActions, ...rightBottomActions].filter(isActionShown),
       [leftBottomActions, rightBottomActions]
     );
     const canStackBottomActions =
-      stackedBottomActions.length > 0 &&
-      stackedBottomActions.length <= STACKED_BOTTOM_ACTIONS_MAX &&
+      shownBottomActions.length > 0 &&
+      shownBottomActions.length <= STACKED_BOTTOM_ACTIONS_MAX &&
       !_isCollapsed;
-    /** What the bar holds, as one comparable value: a host hands a new array at every render. */
-    const bottomActionsSignature = stackedBottomActions
-      .map(({ label, icon }) => `${String(label ?? '')}:${String(icon ?? '')}`)
-      .join('|');
     const bottomBarRef = useRef<HTMLDivElement>(null);
-    /** The bar's width when its actions were stacked; undefined while they are on one line. */
-    const [stackedBottomAt, setStackedBottomAt] = useState<number | undefined>(undefined);
-    const stackedBottomSignature = useRef<string | undefined>(undefined);
-
-    /*
-     * Stacked, the actions fit whatever their words, so the stack cannot be asked whether the line would: it
-     * stays until the bar is wider than when it stacked (or holds other actions), then the line is tried again.
-     * At one width the bar is a line or a stack, and goes from one to the other at most once.
-     */
-    useLayoutEffect(() => {
-      if (!canStackBottomActions) {
-        if (stackedBottomAt !== undefined) {
-          setStackedBottomAt(undefined);
-        }
-        return undefined;
-      }
-
-      if (stackedBottomAt !== undefined && stackedBottomSignature.current !== bottomActionsSignature) {
-        setStackedBottomAt(undefined);
-        return undefined;
-      }
-
-      const bar = bottomBarRef.current;
-
-      if (!bar) {
-        return undefined;
-      }
-
-      let frame = 0;
-      let cancelled = false;
-      const check = () => {
-        frame = 0;
-        const width = bar.clientWidth;
-
-        if (!width) {
-          return;
-        }
-
-        if (stackedBottomAt !== undefined) {
-          if (width > stackedBottomAt) {
-            setStackedBottomAt(undefined);
-          }
-          return;
-        }
-
-        /*
-         * Not while something in the bar is still moving: a group whose style changed as the actions did (one
-         * step's actions replaced by the next's) transitions into it, and for that moment a button can be cut
-         * though it fits once it settles. Stacked then, the bar stayed stacked, as a stack is retried only at a
-         * wider bar. Endless animations (a spinner in a button) never settle and are not waited for.
-         */
-        const settling = (bar.getAnimations?.({ subtree: true }) ?? []).filter(
-          (animation) =>
-            animation.playState === 'running' &&
-            Number.isFinite(Number(animation.effect?.getComputedTiming().endTime))
-        );
-
-        if (settling.length) {
-          Promise.allSettled(settling.map((animation) => animation.finished)).then(() => {
-            if (!cancelled && !frame) frame = requestAnimationFrame(check);
-          });
-          return;
-        }
-
-        if (bottomActionsDoNotFit(bar)) {
-          stackedBottomSignature.current = bottomActionsSignature;
-          setStackedBottomAt(width);
-        }
-      };
-
-      check();
-
-      const observer =
-        typeof ResizeObserver !== 'undefined'
-          ? new ResizeObserver(() => {
-              // the next frame: a change made in the observer's callback is a ResizeObserver loop
-              if (!frame) frame = requestAnimationFrame(check);
-            })
-          : undefined;
-
-      observer?.observe(bar);
-
-      return () => {
-        cancelled = true;
-        observer?.disconnect();
-        if (frame) cancelAnimationFrame(frame);
-      };
-    }, [canStackBottomActions, bottomActionsSignature, stackedBottomAt]);
-    const stackBottomActions = canStackBottomActions && stackedBottomAt !== undefined;
+    const titleBarRef = useRef<HTMLElement | null>(null);
+    const titleBarRefs = useCallback(
+      (node: HTMLElement | null) => {
+        titleBarRef.current = node;
+        measureRef(node as HTMLElement);
+      },
+      [measureRef]
+    );
 
     const renderResponsiveActions = useCallback(
       (align: 'flex-start' | 'center' | 'flex-end' = 'flex-end') =>
         (action: IReqorePanelAction, index: number) => {
           return renderActions(action, index, true, align);
         },
-      // `isNarrow` belongs here even though this callback does not name it: it wraps
-      // `renderActions`, which does. Without it the wrapper keeps whichever `renderActions`
-      // existed on the first render — when the measure still reported 0 and the bar did not
-      // yet know it was narrow — so a width-dependent decision inside it could never take
-      // effect. That is what silently defeated dropping the action labels: the flag flipped and
-      // the closure did not. (`renderActions` itself cannot go here: it is declared below.)
-      [isNarrow, actions, showActionsWhenCollapsed, _isCollapsed]
+      // `renderActions` cannot go here: it is declared below
+      [actions, theme, showActionsWhenCollapsed, _isCollapsed]
     );
 
     const hasNonResponsiveActions = useCallback(
@@ -3024,8 +3056,8 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
           return renderActions(action, index, false, align);
         },
       [
-        isNarrow,
         actions,
+        theme,
         bottomActions,
         responsiveActions,
         showActionsWhenCollapsed,
@@ -3052,7 +3084,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
           (!inGroup &&
             !includeResponsive &&
             responsiveActions &&
-            (action.responsive === true || !('responsive' in action)))
+            action.responsive !== false)
         ) {
           return null;
         }
@@ -3146,26 +3178,11 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
           );
         }
 
-        // FIRST thing to go when the bar is short of room: the action's LABEL, not the
-        // panel's title. An action is a verb the icon already carries, and the label moves
-        // to the tooltip rather than being lost; the title is the only thing naming what
-        // this panel IS. Needs an icon to fall back to — an unlabelled, iconless button is
-        // a blank box — and a caller can pin the label with `responsive: false`.
-        // `label` on an action is typed `string | number`; a tooltip is not, so the numeric
-        // case is stringified rather than cast away.
-        //
-        // `responsive: false` has to be read HERE, not only by the group that renders the
-        // action: it used to decide which control group an action was rendered in and
-        // nothing else, so a pinned label was dropped anyway and the escape hatch this
-        // comment promises did not exist. It is what the confirmation dialog stands on —
-        // two unlabelled squares, a tick and a cross, name neither the action nor the
-        // one that throws the work away.
-        //
-        // An action whose icon is enough (`iconOnly`) is drawn as its icon at every width. Either way a
-        // dropped label is still the button's accessible name, not only its tooltip.
+        // An action drawn as its icon alone: its icon is enough (`iconOnly`), or the bar has no room for its words
+        // (`useActionWords`, which hands it over so). Its label is then the button's tooltip and its accessible name.
+        // `label` on an action is typed `string | number`; a tooltip is not, so the numeric case is stringified.
         const actionLabelTooltip = actionLabelText;
-        // the rule a title reads to keep icons beside it (`actionDrawsNoWords`), so the two cannot drift
-        const dropActionLabel = !!label && actionDrawsNoWords(action, isNarrow);
+        const dropActionLabel = !!label && actionDrawsNoWords(action, false);
 
         return (
           <ReqoreButton
@@ -3179,7 +3196,9 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
             aria-label={
               dropActionLabel ? rest['aria-label'] || actionLabelTooltip : rest['aria-label']
             }
-            tooltip={dropActionLabel ? rest.tooltip || actionLabelTooltip : rest.tooltip}
+            tooltip={
+              rest.tooltip || (dropActionLabel ? actionLabelTooltip : label ? NO_TOOLTIP : undefined)
+            }
             onClick={
               rest.onClick
                 ? (e: React.MouseEvent<HTMLButtonElement>) => {
@@ -3193,8 +3212,76 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
           </ReqoreButton>
         );
       },
-      [actions, theme, showActionsWhenCollapsed, _isCollapsed, isNarrow]
+      [actions, theme, showActionsWhenCollapsed, _isCollapsed]
     );
+
+    /** Whether the action may go into its bar's "⋯". */
+    const folds = useCallback(
+      (action: IReqorePanelAction) => responsiveActions && action.responsive !== false,
+      [responsiveActions]
+    );
+    /** The shown actions of one side of a bar, in the order it draws them (`splitAtFirstFolding`). */
+    const asDrawn = useCallback(
+      <T extends IReqorePanelAction>(list: T[]): T[] => {
+        const [leading, trailing] = splitAtFirstFolding(list);
+        const keeps = (action: T) => !folds(action);
+
+        return [...leading.filter(keeps), ...list.filter(folds), ...trailing.filter(keeps)].filter(
+          isActionShown
+        );
+      },
+      [splitAtFirstFolding, folds]
+    );
+    const renderMeasuredAction = (action: IReqorePanelAction, index: number) =>
+      renderActions(action, index, true, 'flex-end', true);
+
+    const footActions = useMemo(
+      () => [...asDrawn(leftBottomActions), ...asDrawn(rightBottomActions)],
+      [asDrawn, leftBottomActions, rightBottomActions]
+    );
+    /**
+     * What the foot draws: its words on one line; up to `STACKED_BOTTOM_ACTIONS_MAX` actions that do not fit there
+     * stacked, each as wide as the bar, the main one on top and a destructive one last (`getStackOrder`); with more, the
+     * plain ones in one "⋯" (`fitFootActions`).
+     */
+    const foot = useActionWords<IReqorePanelBottomAction>({
+      place: 'foot',
+      actions: footActions,
+      folds,
+      enabled: hasBottomActions && !_isCollapsed,
+      barRef: bottomBarRef,
+      groupProps: { size: panelSize, customTheme: theme },
+      render: renderMeasuredAction,
+      measureOwn: (element, scale) => ({ words: getOwnActionWidth(element, scale, 'foot') }),
+      drawn: (bar) => (bar.dataset.stacked ? [] : getActionElements(bar)),
+      decide: (bar, row, scale) => fitFootActions({ ...row, room: getContentWidth(bar, scale) }),
+      dependsOn: [panelSize],
+    });
+    const stackBottomActions = canStackBottomActions && foot.words.stacked;
+    const stackedBottomActions = useMemo(
+      () => getStackOrder(getPanelActionRoles(footActions, 'foot')).map((index) => footActions[index]),
+      [footActions]
+    );
+    /** The foot's folding actions by side. What is in the menu is all on one side: a bar has one "⋯". */
+    const footGroups = useMemo(() => {
+      const inMenu = foot.words.folded.map((index) => footActions[index]);
+      const folded = new Set(inMenu);
+      const isLeft = ({ position }: IReqorePanelBottomAction) => position !== 'right';
+      const menuIsLeft = Array.from(folded).some(isLeft);
+      const groupOf = (left: boolean) => {
+        const list = footActions.filter(
+          (action) =>
+            folds(action) && (folded.has(action) ? menuIsLeft === left : isLeft(action) === left)
+        );
+
+        return {
+          list,
+          ...menuOf(list, menuIsLeft === left ? inMenu : [], foot.measured),
+        };
+      };
+
+      return { left: groupOf(true), right: groupOf(false) };
+    }, [foot.words, foot.measured, footActions, folds]);
 
     const interactive: boolean = !!(
       rest.onClick ||
@@ -3438,6 +3525,8 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
     const [titleShrinksForIcons, setTitleShrinksForIcons] = useState(false);
     /** What the title claims on its line where the actions may go under it (see the effect that sets it). */
     const [titleBasis, setTitleBasis] = useState<number | undefined>(undefined);
+    /** The px the title's pencil takes behind its last word, where the reader may rename it. */
+    const titleTrailing = onLabelEdit ? LABEL_PENCIL_PX : 0;
     const [labelFitRef, labelFitPx] = useFitTextSize<HTMLDivElement>({
       text: typeof label === 'string' ? label : '',
       available: labelAvailable,
@@ -3447,10 +3536,139 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
       /* Kept to one line for icons, a title that may wrap needs a pixel spare: with the one-line slack a size judged
          to fit by a pixel was drawn on two lines ("Problem / wizard", a dashboard tile on a phone). */
       slack: titleShrinksForIcons && clampLines > 1 ? TITLE_KEPT_ON_ONE_LINE_SLACK : undefined,
+      trailing: titleTrailing,
       enabled: fitLabel !== false && typeof label === 'string' && !labelEffect?.textSize,
     });
     const badgeKey = badgeSignature(badge);
     const fitsLabel = fitLabel !== false && !labelEffect?.textSize;
+
+    /** The actions of the title bar, and its collapse and close controls, which are always drawn. */
+    const titleActions = useMemo(() => asDrawn(nonFloatingActions), [asDrawn, nonFloatingActions]);
+    const titleControls = (collapsible ? 1 : 0) + (onClose ? 1 : 0);
+    const titleActionsFill =
+      !!responsiveActionsWrapperProps?.fluid && hasResponsiveActions(nonFloatingActions);
+    /**
+     * What the title bar draws: the title comes first, so plain actions give up their words before it is cut, wraps or
+     * sends them under it; the row they stand on then is what decides (`fitWrappingTitleActions`). A bar of icons has
+     * no words to give up, and its group folds by itself.
+     */
+    const titleRow = useActionWords<IReqorePanelAction>({
+      place: 'title',
+      actions: titleActions,
+      folds,
+      enabled:
+        hasTitleBar &&
+        !(showActionsWhenCollapsed === false && _isCollapsed) &&
+        titleActions.some((action) => !actionDrawsNoWords(action, false)),
+      barRef: titleBarRef,
+      groupProps: {
+        ...omit(responsiveActionsWrapperProps, ['fluid', 'style', 'className']),
+        size: responsiveActionsWrapperProps?.size ?? panelSize,
+        customTheme: theme,
+      },
+      menuProps: responsiveActionsWrapperProps?.overflowButtonProps,
+      render: renderMeasuredAction,
+      measureOwn: (element, scale) => {
+        const words = getOwnActionWidth(element, scale, 'title');
+
+        // in a box that fills the bar a search has no width of its own: the box claims its share of the bar
+        const whole = titleActionsFill ? 0 : getWholeWidth(element) / scale;
+
+        return whole > words ? { words, whole } : { words };
+      },
+      drawn: (bar) => {
+        const elements = getActionElements(bar);
+
+        return elements.slice(0, elements.length - titleControls);
+      },
+      decide: (bar, row, scale) => {
+        const header = bar.querySelector<HTMLElement>(':scope > .reqore-panel-title-header');
+        const node = labelFitRef.current;
+        const elements = getActionElements(bar);
+        // the controls take their room as they are, whatever the actions do
+        const controls = titleControls
+          ? elements.slice(-titleControls).map((element) => ({
+              role: 'plain' as const,
+              words: element.getBoundingClientRect().width / scale,
+            }))
+          : [];
+        const room = getContentWidth(bar, scale);
+        const line = { ...row, actions: [...row.actions, ...controls], room };
+        const px = labelEffect?.textSize
+          ? node && parseFloat(getComputedStyle(textPaintingElement(node)).fontSize)
+          : labelNaturalPx;
+        const title =
+          header && node && px && typeof label === 'string' && label.trim()
+            ? measureTitleOnBar({ node, header, bar, label, px, clampLines, trailing: titleTrailing })
+            : undefined;
+        const titled = {
+          ...line,
+          title: title?.claim() ?? (header ? getWholeWidth(header) / scale : 0),
+          titleGap: parseFloat(getComputedStyle(bar).columnGap) || 0,
+          badges: node ? getBadgesWidth(node, scale) : 0,
+        };
+
+        if (!wrapActions) {
+          return fitTitleActions(titled);
+        }
+
+        return fitWrappingTitleActions(
+          { ...titled, share: titleActionsFill ? room / 2 : undefined },
+          (width, words) =>
+            !!title &&
+            !titleActionsFill &&
+            titleKeepsActionsBeside({
+              title,
+              width,
+              clampLines,
+              shrinksTo:
+                fitsLabel &&
+                titleActions.every(
+                  (action, index) =>
+                    words.folded.includes(index) ||
+                    actionDrawsNoWords(action, words.icons.includes(index))
+                )
+                  ? shrunkTitlePx(labelNaturalPx, labelMinTextSize) / labelNaturalPx
+                  : undefined,
+            }) !== undefined
+        );
+      },
+      dependsOn: [
+        typeof label === 'string' ? label : !!label,
+        labelNaturalPx,
+        labelEffect?.textSize,
+        labelMinTextSize,
+        fitsLabel,
+        clampLines,
+        titleTrailing,
+        badgeKey,
+        badgeSignature(labelActions),
+        icon,
+        iconImage,
+        panelSize,
+        wrapActions,
+        titleActionsFill,
+        titleControls,
+        !!description && descriptionPosition,
+      ],
+    });
+    /** Every action on the title's line is drawn as its icon (the close and collapse controls are). */
+    const titleActionsDrawNoWords = titleActions.every(
+      (action, index) =>
+        titleRow.words.folded.includes(index) || actionDrawsNoWords(action, titleRow.icons.has(action))
+    );
+    /** What the title bar draws, as one comparable value: the title is measured again when it changes. */
+    const titleRowKey = [titleRow.words.icons, titleRow.words.bare, titleRow.words.folded].join('|');
+    const titleFolding = useMemo(() => titleActions.filter(folds), [titleActions, folds]);
+    const titleMenu = useMemo(
+      () =>
+        menuOf(
+          titleFolding,
+          titleRow.words.folded.map((index) => titleActions[index]),
+          titleRow.measured
+        ),
+      [titleRow.measured, titleRow.words, titleFolding, titleActions]
+    );
 
     /**
      * The line a title took for its own once its badges went under it, and kept.
@@ -3564,17 +3782,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
       const besideTitle = badges.filter(
         (child) => child.getBoundingClientRect().top < nodeBox.bottom - 1
       );
-      // By the room each takes on the line: a text badge is pulled back by its padding.
-      const roomTakenBy = (child: Element) => {
-        const { marginLeft, marginRight } = getComputedStyle(child);
-
-        return (
-          child.getBoundingClientRect().width / scale +
-          (parseFloat(marginLeft) || 0) +
-          (parseFloat(marginRight) || 0)
-        );
-      };
-      const siblings = besideTitle.reduce((total, child) => total + roomTakenBy(child), 0);
+      const siblings = besideTitle.reduce((total, child) => total + roomTakenBy(child, scale), 0);
       const gaps = gap * besideTitle.length;
       /* What the title could still gain, which the box measured above does not show: the box is
          only as wide as the title at its present size, so a title shrunk on a narrow bar measured
@@ -3615,6 +3823,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
         badgeKey,
         // what the actions say: an action whose words change takes room and gives it back
         badgeSignature(actions),
+        titleRowKey,
         width,
         panelSize,
         typeof description === 'string' ? description : !!description,
@@ -3657,7 +3866,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
 
         if (
           name !== undefined &&
-          titleFitsBesideBadges({ name, badges: badges.map(roomTakenBy), gap, room })
+          titleFitsBesideBadges({ name: name + titleTrailing, badges: badges.map((child) => roomTakenBy(child, scale)), gap, room })
         ) {
           ownLineGivenBack.current = roomKey;
           setOwnLine(undefined);
@@ -3678,6 +3887,8 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
       wrapActions,
       titleBasis,
       badgeSignature(labelActions),
+      titleRowKey,
+      titleTrailing,
     ]);
 
     /**
@@ -3714,44 +3925,16 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
         const px = labelEffect?.textSize
           ? parseFloat(getComputedStyle(textPaintingElement(node)).fontSize)
           : labelNaturalPx;
-        const measure = textWidthMeasurer(node, px);
+        const bar = header.parentElement!;
+        const title = measureTitleOnBar({ node, header, bar, label, px, clampLines, trailing: titleTrailing });
 
-        if (measure) {
-          const name = measure(label);
-          /* Every box below in the bar's own px, as its padding, gaps and the canvas's widths are: a dialog
-             scales in, and measured while it did, the title took three lines of a bar half its width, and the
-             close button went under it for good (`getLayoutScale`). */
-          const scale = getLayoutScale(header);
-          const before =
-            (node.getBoundingClientRect().left - header.getBoundingClientRect().left) / scale;
-          /* The title's own actions after its name (`labelActions`), on its line however it is drawn: counted
-             with the name, or the panel's actions stayed beside a title and its action that did not fit, and
-             both were cut. */
-          const after = labelActionsWidth(header, scale);
+        if (title) {
+          next = title.claim();
 
-          next = Math.ceil(before + name + after) + 1;
+          const { scale } = title;
+          const actionsBox = bar.querySelector<HTMLElement>(`:scope > .${TITLE_ACTIONS_CLASS}`);
 
-          /* The actions go under only where that saves the title something: a line, or a shrink or a cut.
-             A title that needs two lines with the whole line to itself needs two beside the actions too
-             (when they leave it room for that), and under it they only cost the panel a line (an
-             experiment drawer and a funnel widget on a phone, 43px and 37px). So the lines its
-             words take at their natural size are counted both ways, as the fit packs them, and where
-             beside costs no more the title claims only the room the actions leave, and the bar keeps one
-             line. Read from the actions as they are: actions that fold only ever leave more room, so what
-             this decides keeps (a group the caller makes fluid, a search, keeps its own share). */
-          const bar = header.parentElement;
-          const actionsBox = bar?.querySelector<HTMLElement>(`:scope > .${TITLE_ACTIONS_CLASS}`);
-
-          if (bar && actionsBox && actionsBox.style.flexBasis !== '50%') {
-            const barStyle = getComputedStyle(bar);
-            // to the layout's own precision, as the title's room is: `clientWidth` rounds to whole px
-            const barInner =
-              bar.getBoundingClientRect().width / scale -
-              (parseFloat(barStyle.borderLeftWidth) || 0) -
-              (parseFloat(barStyle.borderRightWidth) || 0) -
-              (parseFloat(barStyle.paddingLeft) || 0) -
-              (parseFloat(barStyle.paddingRight) || 0);
-            const barGap = parseFloat(barStyle.columnGap) || 0;
+          if (actionsBox && actionsBox.style.flexBasis !== '50%') {
             const boxGap = parseFloat(getComputedStyle(actionsBox).columnGap) || 0;
             const boxChildren = (Array.from(actionsBox.children) as HTMLElement[]).filter(
               (child) => child.getBoundingClientRect().width > 0
@@ -3770,60 +3953,37 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
                   : group.getBoundingClientRect().width) / scale
               );
             };
-            const actionsWidth =
-              boxChildren.reduce((sum, child) => sum + spanOf(child), 0) +
-              boxGap * Math.max(0, boxChildren.length - 1);
-            const words = label.trim().split(/\s+/).map(measure);
-            const space = measure(' ');
-            const linesIn = (room: number) => {
-              for (let lines = 1; lines <= clampLines; lines += 1) {
-                if (wordsFitLines(words, space, room, lines)) {
-                  return lines;
-                }
-              }
-
-              return clampLines + 1;
-            };
-            const besideRoom = barInner - actionsWidth - barGap;
-            const linesAlone = linesIn(barInner - before - after);
-            const linesBeside = linesIn(besideRoom - before - after);
+            const gaps = boxGap * Math.max(0, boxChildren.length - 1);
+            const actionsWidth = boxChildren.reduce((sum, child) => sum + spanOf(child), gaps);
+            /* What the line breaks on: the groups as they are drawn, not their controls' span (a folding group
+               of one icon is 40px, its button 32). Icons are as wide under the title as beside it. */
+            const actionsBoxWidth = boxChildren.reduce(
+              (sum, child) => sum + child.getBoundingClientRect().width / scale,
+              gaps
+            );
+            const kept =
+              actionsWidth > 0
+                ? titleKeepsActionsBeside({
+                    title,
+                    width: actionsWidth,
+                    boxWidth: actionsBoxWidth,
+                    clampLines,
+                    shrinksTo:
+                      titleActionsDrawNoWords &&
+                      fitsLabel &&
+                      next + title.barGap + actionsBoxWidth > title.barInner
+                        ? shrunkTitlePx(px, labelMinTextSize) / px
+                        : undefined,
+                  })
+                : undefined;
 
             // a title of one line keeps its claim (its name), which keeps them beside it wherever they fit, and
             // keeps a panel sized by what it holds as wide as its name and its actions
-            if (
-              actionsWidth > 0 &&
-              linesAlone >= 2 &&
-              linesAlone <= clampLines &&
-              linesBeside <= linesAlone
-            ) {
+            if (kept === 'lines') {
               // it claims nothing, and takes what the actions leave (they do not grow: `actionsBeside`)
               next = 0;
-            }
-
-            /* Actions drawn as icons alone stay beside a title that takes one line on its own and fits beside
-               them on one line a little smaller (`ICON_ACTIONS_TITLE_SHRINK`): the title claims its name at that
-               size, and its fit draws it on one line at the largest size the line leaves. Missed by a few px,
-               they took a row of their own (an issue drawer at 599px). Actions with words go under first,
-               and a title that cannot shrink (one the caller sizes, breadcrumbs) lets them. */
-            const shrunkPx = Math.floor(px * ICON_ACTIONS_TITLE_SHRINK);
-            const shrunkClaim = Math.ceil(before + name * (shrunkPx / px) + after) + 1;
-            /* What the line breaks on: the groups as they are drawn, not their controls' span (a folding group
-               of one icon is 40px, its button 32). Icons are as wide under the title as beside it. */
-            const actionsBoxWidth =
-              boxChildren.reduce((sum, child) => sum + child.getBoundingClientRect().width / scale, 0) +
-              boxGap * Math.max(0, boxChildren.length - 1);
-
-            if (
-              next > 0 &&
-              actionsBoxWidth > 0 &&
-              titleActionsDrawNoWords &&
-              fitsLabel &&
-              linesAlone === 1 &&
-              shrunkPx >= (labelMinTextSize ?? 0) &&
-              next + barGap + actionsBoxWidth > barInner &&
-              shrunkClaim + barGap + actionsBoxWidth <= barInner
-            ) {
-              next = shrunkClaim;
+            } else if (kept === 'shrunk') {
+              next = title.claim(shrunkTitlePx(px, labelMinTextSize) / px);
               shrinksForIcons = true;
             }
           }
@@ -3851,6 +4011,8 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
       badgeSignature(nonFloatingActions),
       badgeSignature(labelActions),
       titleActionsDrawNoWords,
+      titleRowKey,
+      titleTrailing,
       fitsLabel,
       labelMinTextSize,
     ]);
@@ -3977,7 +4139,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
       setFillMinWidth((current) => (current === next ? current : next));
       // what the actions say, not the list's identity: a host that makes its list in its render would run this on
       // every render, and in a test's DOM that never settled
-    }, [fillsTheBar, width, badgeSignature(nonFloatingActions)]);
+    }, [fillsTheBar, width, titleRowKey, badgeSignature(nonFloatingActions)]);
 
     const iconTooltip = useMemo(
       () => ({
@@ -4085,6 +4247,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
             ref={bottomBarRef}
             data-stacked={stackBottomActions || undefined}
           >
+            {foot.probe}
             {stackBottomActions ? (
               <ReqoreControlGroup
                 {...PANEL_ACTIONS_MARK}
@@ -4120,19 +4283,25 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
                 wrap={!keepBottomLine}
                 style={keptBottomGroupStyle.left}
               >
-                {leadingLeftBottomActions.map(renderNonResponsiveActions('flex-start'))}
+                {leadingLeftBottomActions.map(foot.asDrawn).map(renderNonResponsiveActions('flex-start'))}
               </ReqoreControlGroup>
             ) : null}
-            {!stackBottomActions && hasResponsiveActions(leftBottomActions) && (
+            {!stackBottomActions && !!footGroups.left.list.length && (
               <ReqoreControlGroup
                 {...PANEL_ACTIONS_MARK}
                 fluid={responsiveActions}
                 responsive={responsiveActions}
                 customTheme={theme}
                 size={panelSize}
-                style={{ marginRight: 'auto' }}
+                folded={footGroups.left.folded}
+                foldedApart={footGroups.left.foldedApart}
+                style={
+                  foot.measured
+                    ? { ...MEASURED_GROUP_STYLE, marginRight: 'auto' }
+                    : { marginRight: 'auto' }
+                }
               >
-                {leftBottomActions.map(renderResponsiveActions('flex-start'))}
+                {footGroups.left.list.map(foot.asDrawn).map(renderResponsiveActions('flex-start'))}
               </ReqoreControlGroup>
             )}
             {!stackBottomActions && hasNonResponsiveActions(trailingLeftBottomActions) ? (
@@ -4142,7 +4311,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
                 wrap={!keepBottomLine}
                 style={keptBottomGroupStyle.left}
               >
-                {trailingLeftBottomActions.map(renderNonResponsiveActions('flex-start'))}
+                {trailingLeftBottomActions.map(foot.asDrawn).map(renderNonResponsiveActions('flex-start'))}
               </ReqoreControlGroup>
             ) : null}
             {!stackBottomActions && hasNonResponsiveActions(leadingRightBottomActions) ? (
@@ -4153,24 +4322,27 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
                 wrap={!keepBottomLine}
                 style={keptBottomGroupStyle.right}
               >
-                {leadingRightBottomActions.map(renderNonResponsiveActions())}
+                {leadingRightBottomActions.map(foot.asDrawn).map(renderNonResponsiveActions())}
               </ReqoreControlGroup>
             ) : null}
-            {!stackBottomActions && hasResponsiveActions(rightBottomActions) && (
+            {!stackBottomActions && !!footGroups.right.list.length && (
               <ReqoreControlGroup
                 {...PANEL_ACTIONS_MARK}
                 fluid={responsiveActions}
                 horizontalAlign='flex-end'
                 responsive={responsiveActions}
                 customTheme={theme}
-                style={
-                  hasNonResponsiveActions(leadingRightBottomActions)
-                    ? undefined
-                    : RIGHT_BOTTOM_GROUP_STYLE
-                }
+                folded={footGroups.right.folded}
+                foldedApart={footGroups.right.foldedApart}
+                style={{
+                  ...(foot.measured ? MEASURED_GROUP_STYLE : {}),
+                  ...(hasNonResponsiveActions(leadingRightBottomActions)
+                    ? {}
+                    : RIGHT_BOTTOM_GROUP_STYLE),
+                }}
                 size={panelSize}
               >
-                {rightBottomActions.map(renderResponsiveActions())}
+                {footGroups.right.list.map(foot.asDrawn).map(renderResponsiveActions())}
               </ReqoreControlGroup>
             )}
             {!stackBottomActions && hasNonResponsiveActions(trailingRightBottomActions) ? (
@@ -4181,7 +4353,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
                 wrap={!keepBottomLine}
                 style={keptBottomGroupStyle.right}
               >
-                {trailingRightBottomActions.map(renderNonResponsiveActions())}
+                {trailingRightBottomActions.map(foot.asDrawn).map(renderNonResponsiveActions())}
               </ReqoreControlGroup>
             ) : null}
           </StyledPanelBottomActions>
@@ -4272,7 +4444,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
               // about the box, and a test or a story asserting the narrow treatment should read
               // it rather than infer it from pixels.
               data-narrow={isNarrow ? 'true' : 'false'}
-              ref={measureRef}
+              ref={titleBarRefs}
               padded={padded}
               wrapperPadding={wrapperPadding}
               intent={intent}
@@ -4289,6 +4461,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
               $mediaAbove={hasMedia && mediaPosition === 'top' && !_isCollapsed && !titleAbove}
               $cornerInset={cornerInset}
             >
+              {titleRow.probe}
               {hasTitleHeader && (
                 <StyledPanelTitleHeader
                   className='reqore-panel-title-header'
@@ -4562,7 +4735,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
                           : { flex: '0 0 auto', marginLeft: 'auto' }
                     }
                   >
-                    {leadingTitleActions.map(renderNonResponsiveActions())}
+                    {leadingTitleActions.map(titleRow.asDrawn).map(renderNonResponsiveActions())}
                   </ReqoreControlGroup>
                 ) : null}
                 {hasResponsiveActions(nonFloatingActions) && (
@@ -4583,6 +4756,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
                     size={panelSize}
                     {...responsiveActionsWrapperProps}
                     {...PANEL_ACTIONS_MARK}
+                    {...titleMenu}
                     // The cap is the whole fix. Half the bar guarantees the title the other half,
                     // and the moment the buttons need more than their share the group overflows —
                     // which is what `responsive` collapse watches (`scrollWidth > clientWidth`), so
@@ -4611,18 +4785,21 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
                       // Floored, because shrinking to nothing clips the buttons instead of folding
                       // them, and ControlGroup ignores its own overflow below 40px. At the floor
                       // it folds on, and folded to its "⋯" alone it is that button's width.
-                      minWidth: 40,
+                      // Where the bar has measured its actions it says what folds, so the group is never less
+                      // than what it draws: a title with a description beside it cut the last button.
+                      minWidth: titleRow.measured ? 'min-content' : 40,
                       // Capped, so a group that IS opted back into growing cannot take the row —
                       // but only while there is a title header to take it FROM. With no label,
                       // badge, icon or breadcrumbs the bar is the group's alone, and holding a
                       // Collection's search input to half of an empty bar guards nothing. Nor where
                       // the actions go under the title rather than squeeze it: there the line breaks
                       // on the group's whole width, and under the title the line is theirs.
-                      maxWidth: hasTitleHeader && !wrapActions ? '50%' : undefined,
+                      maxWidth:
+                        hasTitleHeader && !wrapActions && !titleRow.measured ? '50%' : undefined,
                       ...responsiveActionsWrapperProps?.style,
                     }}
                   >
-                    {nonFloatingActions.map(renderResponsiveActions())}
+                    {titleFolding.map(titleRow.asDrawn).map(renderResponsiveActions())}
                   </ReqoreControlGroup>
                 )}
                 <ReqorePanelNonResponsiveActions
@@ -4666,7 +4843,7 @@ export const ReqorePanel = forwardRef<HTMLDivElement, IReqorePanelProps>(
                         : undefined
                   }
                 >
-                  {trailingTitleActions.map(renderNonResponsiveActions())}
+                  {trailingTitleActions.map(titleRow.asDrawn).map(renderNonResponsiveActions())}
                 </ReqorePanelNonResponsiveActions>
               </PanelTitleActions>
               {descriptionBelow ? (

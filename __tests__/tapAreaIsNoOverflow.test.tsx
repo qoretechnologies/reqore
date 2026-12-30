@@ -1,7 +1,6 @@
 import { act, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ReqoreButton, ReqoreControlGroup, ReqoreInput, ReqoreUIProvider } from '../src';
-import { bottomActionsDoNotFit } from '../src/components/Panel';
 import { readWithoutTapAreas, TAP_AREAS_AWAY_ATTRIBUTE } from '../src/helpers/layout';
 import { TAP_AREA_ATTRIBUTE } from '../src/styles';
 
@@ -10,8 +9,7 @@ import { TAP_AREA_ATTRIBUTE } from '../src/styles';
  * read as full.
  *
  * Under a coarse pointer the area is an unseen box reaching past the control, and `scrollWidth` counts it: a row of
- * actions that fit read as one past its edge, and a panel's head folded its actions into its "⋯" on a phone (its
- * bottom bar stacked) where with a mouse they stayed on their line. A fit is read with the areas put away.
+ * actions that fit read as one past its edge, and a panel's head folded its actions into its "⋯" on a phone where with a mouse they stayed on their line. A fit is read with the areas put away.
  *
  * jsdom lays nothing out, so the row is modelled: each child declares its width, the overflow button is 40px, and
  * where the pointer is coarse a control with a tap area reaches `OVERHANG` px past the row's edge, unless the row's
@@ -138,25 +136,6 @@ describe('a tap area is no overflow', () => {
     const group = renderRow(2 * CHILD_WIDTH);
 
     expect(group.querySelector('.reqore-control-group-overflow')).not.toBeNull();
-  });
-
-  it("keeps a panel's bottom bar on its line on a touch screen, though a tap area reaches past a button", () => {
-    const bar = document.createElement('div');
-    const button = document.createElement('button');
-    button.className = 'reqore-button';
-    button.setAttribute(TAP_AREA_ATTRIBUTE, '');
-    bar.append(button);
-    document.body.append(bar);
-    for (const [box, width] of [
-      [bar, 300],
-      [button, 30],
-    ] as const) {
-      Object.defineProperty(box, 'scrollWidth', { configurable: true, get: () => reachOf(bar, width) });
-      Object.defineProperty(box, 'clientWidth', { configurable: true, get: () => width });
-    }
-
-    expect(bottomActionsDoNotFit(bar)).toBe(false);
-    bar.remove();
   });
 
   it('reads a fit as it is where the pointer is a mouse: there is no area to put away', () => {

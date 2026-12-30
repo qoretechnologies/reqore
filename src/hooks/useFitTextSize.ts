@@ -64,6 +64,11 @@ export interface IUseFitTextSizeOptions {
    * ("Problem / wizard", a dashboard tile on a phone).
    */
   slack?: number;
+  /**
+   * The px drawn right behind the last word that never leave it (a title's pencil), the same at every size: they
+   * count as part of that word.
+   */
+  trailing?: number;
 }
 
 /**
@@ -186,6 +191,7 @@ export const largestFittingTextSize = ({
   floor,
   lines = 1,
   slack,
+  trailing = 0,
 }: {
   words: number[];
   space: number;
@@ -195,13 +201,15 @@ export const largestFittingTextSize = ({
   lines?: number;
   /** See `IUseFitTextSizeOptions.slack`. */
   slack?: number;
+  /** See `IUseFitTextSizeOptions.trailing`. */
+  trailing?: number;
 }): number => {
   const capacity = Math.max(1, Math.floor(lines) || 1);
   const fitsAt = (size: number) => {
     const ratio = size / max;
 
     return wordsFitLines(
-      words.map((word) => word * ratio),
+      words.map((word, index) => word * ratio + (index === words.length - 1 ? trailing : 0)),
       space * ratio,
       available,
       capacity,
@@ -246,6 +254,7 @@ export const useFitTextSize = <T extends HTMLElement = HTMLDivElement>({
   lines = 1,
   enabled = true,
   slack,
+  trailing,
 }: IUseFitTextSizeOptions): [React.MutableRefObject<T | null>, number] => {
   const ref = useRef<T | null>(null);
   const [size, setSize] = useState(max);
@@ -285,8 +294,8 @@ export const useFitTextSize = <T extends HTMLElement = HTMLDivElement>({
       .map((word) => context.measureText(word).width + letterSpacing * word.length);
     const space = context.measureText(' ').width + letterSpacing;
 
-    setSize(largestFittingTextSize({ words, space, available, max, floor, lines, slack }));
-  }, [text, available, max, floor, lines, enabled, slack]);
+    setSize(largestFittingTextSize({ words, space, available, max, floor, lines, slack, trailing }));
+  }, [text, available, max, floor, lines, enabled, slack, trailing]);
 
   return [ref, size];
 };

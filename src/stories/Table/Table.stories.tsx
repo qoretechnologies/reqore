@@ -56,6 +56,7 @@ import {
 import { buttonSays } from '../utils/buttonSays';
 import { requiredElement } from '../utils/required';
 import { expectSearchEmptyOnOneLine } from '../utils/searchEmpty';
+import { expectBadgesBesideTitle } from '../utils/titleBadges';
 import { withMouse } from '../utils/mouse';
 import { PHONE_STORY, withTouchScreen } from '../utils/touchScreen';
 import { withViewport } from '../utils/viewport';
@@ -3583,6 +3584,8 @@ const expectSearchFolded = async (root: HTMLElement) => {
     expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth + 1);
   }
   await expectControlsInside(root, root.querySelector('.reqore-panel-title') as HTMLElement);
+  // "50 rows" gives up its words before the table's count goes under the title
+  await expectBadgesBesideTitle(root);
 };
 
 /** Open: the field has the focus and the toolbar's line. */
