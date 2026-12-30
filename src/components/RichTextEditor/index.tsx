@@ -653,6 +653,7 @@ export const ReqoreRichTextEditor = forwardRef<
       placeholderProps,
       onFocus,
       onFocusCapture,
+      onBlurCapture,
       ...rest
     }: IReqoreRichTextEditorProps,
     ref
@@ -897,6 +898,27 @@ export const ReqoreRichTextEditor = forwardRef<
         onFocus?.(event);
       },
       [editor, isEmpty, onFocus, onFocusCapture, rest.disabled, rest.readOnly]
+    );
+
+    /* The editor knows that the focus has left it, always.
+
+       slate-react ignores a blur while it puts the page's selection in place, which it says it does until a timer
+       after the redraw has run. A menu opened by a click in that instant took the focus, the editor went on
+       believing it had it, and its next redraw selected its own text again, which takes the focus back: what was
+       typed to search the menu went into the text. Before Slate's own handler, which then does the rest. */
+    const handleBlur = useCallback(
+      (event: React.FocusEvent<HTMLTextAreaElement>) => {
+        const editable = event.currentTarget;
+        const { relatedTarget } = event;
+        const root = editable.getRootNode() as Document | ShadowRoot;
+
+        // still the active element: the window lost the focus, and hands it back to the editor
+        if (!editable.contains(relatedTarget as Node | null) && root.activeElement !== editable) {
+          ReactEditor.blur(editor);
+        }
+        onBlurCapture?.(event);
+      },
+      [editor, onBlurCapture]
     );
 
     /* A delete deletes what the page shows selected.
@@ -1220,6 +1242,7 @@ export const ReqoreRichTextEditor = forwardRef<
             onDOMBeforeInput={takeThePageSelectionBeforeADelete}
             onKeyDown={handleKeyDown}
             onFocusCapture={handleFocus}
+            onBlurCapture={handleBlur}
             onMouseUp={repairCaretBesideVoid}
             as={RefSafeSlateEditable}
             style={{

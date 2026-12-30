@@ -3,6 +3,7 @@ import { StoryObj } from '@storybook/react';
 import { useCallback, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Editor, NodeEntry, Range, Text, Transforms } from 'slate';
+import { ReactEditor } from 'slate-react';
 import { RenderLeafProps } from 'slate-react/dist/components/editable';
 import { ReqoreSpan } from '../../components/Span';
 import { useMount } from 'react-use';
@@ -12,6 +13,7 @@ import { IReqoreTagProps } from '../../components/Tag';
 import ReqoreButton from '../../components/Button';
 import ReqoreContent from '../../components/Content';
 import ReqoreControlGroup from '../../components/ControlGroup';
+import ReqoreInput from '../../components/Input';
 import ReqoreLayoutContent from '../../components/Layout/content';
 import { SIZE_TO_PX } from '../../constants/sizes';
 import { IReqoreTheme, IReqoreTypeScale } from '../../constants/theme';
@@ -1310,6 +1312,64 @@ export const TypingOnWhileTheHostDrawsATypedTagAsAChip: Story = {
 
     await waitFor(() => expect(args.onChange).toHaveBeenLastCalledWith(textChipText('(', 'id', ' x)')));
     expect(editor.querySelector('.reqore-tag')).toBeTruthy();
+  },
+};
+
+/** The editor of the story below, for its play to move the caret in. */
+const editorLosingTheFocus: { current: TReqoreRichTextEditorRef | null } = { current: null };
+
+export const AFieldFocusedWhileTheCaretIsPutInPlaceKeepsTheFocus: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders RichTextEditor above a search field. The search field takes the focus in the same instant the editor puts its caret in place, and the editor redraws after it: the search field keeps the focus and gets what is typed. The editor used to take the focus back, so the keys went into its text.',
+      },
+    },
+    // Interaction-only: the play is the guard, and `WithDefaultValue` pictures the editor.
+    qlip: { skip: true },
+  },
+  args: { value: [{ type: 'paragraph', children: [{ text: 'order' }] }] as never, onChange: fn() },
+  render: (args) => (
+    <ReqoreControlGroup vertical fluid>
+      <ReqoreRichTextEditor {...args} ref={editorLosingTheFocus} />
+      <ReqoreInput aria-label='Search' />
+    </ReqoreControlGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    const doc = canvasElement.ownerDocument;
+    const editable = await waitFor(() => {
+      const el = doc.querySelector<HTMLElement>('[contenteditable="true"]');
+      expect(el?.querySelector('[data-slate-string]')).toBeTruthy();
+      return el!;
+    });
+    const search = doc.querySelector<HTMLInputElement>('input[aria-label="Search"]')!;
+    const editor = editorLosingTheFocus.current!;
+    const putTheCaretAt = (offset: number) =>
+      flushSync(() => Transforms.select(editor, { path: [0, 0], offset }));
+
+    await userEvent.click(editable);
+    await waitFor(() => expect(ReactEditor.isFocused(editor)).toBe(true));
+    // the timer that ends slate-react's work on the selection has run
+    await sleep(50);
+
+    // one task: the caret is put in place, and the focus leaves before that timer runs
+    putTheCaretAt(1);
+    await Promise.resolve();
+    search.focus();
+    expect(search).toHaveFocus();
+
+    // the editor redraws with its caret elsewhere, now and once the timer has run
+    putTheCaretAt(3);
+    expect(search).toHaveFocus();
+    await sleep(50);
+    putTheCaretAt(2);
+    expect(search).toHaveFocus();
+
+    await userEvent.keyboard('id');
+    expect(search).toHaveValue('id');
+    expect(editable).toHaveTextContent('order');
+    expect(ReactEditor.isFocused(editor)).toBe(false);
   },
 };
 
