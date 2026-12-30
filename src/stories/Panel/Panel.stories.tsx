@@ -6124,6 +6124,59 @@ export const ATitleBarKeepsItsWordsOnAPhone: Story = {
   },
 };
 
+const WRAPPING_TITLE_WIDTHS = [350, 320, 290, 260, 230];
+
+export const AWrappedTitleKeepsItsPencilOnAPhone: Story = {
+  ...PHONE_STORY,
+  parameters: {
+    ...PHONE_STORY.parameters,
+    docs: {
+      description: {
+        story:
+          'Renders a title that can be renamed in five panels, 350px to 230px wide, where it takes two lines and its last line is the longer one. The pencil is right behind the last word at every width, never alone on a line.',
+      },
+    },
+  },
+  render: () => (
+    <ReqoreControlGroup vertical gapSize='small'>
+      {WRAPPING_TITLE_WIDTHS.map((width) => (
+        <div key={width} data-title-bar={width} style={{ width }}>
+          <ReqorePanel
+            flat={false}
+            label='Retry the export for international customers'
+            icon='BracesLine'
+            onLabelEdit={noop}
+            onClose={noop}
+          >
+            <ReqoreP size='small'>{width}px</ReqoreP>
+          </ReqorePanel>
+        </div>
+      ))}
+    </ReqoreControlGroup>
+  ),
+  play: async () => {
+    const barOf = (width: number) =>
+      requiredElement<HTMLElement>(`[data-title-bar='${width}'] .reqore-panel-title`, `${width}px`);
+
+    await waitFor(() =>
+      WRAPPING_TITLE_WIDTHS.forEach((width) => {
+        const words = barOf(width).querySelector<HTMLElement>('.reqore-label-editor > .reqore-span')!;
+        const range = document.createRange();
+        range.selectNodeContents(words);
+        const lines = new Set(
+          Array.from(range.getClientRects())
+            .filter((box) => box.width > 0)
+            .map((box) => Math.round(box.top))
+        );
+
+        expect(lines.size, `${width}px: the title takes more than one line`).toBeGreaterThan(1);
+        expectPencilBehindLastWord(barOf(width));
+      })
+    );
+    WRAPPING_TITLE_WIDTHS.forEach((width) => expectBarWhole(barOf(width)));
+  },
+};
+
 /**
  * The most commits a bar may take for all the widths its story walks it through: under 10 for each. One that takes
  * turns between two answers commits in every frame, and passes this at its first width.
