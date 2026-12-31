@@ -5,6 +5,9 @@ import { RefObject, useCallback, useLayoutEffect, useRef, useState } from 'react
 // A toolbar can resize across several frames while fonts load and its siblings acquire data.
 const SETTLE_MS = 80;
 
+/** How much of a filling control's spare room a segment takes; 0 while the segments are measured. */
+export const SEGMENT_GROW = '--reqore-segment-grow';
+
 export const useFoldMeasurement = (slotRef: RefObject<HTMLElement>, enabled: boolean) => {
   const segments = useRef(new Map<HTMLElement, string>());
   const measuredSlotWidth = useRef(0);
@@ -29,10 +32,14 @@ export const useFoldMeasurement = (slotRef: RefObject<HTMLElement>, enabled: boo
     if (onlyIfNarrower && slotWidth >= measuredSlotWidth.current) return false;
     measuredSlotWidth.current = slotWidth;
     const widths: Record<string, number> = {};
+    // A segment that fills its slot is drawn wider than it needs: read each at its own width, or the
+    // row would fold on the room it was given.
+    slot.style.setProperty(SEGMENT_GROW, '0');
     segments.current.forEach((key, box) => {
       const width = box.getBoundingClientRect().width / scale;
       if (width) widths[key] = width;
     });
+    slot.style.removeProperty(SEGMENT_GROW);
     setMeasurement((last) => {
       if (
         slotWidth === last.slot &&

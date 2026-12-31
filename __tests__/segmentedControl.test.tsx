@@ -885,3 +885,38 @@ describe('an overflow label worded from the folded items', () => {
     expect(document.querySelector('.reqore-segmented-control-more')!.textContent).toContain('Plus');
   });
 });
+
+describe('In a narrow box the segments share the room beside them', () => {
+  const clientWidth = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth')!;
+
+  /** Draws the control `width` px wide, its 1px border on each side included. */
+  const growOf = (width: number, props = {}) => {
+    Object.defineProperty(Element.prototype, 'clientWidth', {
+      configurable: true,
+      get() {
+        return this.classList.contains('reqore-segmented-control') ? width - 2 : 0;
+      },
+    });
+    renderControl(props);
+    const wrapper = document.querySelector('.reqore-segmented-control-item')!.parentElement!;
+
+    return getComputedStyle(wrapper).flex;
+  };
+
+  afterEach(() => Object.defineProperty(Element.prototype, 'clientWidth', clientWidth));
+
+  test('up to 480px, and not a pixel wider', () => {
+    expect(growOf(480)).toContain('--reqore-segment-grow');
+    document.body.innerHTML = '';
+    expect(growOf(481)).toBe('0 0 auto');
+  });
+
+  test('a fluid control evens its segments out instead, as before', () => {
+    // jsdom hands back nothing for the unitless `1 1 0`, so what is checked is that no segment takes a share
+    expect(growOf(350, { fluid: true })).not.toContain('--reqore-segment-grow');
+  });
+
+  test('a control that folds to fit keeps its width unless it is fluid', () => {
+    expect(growOf(350, { foldToFit: true })).toBe('0 0 auto');
+  });
+});

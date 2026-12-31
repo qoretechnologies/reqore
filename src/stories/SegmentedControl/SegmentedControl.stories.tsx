@@ -50,9 +50,9 @@ const InteractiveTemplate: StoryFn<IReqoreSegmentedControlProps> = (args) => {
  * `padding - border` px, from the component's first release until the measurement was
  * taken from the padding edge; this is the assertion that keeps it there.
  */
-const expectHighlightUnderActiveItem = async () => {
+const expectHighlightUnderActiveItemOf = async (controlOf: () => Element) => {
   await waitFor(() => {
-    const control = document.querySelector('.reqore-segmented-control')!;
+    const control = controlOf();
     const highlight = control.querySelector('.reqore-segmented-control-indicator')!;
     const active = control.querySelector('button[aria-checked="true"]')!;
     const a = highlight.getBoundingClientRect();
@@ -63,6 +63,9 @@ const expectHighlightUnderActiveItem = async () => {
     expect(Math.abs(a.height - b.height)).toBeLessThan(0.5);
   });
 };
+
+const expectHighlightUnderActiveItem = () =>
+  expectHighlightUnderActiveItemOf(() => document.querySelector('.reqore-segmented-control')!);
 
 export const Basic: Story = {
   parameters: {
@@ -1239,6 +1242,164 @@ const VIEW_ITEMS: IReqoreSegmentedControlProps['items'] = [
   { value: 'grid', icon: 'LayoutGridLine', props: { 'aria-label': 'Grid view' } },
   { value: 'board', icon: 'LayoutColumnLine', props: { 'aria-label': 'Board view' } },
 ];
+
+const ORDER_STATES = ['Every order', 'Running', 'Failing', 'Never run', 'Disabled', 'Archived'].map(
+  (label) => ({ value: label, label })
+);
+
+const FILL_ROWS: Record<string, IReqoreSegmentedControlProps> = {
+  two: {
+    items: [
+      { value: 'live', label: 'Live rates' },
+      { value: 'past', label: 'Point in time' },
+    ],
+  },
+  lengths: {
+    items: [
+      { value: 'all', label: 'All' },
+      { value: 'month', label: 'This month' },
+      { value: 'range', label: 'A range of dates' },
+    ],
+  },
+  count: {
+    items: [
+      { value: 'open', label: 'Open', badge: 12 },
+      { value: 'done', label: 'Done' },
+    ],
+  },
+  folds: { foldToFit: true, items: ORDER_STATES },
+  foldsAndFills: { foldToFit: true, fluid: true, items: ORDER_STATES },
+};
+
+/** Each control in a box of `width` that stretches what it holds, as a column of a form does. */
+const renderFillRows = (width: number): Story['render'] => () => (
+  <ReqoreControlGroup vertical gapSize='big'>
+    {Object.entries(FILL_ROWS).map(([name, props]) => (
+      <div
+        key={name}
+        data-fill-row={name}
+        style={{ display: 'flex', flexDirection: 'column', width, maxWidth: '100%' }}
+      >
+        <InteractiveTemplate {...props} value={props.items[0].value} />
+      </div>
+    ))}
+  </ReqoreControlGroup>
+);
+
+const fillRow = (name: string) => {
+  const box = document.querySelector<HTMLElement>(`[data-fill-row='${name}']`)!;
+  const control = box.querySelector<HTMLElement>('.reqore-segmented-control')!;
+  const segments = Array.from(
+    control.querySelectorAll<HTMLElement>('.reqore-segmented-control-item')
+  );
+  const inner = control.getBoundingClientRect().right - 4;
+
+  return {
+    box,
+    control,
+    segments,
+    /** What is left empty in the control's own frame, behind its last segment. */
+    spare: inner - segments[segments.length - 1].getBoundingClientRect().right,
+    widths: () => segments.map((segment) => segment.getBoundingClientRect().width),
+  };
+};
+
+/** What each segment takes on top of its own width. */
+const growthOf = (name: string) => {
+  const { control, widths } = fillRow(name);
+  const drawn = widths();
+  control.style.alignSelf = 'flex-start';
+  const own = widths();
+  control.style.alignSelf = '';
+
+  return drawn.map((width, index) => width - own[index]);
+};
+
+export const SegmentsShareANarrowBox: Story = {
+  parameters: {
+    viewport: {
+      options: {
+        phone390: { name: 'Phone 390', styles: { width: '390px', height: '844px' }, type: 'mobile' },
+      },
+    },
+    qlip: { viewport: { width: 390, height: 844 } },
+    docs: {
+      description: {
+        story:
+          'Renders five controls on a phone, each in a 350px box that stretches it. The segments share the room beside them equally, each on top of its own width and with its words in the middle, so the frame ends with its last segment. The fourth one folds and keeps its own width; the last one folds the same segments and then fills the box.',
+      },
+    },
+  },
+  globals: { viewport: { value: 'phone390', isRotated: false } },
+  render: renderFillRows(350),
+  play: async () => {
+    await waitFor(() => {
+      for (const name of ['two', 'lengths', 'count', 'foldsAndFills']) {
+        const { box, control, spare } = fillRow(name);
+        expect(control.getBoundingClientRect().width, name).toBeCloseTo(box.clientWidth, 0);
+        expect(Math.abs(spare), `${name}: room left in the frame`).toBeLessThan(1);
+      }
+      for (const name of ['two', 'lengths', 'count']) {
+        const growth = growthOf(name);
+        expect(growth[0], `${name}: the segments grow`).toBeGreaterThan(1);
+        growth.forEach((grown) => expect(Math.abs(grown - growth[0]), name).toBeLessThan(0.5));
+        // what a segment holds stands in its middle, a count beside its label included
+        fillRow(name).segments.forEach((segment) => {
+          const boxes = Array.from(segment.querySelectorAll('.reqore-button-text-content, .reqore-tag'))
+            .map((element) => element.getBoundingClientRect())
+            .filter((box) => box.width > 0);
+          const box = segment.getBoundingClientRect();
+          const before = Math.min(...boxes.map(({ left }) => left)) - box.left;
+          const after = box.right - Math.max(...boxes.map(({ right }) => right));
+          expect(Math.abs(before - after), `${name}: ${segment.innerText}`).toBeLessThan(2);
+        });
+      }
+      // folding alone keeps the control as wide as what it shows
+      const folds = fillRow('folds');
+      expect(folds.control.offsetWidth).toBeLessThan(folds.box.clientWidth - 8);
+    });
+    for (const name of Object.keys(FILL_ROWS)) {
+      await expectHighlightUnderActiveItemOf(() => fillRow(name).control);
+    }
+
+    // Folding comes first: at every width the filling control shows what the plain one shows.
+    for (const width of [300, 250, 200, 320, 350]) {
+      for (const name of ['folds', 'foldsAndFills']) fillRow(name).box.style.width = `${width}px`;
+      await waitFor(
+        () => {
+          const shown = (name: string) => fillRow(name).segments.map((segment) => segment.innerText);
+          expect(shown('foldsAndFills'), `${width}px`).toEqual(shown('folds'));
+          expect(fillRow('foldsAndFills').control.offsetWidth).toBe(width);
+          expect(Math.abs(fillRow('foldsAndFills').spare)).toBeLessThan(1);
+          expect(fillRow('folds').control.offsetWidth).toBeLessThanOrEqual(width);
+        },
+        { timeout: 5000 }
+      );
+    }
+  },
+};
+
+export const SegmentsKeepTheirWidthInAWideBox: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Renders the same five controls in a 900px box. Every segment keeps its own width, so a row of short choices is not drawn out across a page.',
+      },
+    },
+  },
+  render: renderFillRows(900),
+  play: async () => {
+    await waitFor(() => {
+      for (const name of ['two', 'lengths', 'count']) {
+        growthOf(name).forEach((grown) => expect(Math.abs(grown), name).toBeLessThan(0.5));
+      }
+      expect(fillRow('foldsAndFills').control.offsetWidth).toBe(
+        fillRow('folds').control.offsetWidth
+      );
+    });
+  },
+};
 
 export const ItemProps: Story = {
   parameters: {

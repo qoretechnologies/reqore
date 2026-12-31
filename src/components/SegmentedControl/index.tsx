@@ -1,6 +1,6 @@
 import { getBadgeLength } from '../Tabs/list';
 import { segmentCountBadge } from './countBadge';
-import { useFoldMeasurement } from './useFoldMeasurement';
+import { SEGMENT_GROW, useFoldMeasurement } from './useFoldMeasurement';
 import { isUndefined, omitBy } from 'lodash';
 import { lighten, mix } from 'polished';
 import React, {
@@ -15,6 +15,7 @@ import React, {
 import { useUpdateEffect } from 'react-use';
 import { reqoreMedia } from '../../constants/breakpoints';
 import { useMeasuredSize } from '../../hooks/useMeasuredSize';
+import { NARROW_CONTAINER_BREAKPOINT_PX } from '../../hooks/useNarrowContainer';
 import { css } from 'styled-components';
 import styled from '../../helpers/styled';
 import {
@@ -152,8 +153,9 @@ export interface IReqoreSegmentedControlProps
    * The control takes the room its parent gives it (a toolbar slot that is
    * `flex: 1 1 0; min-width: 0`) and folds against THAT width, not its own, so what it
    * draws never feeds back into what it measures; and it folds on the segments' measured
-   * widths, badges included, rather than on an estimate of their labels. `fluid`
-   * stretches the segments to fill the width instead, and folds on the estimate. A narrower
+   * widths, badges included, rather than on an estimate of their labels. With `fluid` the
+   * segments left after folding share the rest of a slot of 480px or less
+   * (`NARROW_CONTAINER_BREAKPOINT_PX`); in a wider one they keep their width. A narrower
    * slot or a resized overflow button refits on the next frame. A wider slot restores a segment
    * after settling with 16 spare pixels. Numeric badges reserve space for three digits and a compact suffix.
    */
@@ -309,9 +311,9 @@ const StyledSegmentedControl = styled.div<IStyledSegmentedControlProps>`
  * narrow title bar gives the title its claim and the actions "at least what their controls
  * cannot do without", and with the full row as that floor the title was left 0px wide.
  */
-const StyledFoldSlot = styled.div`
+const StyledFoldSlot = styled.div<{ $fills?: boolean }>`
   display: grid;
-  grid-template-columns: minmax(0, max-content);
+  grid-template-columns: minmax(0, ${({ $fills }) => ($fills ? '1fr' : 'max-content')});
   width: 100%;
   min-width: 0;
 `;
@@ -345,6 +347,7 @@ const StyledItemWrapper = styled.div<{
   isLast?: boolean;
   theme: IReqoreTheme;
   fluid?: boolean;
+  $fills?: boolean;
   surfaces?: IReqoreSegmentedControlSurfaces;
 }>`
   /* Keep the open menu's trigger in view while the slot's ResizeObserver refolds the row. */
@@ -352,7 +355,9 @@ const StyledItemWrapper = styled.div<{
   inset-inline-end: ${({ $pinToEnd }) => ($pinToEnd ? 0 : undefined)};
   z-index: 1;
   display: flex;
-  flex: ${({ fluid }) => (fluid ? '1 1 0' : '0 0 auto')};
+  /* A filling segment: its own width and an equal share of what is spare, so no label is cut to even them out. */
+  flex: ${({ fluid, $fills }) =>
+    fluid ? '1 1 0' : $fills ? `var(${SEGMENT_GROW}, 1) 0 auto` : '0 0 auto'};
 
   &::after {
     content: '';
@@ -407,6 +412,13 @@ const StyledItemWrapper = styled.div<{
       }
     `}
 `;
+
+/** A segment that fills a narrow box: wider than its words, which stand in its middle. */
+const FILLING_SEGMENT_PROPS = {
+  fluid: true,
+  textAlign: 'center',
+  iconsAlign: 'center',
+} as const;
 
 /**
  * Estimate the pixel width of a segment item based on its content.
@@ -569,7 +581,7 @@ const ReqoreSegmentedControl = memo(
       ref
     ) => {
       const animations = useReqoreProperty('animations');
-      // Folding to fit keeps every segment at its own width, so `fluid` does not stretch them.
+      // Folding to fit measures every segment at its own width, so `fluid` does not even them out.
       const stretch = fluid && !foldToFit;
       // fitSize: the frame (its padding and its 1px border, top and bottom) comes out of
       // the items, so the control as a whole is the size's height.
@@ -640,6 +652,17 @@ const ReqoreSegmentedControl = memo(
       const availableWidth =
         _testWidth ||
         (foldToFit ? Math.max(0, measurement.slot - frameWidth) : fluid ? measuredWidth : 0);
+
+      // In a narrow box the segments share the room left beside them: a control its parent stretches
+      // (or one given a width) otherwise ends in an empty stretch of its own frame. A control as wide
+      // as its segments has no room to share, and in a wide box short segments keep their width. A
+      // `fluid` control that folds to fit does the same with its slot: it folds first, then fills.
+      const boxWidth = foldToFit
+        ? fluid
+          ? measurement.slot
+          : 0
+        : measuredWidth && measuredWidth + frameWidth;
+      const fills = !stretch && boxWidth > 0 && boxWidth <= NARROW_CONTAINER_BREAKPOINT_PX;
 
       // foldToFit: the narrowest the control can be drawn whole, everything folded into one "More"
       // that carries the chosen segment's label ("All 2"). The slot never goes below it: a squeezed
@@ -801,7 +824,7 @@ const ReqoreSegmentedControl = memo(
             setIndicatorStyle(next);
           }
         }
-      }, [_value, items, isSelectedHidden, visibleItems, measuredWidth, moreLabel]);
+      }, [_value, items, isSelectedHidden, visibleItems, measuredWidth, moreLabel, fills]);
 
       // Apply the unfolding margin to a fit that reached the screen. A provisional estimate
       // refined in a layout effect before paint must not stop another segment from fitting.
@@ -905,6 +928,7 @@ const ReqoreSegmentedControl = memo(
           size,
           pill,
           fluid: stretch,
+          ...(fills ? FILLING_SEGMENT_PROPS : undefined),
           // Exactly what a visible selected segment gets: it is the same state. An
           // `active` (filled) "More" drew one selection two ways.
           intent: hiddenSelectedIntent,
@@ -923,6 +947,7 @@ const ReqoreSegmentedControl = memo(
           size,
           pill,
           stretch,
+          fills,
           hiddenSelectedIntent,
           hiddenSelectedItem,
           badgeProps,
@@ -1034,6 +1059,7 @@ const ReqoreSegmentedControl = memo(
                 theme={theme}
                 surfaces={surfaces}
                 fluid={stretch}
+                $fills={fills}
               >
                 <ReqoreButton
                   {...item.props}
@@ -1056,6 +1082,7 @@ const ReqoreSegmentedControl = memo(
                   disabled={itemDisabled}
                   size={size}
                   fluid={stretch}
+                  {...(fills ? FILLING_SEGMENT_PROPS : undefined)}
                   intent={
                     isSelected && selectedItemIntent
                       ? selectedItemIntent
@@ -1100,6 +1127,7 @@ const ReqoreSegmentedControl = memo(
               theme={theme}
               surfaces={surfaces}
               fluid={stretch}
+              $fills={fills}
             >
               <ReqorePopover
                 component={ReqoreButton}
@@ -1122,6 +1150,7 @@ const ReqoreSegmentedControl = memo(
         <StyledFoldSlot
           ref={slotRef}
           className='reqore-segmented-control-slot'
+          $fills={fills}
           style={{ minWidth: foldedFloor }}
         >
           {control}
